@@ -3481,3 +3481,8 @@ input[type="range"] {
   border: 0;
   background: transparent;
 }
+
+/* Brand mark: glyph filled with currentColor, so it follows the surrounding text colour. */
+.logo-mark { flex: none; color: inherit; }
+.brand .logo-mark { color: #f5f3ed; }
+.project-brand-mark { color: #f5f3ed; opacity: 0.92; }

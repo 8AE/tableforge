@@ -5,3 +5,5 @@ data/
 .DS_Store
 test-results/
 playwright-report/
+design/logo/final/
+design/logo/src/__pycache__/

@@ -46,6 +46,7 @@ import { requestImportJson, ImportError } from '../lib/importErrors';
 import { useImportAttempt } from '../hooks/useImportAttempt';
 import { ImportFeedback } from './ImportFeedback';
 import { LightSourcesFields, TokenLightingFields, WorldLightingFields } from './LightingControls';
+import { LogoMark } from './LogoMark';
 
 export function DungeonMasterPortal({ state, projects = [], openProjectId, setState, leaveProject, publishProjectToPlayers, deleteBoard, importFiveEToolsMaps, importBestiaryToken, undo, redo, canUndo, canRedo, importDungeonScrawl, importInkarnate }) {
   const [tool, setTool] = useState('select');
@@ -988,7 +989,7 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
           }}
         />
         <div className="brand">
-          <Grid2X2 size={22} />
+          <LogoMark size={28} />
           <div>
             <strong>Tableforge</strong>
             <span>Dungeon master portal</span>

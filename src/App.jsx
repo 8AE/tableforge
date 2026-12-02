@@ -5,6 +5,7 @@ import { DungeonScrawlImporter } from './components/DungeonScrawlImporter';
 import { DungeonMasterPortal } from './components/DungeonMasterPortal';
 import { FiveEToolsMapImporter } from './components/FiveEToolsMapImporter';
 import { PlayerViewer } from './components/PlayerViewer';
+import { LogoMark } from './components/LogoMark';
 import { UpdateNotice } from './components/UpdateNotice';
 import { useDesktopUpdates } from './hooks/useDesktopUpdates';
 import { useSyncedBoard } from './hooks/useSyncedBoard';
@@ -143,6 +144,7 @@ function ProjectLauncher({ projects, isLoading, error, onCreateProject, onOpenPr
   return (
     <section className="project-launcher">
       <div className="project-launcher-content">
+        <LogoMark size={44} className="project-brand-mark" title="Tableforge" />
         <div className="project-card">
           <div className="project-card-header">
             <div>
