@@ -144,7 +144,7 @@ function ProjectLauncher({ projects, isLoading, error, onCreateProject, onOpenPr
   return (
     <section className="project-launcher">
       <div className="project-launcher-content">
-        <LogoMark size={44} className="project-brand-mark" title="Tableforge" />
+        <LogoMark size={44} className="project-brand-mark" />
         <div className="project-card">
           <div className="project-card-header">
             <div>

@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   LAUNCH_CHECK_DELAY_MS,
+  checkFromMenu,
   createUpdateController,
   detectUpdateSupport,
   isTrustedFrameUrl,
@@ -307,19 +308,13 @@ function registerUpdateIpc() {
 }
 
 function checkForUpdatesFromMenu() {
-  if (!updates) {
-    // Setup failed or has not finished: say so instead of doing nothing.
-    mainWindow?.webContents.send(UPDATE_STATE_CHANNEL, {
-      status: 'error',
-      mode: 'disabled',
-      version: null,
-      message: 'Updates are not available in this build.',
-      dismissed: false,
-    });
-    return;
-  }
-  mainWindow?.webContents.send(UPDATE_STATE_CHANNEL, { ...updates.getState(), dismissed: false });
-  updates.checkNow().catch((error) => console.error('[updater] manual check failed', error));
+  checkFromMenu({
+    ready: updatesReady,
+    getUpdates: () => updates,
+    notify: (state) => mainWindow?.webContents.send(UPDATE_STATE_CHANNEL, state),
+    currentVersion: app.getVersion(),
+    log: (message) => console.error(`[updater] ${message}`),
+  });
 }
 
 function installMenu() {

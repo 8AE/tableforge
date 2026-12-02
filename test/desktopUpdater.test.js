@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import test from 'node:test';
 import {
+  checkFromMenu,
   createUpdateController,
   detectUpdateSupport,
   isTrustedFrameUrl,
@@ -366,4 +367,38 @@ test('a recovery hook that throws does not break the error state', () => {
   updater.emit('update-downloaded', info);
   assert.equal(controller.install(), false);
   assert.equal(controller.getState().status, 'error');
+});
+
+test('Help > Check for Updates waits for setup before deciding updates are unavailable', async () => {
+  const sent = [];
+  let controller = null;
+  let finishSetup;
+  const ready = new Promise((resolve) => { finishSetup = resolve; });
+  const running = checkFromMenu({ ready, getUpdates: () => controller, notify: (s) => sent.push(s), currentVersion: '1.12.1' });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(sent.map((s) => s.status), ['checking'], 'shows a check under way, not "not available"');
+  const { updater, controller: real } = setup();
+  controller = real;
+  finishSetup();
+  await running;
+  assert.deepEqual(updater.calls, ['check']);
+  assert.ok(sent.every((s) => !/not available/.test(s.message || '')));
+});
+
+test('Help > Check for Updates reports "not available" only once setup has finished without a controller', async () => {
+  const sent = [];
+  await checkFromMenu({ ready: Promise.resolve(), getUpdates: () => null, notify: (s) => sent.push(s), currentVersion: '1.12.1' });
+  assert.equal(sent.at(-1).status, 'error');
+  assert.match(sent.at(-1).message, /not available in this build/);
+  const failed = [];
+  await checkFromMenu({ ready: Promise.reject(new Error('setup failed')), getUpdates: () => null, notify: (s) => failed.push(s), currentVersion: '1.12.1' });
+  assert.match(failed.at(-1).message, /not available in this build/);
+});
+
+test('Help > Check for Updates with a ready controller goes straight to the check', async () => {
+  const sent = [];
+  const { updater, controller } = setup();
+  await checkFromMenu({ ready: Promise.resolve(), getUpdates: () => controller, notify: (s) => sent.push(s), currentVersion: '1.12.0' });
+  assert.deepEqual(updater.calls, ['check']);
+  assert.ok(!sent.some((s) => /not available/.test(s.message || '')));
 });

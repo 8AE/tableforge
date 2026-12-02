@@ -4,6 +4,8 @@ directories:
   output: release
 files:
   - desktop/**/*
+  # Build-time icon files, the dark reference icon and the source art are not needed at runtime.
+  - "!desktop/assets/{README.md,icon-dark.*,icon-source.png}"
   - dist/**/*
   - server.js
   - server/**/*

@@ -365,3 +365,35 @@ export function createUpdateController({
     },
   };
 }
+
+// Help > Check for Updates. Waits for updater setup to finish first, so the user
+// never sees "not available" while setup is merely still running (the macOS
+// signature probe can take a few seconds). `getUpdates` is read after the wait.
+export async function checkFromMenu({ ready, getUpdates, notify, currentVersion, log = () => {} }) {
+  const pending = Promise.resolve(ready).then(() => true, () => false);
+  const settled = await Promise.race([pending, Promise.resolve(false).then(() => null)]);
+  if (settled === null) {
+    // Setup is still running: show that a check is under way.
+    notify({ status: 'checking', mode: 'auto', version: null, currentVersion, message: '', dismissed: false });
+    await pending;
+  }
+  const updates = getUpdates();
+  if (!updates) {
+    notify({
+      status: 'error',
+      mode: 'disabled',
+      version: null,
+      currentVersion,
+      message: 'Updates are not available in this build.',
+      dismissed: false,
+    });
+    return null;
+  }
+  notify({ ...updates.getState(), dismissed: false });
+  try {
+    return await updates.checkNow();
+  } catch (error) {
+    log(`manual check failed: ${rawError(error)}`);
+    return null;
+  }
+}
