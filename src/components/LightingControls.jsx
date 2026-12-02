@@ -144,6 +144,11 @@ export function TokenLightingFields({ board, token, onUpdate }) {
   const seen = tokenPerception(token, board, tile, scene);
   const viewer = isPartyViewer(token);
   const legacy = token.legacyVision;
+  // Only explain conversions that changed how the token looks or behaves: a plain
+  // vision range that simply became darkvision of the same range needs no note.
+  const legacySplit = legacy && legacy.brightFeet > 0 && legacy.brightFeet < legacy.dimFeet;
+  const showLegacy = legacy && (legacy.brightFeet > 0 || legacy.dimFeet > 0 || legacy.mode)
+    && (legacy.convertedTo === 'light' || legacy.convertedTo === 'none' || legacySplit);
   return (
     <div className="token-lighting-fields">
       <SenseFields token={token} onUpdate={onUpdate} />
@@ -158,10 +163,10 @@ export function TokenLightingFields({ board, token, onUpdate }) {
       {token.layer === 'dm' && (token.lightBrightFeet > 0 || token.lightDimFeet > 0) && (
         <p className="empty-note">GM-layer light only shows on the player screen once the party can see this token.</p>
       )}
-      {legacy && (legacy.brightFeet > 0 || legacy.dimFeet > 0 || legacy.mode) && (
+      {showLegacy && (
         <p className="empty-note token-legacy-vision">
           Updated from the old vision setting{legacy.mode ? ` (${legacy.mode})` : ''}: bright {legacy.brightFeet} ft / dim {legacy.dimFeet} ft {LEGACY_TEXT[legacy.convertedTo] || ''}.
-          {' '}<button type="button" className="link-button" onClick={() => onUpdate({ legacyVision: undefined })}>Dismiss</button>
+          {' '}<button type="button" className="link-button" onClick={() => onUpdate({ legacyVision: null })}>Dismiss</button>
         </p>
       )}
       {board.lighting?.enabled && (

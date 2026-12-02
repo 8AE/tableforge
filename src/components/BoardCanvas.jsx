@@ -1592,31 +1592,6 @@ function rotateDelta(dx, dy, degrees) {
   };
 }
 
-function pointInBox(point, box) {
-  return point.x >= box.x && point.x <= box.x + box.w && point.y >= box.y && point.y <= box.y + box.h;
-}
-
-function pointInPolygonPixels(point, polygonPoints) {
-  const points = polygonPoints
-    .split(' ')
-    .filter(Boolean)
-    .map((pair) => {
-      const [x, y] = pair.split(',').map(Number);
-      return { x, y };
-    });
-  if (points.length < 3) return false;
-
-  let inside = false;
-  for (let current = 0, previous = points.length - 1; current < points.length; previous = current, current += 1) {
-    const a = points[current];
-    const b = points[previous];
-    if (((a.y > point.y) !== (b.y > point.y)) && point.x < ((b.x - a.x) * (point.y - a.y)) / (b.y - a.y) + a.x) {
-      inside = !inside;
-    }
-  }
-  return inside;
-}
-
 function getRotationOffset(rotation, width, height, scale) {
   if (rotation === 90) return { x: height * scale, y: 0 };
   if (rotation === 180) return { x: width * scale, y: height * scale };

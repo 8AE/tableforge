@@ -163,7 +163,7 @@ export function normalizeLibraryToken(input) {
     layer: token.layer || 'player',
     size: Number(token.size) || 1,
     visible: token.visible ?? true,
-    ...migrateTokenLighting({ ...token, layer: token.layer || 'player' }),
+    ...migrateTokenLighting(token),
     visionEnabled: token.visionEnabled ?? true,
     vehicle,
     meta: normalizeTokenMeta(token.meta),
@@ -186,10 +186,14 @@ const senseFeet = (value) => {
 };
 
 const LEGACY_VISION_KEYS = ['visionMode', 'visionBrightFeet', 'visionDimFeet'];
+const LEGACY_RECORD_KEYS = ['mode', 'brightFeet', 'dimFeet', 'convertedTo'];
 
 function legacyVisionRecord(token) {
-  if (token.legacyVision && typeof token.legacyVision === 'object') {
-    const { mode, brightFeet, dimFeet, convertedTo } = token.legacyVision;
+  const legacy = token.legacyVision;
+  const isRecord = legacy && typeof legacy === 'object' && !Array.isArray(legacy)
+    && LEGACY_RECORD_KEYS.some((key) => legacy[key] != null);
+  if (isRecord) {
+    const { mode, brightFeet, dimFeet, convertedTo } = legacy;
     return { mode: typeof mode === 'string' ? mode : null, brightFeet: senseFeet(brightFeet), dimFeet: senseFeet(dimFeet), convertedTo: typeof convertedTo === 'string' ? convertedTo : 'none' };
   }
   return null;
@@ -232,6 +236,8 @@ export function migrateTokenLighting(input) {
       ...(legacyVision ? { legacyVision } : {}),
     };
   }
+  // A token with no layer is a player token everywhere else (see normalizeLibraryToken).
+  const layer = token.layer || 'player';
   const mode = typeof token.visionMode === 'string' ? token.visionMode : null;
   const visionFeet = senseFeet(token.visionFeet);
   const brightVision = token.visionBrightFeet != null ? senseFeet(token.visionBrightFeet) : visionFeet;
@@ -247,7 +253,7 @@ export function migrateTokenLighting(input) {
     convertedTo = darkvisionFeet ? 'darkvision' : 'none';
   } else if (mode === 'normal' || mode === 'lowlight') {
     convertedTo = 'none';
-  } else if (brightVision > 0 && brightVision < dimVision && token.layer === 'player' && token.visionEnabled !== false) {
+  } else if (brightVision > 0 && brightVision < dimVision && layer === 'player' && token.visionEnabled !== false) {
     lightBrightFeet = Math.max(lightBright, brightVision);
     lightOuter = Math.max(lightOuter, dimVision);
     convertedTo = 'light';
@@ -269,6 +275,7 @@ export function migrateTokenLighting(input) {
 function withoutLegacyVision(token) {
   const copy = { ...token };
   LEGACY_VISION_KEYS.forEach((key) => delete copy[key]);
+  delete copy.legacyVision; // migrateTokenLighting re-adds it when it is a valid record
   return copy;
 }
 

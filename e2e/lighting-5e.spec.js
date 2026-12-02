@@ -158,7 +158,7 @@ test('rendered shading matches the rules engine, including after tokens move', a
   board.tokens.find((t) => t.id === 'vex').x = 19;
   board.tokens.find((t) => t.id === 'kara').y = 4;
   await expect(player.getByRole('button', { name: 'Vex', exact: true })).toHaveCSS('left', `${19 * 42}px`, { timeout: 10000 });
-  await player.waitForTimeout(900);
-  await check();
+  // Poll until the redrawn masks match the engine instead of sleeping a fixed time.
+  await expect(async () => { await check(); }).toPass({ timeout: 10000 });
   await player.close();
 });

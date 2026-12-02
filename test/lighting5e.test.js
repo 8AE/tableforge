@@ -314,3 +314,29 @@ test('normalizeBoard is idempotent', () => {
   assert.deepEqual(normalizeBoard(once), once);
   assert.deepEqual(normalizeBoard(JSON.parse(JSON.stringify(once))), JSON.parse(JSON.stringify(once)));
 });
+
+test('migration: a split-vision token with no layer is treated as a player token on the board and in the library', () => {
+  const raw = { id: 'nl', visionMode: 'darkvision', visionBrightFeet: 30, visionDimFeet: 60 };
+  const placed = normalizeBoardToken(raw);
+  const library = normalizeLibraryToken(raw);
+  assert.deepEqual([placed.darkvisionFeet, placed.lightBrightFeet, placed.lightDimFeet], [0, 30, 30]);
+  for (const key of ['darkvisionFeet', 'lightBrightFeet', 'lightDimFeet', 'legacyVision']) assert.deepEqual(library[key], placed[key], key);
+  assert.equal(placed.legacyVision.convertedTo, 'light');
+  assert.equal(placed.layer, undefined, 'migration does not invent a layer on the board token');
+  assert.deepEqual(migrateTokenLighting(raw), migrateTokenLighting({ ...raw, layer: 'player' }));
+});
+
+test('migration: an empty or non-record legacyVision is dropped, and normalizing twice changes nothing', () => {
+  for (const legacyVision of [{}, [], 'x', 5, null, { unrelated: 1 }]) {
+    const token = normalizeBoardToken({ id: 'e', layer: 'player', lightingRules: '5e', legacyVision });
+    assert.equal('legacyVision' in token, false, JSON.stringify(legacyVision));
+    assert.deepEqual(normalizeBoardToken(token), token);
+  }
+  const migrated = normalizeBoardToken({ id: 'm', layer: 'player', visionMode: 'darkvision', visionBrightFeet: 30, visionDimFeet: 60 });
+  assert.deepEqual(normalizeBoardToken(migrated), migrated);
+  assert.deepEqual(normalizeBoardToken(normalizeBoardToken(migrated)), migrated);
+  const dismissed = normalizeBoardToken({ ...migrated, legacyVision: null });
+  assert.equal('legacyVision' in dismissed, false, 'dismissing (null) removes the note');
+  const zeros = normalizeBoardToken({ id: 'z', layer: 'player', lightingRules: '5e', legacyVision: { mode: null, brightFeet: 0, dimFeet: 0, convertedTo: 'none' } });
+  assert.deepEqual(zeros.legacyVision, { mode: null, brightFeet: 0, dimFeet: 0, convertedTo: 'none' }, 'a real record survives a second pass');
+});
