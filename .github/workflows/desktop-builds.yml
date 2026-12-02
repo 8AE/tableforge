@@ -20,7 +20,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install dependencies
@@ -29,17 +29,38 @@ jobs:
       - name: Build web app
         run: npm run build
 
-      - name: Build DMG
-        run: npx electron-builder build --mac dmg --universal --publish never
+      # The zip and latest-mac.yml are what the in-app updater downloads on macOS.
+      - name: Build DMG and update zip
+        run: npx electron-builder build --mac dmg zip --universal --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
-      - name: Upload DMG artifact
+      # Read-only check that the Icon Composer icon was compiled into the app bundle.
+      - name: Verify macOS app icon
+        run: |
+          sw_vers
+          xcodebuild -version
+          actool --version | grep -A1 short-bundle-version || true
+          APP=$(find release -maxdepth 2 -name "Tableforge.app" -print -quit)
+          echo "app bundle: $APP"
+          ls -la "$APP/Contents/Resources" | grep -iE "icon|Assets" || true
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIconName" "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIconFile" "$APP/Contents/Info.plist"
+          test -f "$APP/Contents/Resources/Assets.car"
+          xcrun assetutil --info "$APP/Contents/Resources/Assets.car" > assetutil.json
+          wc -c assetutil.json
+          grep -iE '"(Name|Appearance|AssetType|RenditionName)"' assetutil.json | sort | uniq -c | sort -rn | head -40
+
+      - name: Upload macOS artifacts
         if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
           name: tableforge-mac-dmg
-          path: release/*.dmg
+          path: |
+            release/*.dmg
+            release/*.zip
+            release/*.zip.blockmap
+            release/latest-mac.yml
           if-no-files-found: error
           retention-days: 14
 
@@ -54,7 +75,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install dependencies
@@ -63,16 +84,57 @@ jobs:
       - name: Build web app
         run: npm run build
 
+      # electron-builder also writes latest.yml, which the in-app updater reads.
       - name: Build NSIS installer
         run: npx electron-builder build --win nsis --x64 --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
 
-      - name: Upload Windows installer artifact
+      - name: Upload Windows artifacts
         if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
           name: tableforge-windows-installer
-          path: release/*.exe
+          path: |
+            release/*.exe
+            release/*.exe.blockmap
+            release/latest.yml
+          if-no-files-found: error
+          retention-days: 14
+
+  linux-appimage:
+    name: Build Linux AppImage
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web app
+        run: npm run build
+
+      # The AppImage is the Linux build that can update itself. electron-builder
+      # also writes latest-linux.yml, which the in-app updater reads.
+      - name: Build AppImage
+        run: npx electron-builder build --linux AppImage --x64 --publish never
+
+      - name: Upload Linux artifacts
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tableforge-linux-appimage
+          path: |
+            release/*.AppImage
+            release/*.AppImage.blockmap
+            release/latest-linux.yml
           if-no-files-found: error
           retention-days: 14

@@ -5,6 +5,9 @@ import { DungeonScrawlImporter } from './components/DungeonScrawlImporter';
 import { DungeonMasterPortal } from './components/DungeonMasterPortal';
 import { FiveEToolsMapImporter } from './components/FiveEToolsMapImporter';
 import { PlayerViewer } from './components/PlayerViewer';
+import { LogoMark } from './components/LogoMark';
+import { UpdateNotice } from './components/UpdateNotice';
+import { useDesktopUpdates } from './hooks/useDesktopUpdates';
 import { useSyncedBoard } from './hooks/useSyncedBoard';
 
 const appVersion = __APP_VERSION__;
@@ -38,6 +41,7 @@ export function App() {
     canUndo,
     canRedo,
   } = useSyncedBoard();
+  const desktopUpdates = useDesktopUpdates();
   const [mode, setMode] = useState(() => new URLSearchParams(window.location.search).get('view') === 'player' ? 'player' : 'dm');
 
   useEffect(() => {
@@ -61,6 +65,7 @@ export function App() {
           onImportProject={importProject}
           importDungeonScrawl={importDungeonScrawl}
           importInkarnate={importInkarnate}
+          desktopUpdates={desktopUpdates}
         />
       ) : mode === 'dm' ? (
         <DungeonMasterPortal
@@ -85,11 +90,12 @@ export function App() {
       ) : (
         <PlayerViewer state={playerState} projectId={playerProjectId} updateProjectState={updateProjectState} />
       )}
+      {mode === 'dm' && <UpdateNotice updates={desktopUpdates} />}
     </main>
   );
 }
 
-function ProjectLauncher({ projects, isLoading, error, onCreateProject, onOpenProject, onRenameProject, onDeleteProject, onImportProject, importDungeonScrawl, importInkarnate }) {
+function ProjectLauncher({ projects, isLoading, error, onCreateProject, onOpenProject, onRenameProject, onDeleteProject, onImportProject, importDungeonScrawl, importInkarnate, desktopUpdates }) {
   const [name, setName] = useState('New Campaign');
   const [editingId, setEditingId] = useState(null);
   const [editingName, setEditingName] = useState('');
@@ -138,6 +144,7 @@ function ProjectLauncher({ projects, isLoading, error, onCreateProject, onOpenPr
   return (
     <section className="project-launcher">
       <div className="project-launcher-content">
+        <LogoMark size={44} className="project-brand-mark" />
         <div className="project-card">
           <div className="project-card-header">
             <div>
@@ -206,6 +213,11 @@ function ProjectLauncher({ projects, isLoading, error, onCreateProject, onOpenPr
       </a>
       <footer className="project-build-info">
         v{appVersion} · {gitCommit}
+        {desktopUpdates?.supported && (
+          <button type="button" className="update-check-link" onClick={desktopUpdates.check}>
+            Check for updates
+          </button>
+        )}
       </footer>
       {deleteTarget && (
         <div className="project-conflict-overlay" role="dialog" aria-modal="true" aria-label="Delete campaign">

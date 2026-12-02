@@ -4,6 +4,9 @@ directories:
   output: release
 files:
   - desktop/**/*
+  # Build-time icon files, the dark reference icon and the source art are not needed at runtime.
+  - "!desktop/assets/{README.md,icon-dark.*,icon-source.png}"
+  - "!desktop/assets/icon.icon/**"
   - dist/**/*
   - server.js
   - server/**/*
@@ -12,7 +15,19 @@ files:
   - src/lib/importErrors.js
   - package.json
   - node_modules/**/*
+  # vite's build-time native helpers are not used at runtime (the server only serves dist/).
+  # Left in, the identical arm64 esbuild/rollup binaries make the universal macOS merge fail.
+  - "!node_modules/{@esbuild,@rollup,esbuild}/**"
+  - "!node_modules/fsevents/**"
 asar: true
+# electron-updater reads this at runtime (written into the app as app-update.yml)
+# and electron-builder writes latest.yml / latest-mac.yml / latest-linux.yml next
+# to the installers. Release tags are plain versions such as 1.12.1 (no "v").
+publish:
+  - provider: github
+    owner: 8AE
+    repo: tableforge
+    releaseType: release
 extraMetadata:
   main: desktop/main.js
 win:
@@ -32,7 +47,10 @@ nsis:
   perMachine: false
   allowToChangeInstallationDirectory: true
 mac:
-  icon: desktop/assets/icon.icns
+  # Icon Composer bundle (light + dark appearance, needs Xcode 26's actool on the build
+  # machine). electron-builder compiles it to Assets.car and also generates the icns
+  # used by the app bundle and the DMG. To go back to the plain icns: desktop/assets/icon.icns
+  icon: desktop/assets/icon.icon
   target:
     - target: dmg
       arch:
