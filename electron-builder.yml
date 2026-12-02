@@ -13,6 +13,14 @@ files:
   - package.json
   - node_modules/**/*
 asar: true
+# electron-updater reads this at runtime (written into the app as app-update.yml)
+# and electron-builder writes latest.yml / latest-mac.yml / latest-linux.yml next
+# to the installers. Release tags are plain versions such as 1.12.1 (no "v").
+publish:
+  - provider: github
+    owner: 8AE
+    repo: tableforge
+    releaseType: release
 extraMetadata:
   main: desktop/main.js
 win:
