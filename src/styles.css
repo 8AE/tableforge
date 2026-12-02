@@ -2289,6 +2289,21 @@ input[type="range"] {
   filter: brightness(0.32);
 }
 
+/* Invisible: the DM (and its own player) see it faded and outlined. */
+.map-token.token-invisible {
+  opacity: 0.45;
+  outline: 2px dashed rgba(180, 200, 255, 0.9);
+  outline-offset: 2px;
+}
+
+/* A creature the party senses but can't see: location only. */
+.map-token.token-sensed {
+  pointer-events: none;
+  background: radial-gradient(circle, rgba(220, 230, 255, 0.05) 30%, rgba(220, 230, 255, 0.4) 31%, rgba(220, 230, 255, 0.05) 46%, rgba(220, 230, 255, 0.35) 47%, transparent 62%);
+  border: 2px dashed rgba(220, 230, 255, 0.85);
+  box-shadow: none;
+}
+
 .lighting-dim {
   pointer-events: none;
 }
@@ -3342,3 +3357,21 @@ input[type="range"] {
 .token-lighting-fields { display: grid; gap: 8px; }
 .token-light-readout { margin: 0; }
 .link-button { background: none; border: 0; padding: 0; color: #93c5fd; text-decoration: underline; cursor: pointer; font: inherit; }
+
+/* Per-player vision: which player's eyes this screen uses. */
+.player-vision-picker {
+  position: fixed;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: rgba(15, 18, 24, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #e5e7eb;
+  font-size: 13px;
+}

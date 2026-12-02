@@ -17,7 +17,8 @@ export function parseDarkvisionFeet(senses) {
 }
 
 function senseFields(senses) {
-  return { visionFeet: parseDarkvisionFeet(senses), blindsightFeet: parseSenseFeet(senses, 'blindsight'), truesightFeet: parseSenseFeet(senses, 'truesight') };
+  const tremorsenseFeet = parseSenseFeet(senses, 'tremorsense');
+  return { visionFeet: parseDarkvisionFeet(senses), blindsightFeet: parseSenseFeet(senses, 'blindsight'), truesightFeet: parseSenseFeet(senses, 'truesight'), ...(tremorsenseFeet ? { tremorsenseFeet } : {}) };
 }
 
 export function fiveEToolsTokenImage(baseUrl, monster) {
@@ -222,7 +223,7 @@ export function monsterResultToLibraryToken(result, color = '#df5d52') {
   return normalizeLibraryToken({
     id: uid('library-token'), label: result.name, color, image: result.image || '', layer: 'dm', size: sizeCells[result.sizeName] || 1,
     // Senses are kept for the DM; monsters don't share their sight with the party.
-    lightingRules: '5e', darkvisionFeet: result.visionFeet || 0, blindsightFeet: result.blindsightFeet || 0, truesightFeet: result.truesightFeet || 0, visionEnabled: false,
+    lightingRules: '5e', darkvisionFeet: result.visionFeet || 0, blindsightFeet: result.blindsightFeet || 0, truesightFeet: result.truesightFeet || 0, tremorsenseFeet: result.tremorsenseFeet || 0, visionEnabled: false,
     meta: { cr: result.cr, type: result.type, sizeName: result.sizeName, ac: result.ac, hp: result.hp, source: result.source, origin: result.origin, importKey: result.key },
   });
 }
