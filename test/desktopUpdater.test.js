@@ -230,3 +230,22 @@ test('a finished download keeps its restart prompt when the user checks again', 
   assert.equal(controller.getState().dismissed, false);
   assert.ok(!updater.calls.includes('check'));
 });
+
+test('a manual check during the launch check shows that check\'s result', async () => {
+  const { updater, controller } = setup();
+  let release;
+  updater.checkForUpdates = () => new Promise((resolve) => {
+    release = () => {
+      updater.emit('update-not-available', { version: '1.12.0' });
+      resolve({});
+    };
+  });
+  const launch = controller.checkOnLaunch();
+  assert.equal(controller.getState().status, 'idle');
+  const manual = controller.checkNow();
+  assert.equal(controller.getState().status, 'checking');
+  await new Promise((resolve) => setImmediate(resolve));
+  release();
+  await Promise.all([launch, manual]);
+  assert.equal(controller.getState().status, 'up-to-date');
+});

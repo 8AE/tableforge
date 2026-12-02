@@ -211,7 +211,14 @@ export function createUpdateController({
       if (manual) setState('error', { message: support.reason });
       return Promise.resolve(state);
     }
-    if (checking) return checking;
+    if (checking) {
+      // The user asked while the launch check was still running: report its result too.
+      if (manual && !userInitiated) {
+        userInitiated = true;
+        if (state.status === 'idle') setState('checking');
+      }
+      return checking;
+    }
     // A finished download keeps its "Restart to install" prompt.
     if (state.status === 'ready' || state.status === 'downloading') {
       if (manual) patch({ dismissed: false });
@@ -230,6 +237,7 @@ export function createUpdateController({
       })
       .finally(() => {
         checking = null;
+        userInitiated = false;
       });
     return checking;
   }
