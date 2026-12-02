@@ -8,8 +8,16 @@ const statFields = new Set(['size', 'type', 'ac', 'hp', 'cr', 'senses', 'token',
 const key = (entry) => `${entry.source}|${entry.name}`.toLowerCase();
 const list = (value) => value == null ? [] : Array.isArray(value) ? value : [value];
 
+export function parseSenseFeet(senses, sense) {
+  return Number(list(senses).join(' ').match(new RegExp(`${sense}\\s+(\\d+)`, 'i'))?.[1]) || 0;
+}
+
 export function parseDarkvisionFeet(senses) {
-  return Number(list(senses).join(' ').match(/darkvision\s+(\d+)/i)?.[1]) || 0;
+  return parseSenseFeet(senses, 'darkvision');
+}
+
+function senseFields(senses) {
+  return { visionFeet: parseDarkvisionFeet(senses), blindsightFeet: parseSenseFeet(senses, 'blindsight'), truesightFeet: parseSenseFeet(senses, 'truesight') };
 }
 
 export function fiveEToolsTokenImage(baseUrl, monster) {
@@ -114,7 +122,7 @@ export function fiveEToolsMonsterResult(monster, baseUrl) {
     cr: monster.cr == null ? '' : String(typeof monster.cr === 'object' ? monster.cr.cr ?? '' : monster.cr),
     ac: typeof ac === 'number' ? String(ac) : ac?.ac != null ? String(ac.ac) : '',
     hp: monster.hp?.average != null ? String(monster.hp.average) : monster.hp?.special || '',
-    visionFeet: parseDarkvisionFeet(monster.senses), image: fiveEToolsTokenImage(baseUrl, monster),
+    ...senseFields(monster.senses), image: fiveEToolsTokenImage(baseUrl, monster),
   };
 }
 
@@ -206,14 +214,15 @@ export async function searchOpen5eMonsters(query, options = {}) {
   return data.results.map((monster) => ({
     key: `open5e-${monster.slug || monster.name}`, name: monster.name || 'Unknown', cr: monster.challenge_rating ?? '',
     type: monster.type || '', sizeName: monster.size || 'Medium', ac: String(monster.armor_class ?? ''), hp: String(monster.hit_points ?? ''),
-    source: monster.document__title || 'Open 5e', origin: 'Open 5e', visionFeet: parseDarkvisionFeet(monster.senses), image: monster.img_main || '',
+    source: monster.document__title || 'Open 5e', origin: 'Open 5e', ...senseFields(monster.senses), image: monster.img_main || '',
   }));
 }
 
 export function monsterResultToLibraryToken(result, color = '#df5d52') {
   return normalizeLibraryToken({
     id: uid('library-token'), label: result.name, color, image: result.image || '', layer: 'dm', size: sizeCells[result.sizeName] || 1,
-    visionFeet: result.visionFeet, visionMode: result.visionFeet ? 'darkvision' : 'normal', visionEnabled: Boolean(result.visionFeet),
+    // Senses are kept for the DM; monsters don't share their sight with the party.
+    lightingRules: '5e', darkvisionFeet: result.visionFeet || 0, blindsightFeet: result.blindsightFeet || 0, truesightFeet: result.truesightFeet || 0, visionEnabled: false,
     meta: { cr: result.cr, type: result.type, sizeName: result.sizeName, ac: result.ac, hp: result.hp, source: result.source, origin: result.origin, importKey: result.key },
   });
 }

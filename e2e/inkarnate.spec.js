@@ -86,7 +86,7 @@ test('imports room geometry and estimated light sources into an existing campaig
   expect(board.lighting.walls).toHaveLength(138);
   expect(board.lighting.lights).toHaveLength(1);
   expect(board.lighting.lights[0].estimated).toBe(true);
-  await expect(page.getByText('Imported Lights', { exact: true })).toBeVisible();
+  await expect(page.getByText('Light Sources', { exact: true })).toBeVisible();
   await expect(page.locator('mask polygon').first()).toHaveAttribute('points', /\d/);
   await page.screenshot({ path: testInfo.outputPath('inkarnate-lit-board.png') });
   await page.getByRole('button', { name: 'Undo', exact: true }).first().click();

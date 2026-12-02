@@ -6,6 +6,8 @@ import { fetchFiveEToolsMonsterFromUrl, searchFiveEToolsMonsters, searchOpen5eMo
 import { ImportError } from '../lib/importErrors';
 import { useImportAttempt } from '../hooks/useImportAttempt';
 import { ImportFeedback } from './ImportFeedback';
+import { describeSenses } from '../lib/lighting5e';
+import { SenseFields } from './LightingControls';
 
 const typeColors = {
   aberration: '#8b5cf6',
@@ -47,9 +49,7 @@ function tokenKindText(token) {
 }
 
 function tokenVisionText(token) {
-  const feet = Number(token.visionFeet) || 0;
-  if (!feet || token.visionEnabled === false) return 'No vision';
-  return `${token.visionMode === 'lowlight' ? 'Low light' : token.visionMode === 'normal' ? 'Normal' : 'Darkvision'} ${feet} ft`;
+  return describeSenses(token);
 }
 
 function TokenPreview({ token }) {
@@ -518,34 +518,8 @@ function TokenEditModal({ token, imageAssets, isUploadingAsset, onUploadImage, o
                 <option value="dm">DM</option>
               </select>
             </label>
-            <label>
-              Vision feet
-              <input
-                type="number"
-                min="0"
-                step="5"
-                value={token.visionFeet || 0}
-                onChange={(event) => {
-                  const feet = Number(event.target.value) || 0;
-                  onUpdate({ visionFeet: feet, visionBrightFeet: feet, visionDimFeet: feet });
-                }}
-              />
-            </label>
           </div>
-          <div className="split">
-            <label>
-              Vision type
-              <select value={token.visionMode || 'darkvision'} onChange={(event) => onUpdate({ visionMode: event.target.value })}>
-                <option value="darkvision">Darkvision</option>
-                <option value="lowlight">Low light</option>
-                <option value="normal">Normal</option>
-              </select>
-            </label>
-            <label className="check-row">
-              <input type="checkbox" checked={token.visionEnabled !== false} onChange={(event) => onUpdate({ visionEnabled: event.target.checked })} />
-              Vision enabled
-            </label>
-          </div>
+          <SenseFields token={token} onUpdate={onUpdate} />
         </div>
         <div className="popup-modal-actions">
           <button className="command danger" title="Remove this token from the library" onClick={onDelete}><Trash2 size={16} /> Delete</button>
