@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { createPortal } from 'react-dom';
 import { Minus, Plus, Scan } from 'lucide-react';
 import { getTokenDragPlacement } from '../lib/tokenDrag';
-import { doorPerception, doorWall, getLightingScene, isPartyViewer, lightingMaskRecipe, tokenPerception } from '../lib/lighting5e';
+import { doorPerception, doorWall, getLightingScene, isPartyViewer, lightingMaskRecipe, tokenAwareness } from '../lib/lighting5e';
 import {
   boardPixelSize,
   cellCenterPixels,
@@ -63,6 +63,9 @@ export function BoardCanvas({
   fitToViewport = false,
   playerRotation = 0,
   showNavigation = true,
+  // Player screen only: whose tokens it sees from when the DM turns on
+  // per-player vision ('' = the whole party).
+  player = '',
 }) {
   const [drag, setDrag] = useState(null);
   const [contextMenu, setContextMenu] = useState(null);
@@ -137,21 +140,26 @@ export function BoardCanvas({
   // walls, magical darkness and each token's senses.
   // One shared, cached scene per lighting-relevant board state (see
   // getLightingScene); unrelated edits like renaming a token reuse it.
-  const lightingScene = useMemo(() => getLightingScene(board, tile), [board, tile]);
+  const lightingScene = useMemo(() => getLightingScene(board, tile, view === 'player' ? player : ''), [board, tile, view, player]);
   const lightingKey = `${board.id}-${lightingScene.key}`;
   const tokenSight = useMemo(() => {
     if (!lighting.enabled) return {};
-    return Object.fromEntries(dmTokens.map((token) => [token.id, tokenPerception(token, board, tile, lightingScene)]));
+    return Object.fromEntries(dmTokens.map((token) => [token.id, tokenAwareness(token, board, tile, lightingScene)]));
   }, [board, dmTokens, lighting.enabled, lightingScene, tile]);
   const visibleDoors = useMemo(() => {
     if (view === 'dm' || !lighting.enabled) return doors;
     return doors.filter((door) => doorPerception(door, lightingScene, tile).level !== 'dark');
   }, [doors, lighting.enabled, lightingScene, tile, view]);
   const visibleTokens = useMemo(() => {
-    if (view === 'dm' || !lighting.enabled) return dmTokens;
+    if (view === 'dm') return dmTokens;
+    // Without lighting there's no truesight to check: invisible creatures
+    // are hidden from the players (their own party tokens still show).
+    if (!lighting.enabled) return dmTokens.filter((token) => !token.invisible || isPartyViewer(token));
     // Tokens the party sees through are always shown; anything else only if
-    // the party can actually see it (not in darkness they can't pierce).
-    return dmTokens.filter((token) => isPartyViewer(token) || tokenSight[token.id]?.level !== 'dark');
+    // the party can actually see it (not in darkness they can't pierce, not
+    // invisible without truesight) or senses where it is (tremorsense,
+    // blindsight on an invisible creature). Hidden tokens aren't rendered.
+    return dmTokens.filter((token) => isPartyViewer(token) || tokenSight[token.id]?.level !== 'dark' || tokenSight[token.id]?.sensed);
   }, [dmTokens, lighting.enabled, tokenSight, view]);
 
   const zoomAt = (value, clientPoint) => {
@@ -1011,10 +1019,24 @@ export function BoardCanvas({
             const vehicleImageScale = Math.max(0.25, Math.min(4, Number(token.vehicle?.imageScale) || 1));
             const sight = view === 'player' && lighting.enabled ? tokenSight[token.id] : null;
             const lightClass = !sight || sight.level === 'bright' ? '' : sight.level === 'dark' ? 'token-light-dark' : sight.grayscale ? 'token-light-dim token-light-gray' : 'token-light-dim';
+            // Sensed but not seen: only a location marker, with nothing that
+            // identifies the creature in the page.
+            if (sight?.sensed && !isPartyViewer(token)) {
+              return (
+                <span
+                  key={token.exiting ? `exiting-token-${token.id}` : `sensed-${token.id}`}
+                  className={`map-token token-sensed ${motion.className || ''}`}
+                  data-light="sensed"
+                  style={{ left: tokenBox.left, top: tokenBox.top, width: tokenBox.width, height: tokenBox.height, '--tile-size': `${tile}px`, '--token-size': `${Math.min(tokenBox.width, tokenBox.height)}px`, ...motion.style }}
+                  title="Something unseen is here (sensed, not seen)"
+                />
+              );
+            }
+            const invisibleClass = token.invisible ? 'token-invisible' : '';
             return (
             <button
               key={token.exiting ? `exiting-token-${token.id}` : token.id}
-              className={`map-token token-${token.layer} ${token.image && !isVehicle ? 'token-image' : ''} ${isVehicle ? 'vehicle-token' : ''} ${isHexToken ? 'hex50-token' : ''} ${isVehicle && view === 'player' ? 'vehicle-token-player' : ''} ${vehicleImage && isVehicle ? 'has-vehicle-image' : ''} ${!token.visible ? 'token-hidden' : ''} ${isSelected('token', token.id) ? 'selected' : ''} ${isDragging ? 'token-dragging' : ''} ${lightClass} ${motion.className || ''}`}
+              className={`map-token token-${token.layer} ${token.image && !isVehicle ? 'token-image' : ''} ${isVehicle ? 'vehicle-token' : ''} ${isHexToken ? 'hex50-token' : ''} ${isVehicle && view === 'player' ? 'vehicle-token-player' : ''} ${vehicleImage && isVehicle ? 'has-vehicle-image' : ''} ${!token.visible ? 'token-hidden' : ''} ${isSelected('token', token.id) ? 'selected' : ''} ${isDragging ? 'token-dragging' : ''} ${lightClass} ${invisibleClass} ${motion.className || ''}`}
               data-light={sight?.level}
               style={{
                 left: tokenBox.left,

@@ -216,6 +216,21 @@ function legacyVisionRecord(token) {
  *     import): darkvision of that range.
  * The old values are kept in `legacyVision` so the DM can see what changed.
  */
+// Newer 5e fields, kept only when set so older saves normalize unchanged.
+function optionalLightingFields(token) {
+  const fields = {};
+  const tremorsense = senseFeet(token.tremorsenseFeet);
+  if (tremorsense) fields.tremorsenseFeet = tremorsense;
+  const cone = Number(token.lightConeDegrees);
+  if (Number.isFinite(cone) && cone > 0 && cone < 360) fields.lightConeDegrees = Math.max(1, cone);
+  const facing = Number(token.facingDegrees);
+  if (Number.isFinite(facing) && facing) fields.facingDegrees = ((facing % 360) + 360) % 360;
+  const spellLevel = token.lightSpellLevel === null || token.lightSpellLevel === undefined || token.lightSpellLevel === '' ? NaN : Number(token.lightSpellLevel);
+  if (Number.isFinite(spellLevel)) fields.lightSpellLevel = Math.max(0, Math.min(9, Math.round(spellLevel)));
+  if (typeof token.lightPreset === 'string' && token.lightPreset) fields.lightPreset = token.lightPreset.slice(0, 40);
+  return fields;
+}
+
 export function migrateTokenLighting(input) {
   const token = input && typeof input === 'object' ? input : {};
   const shared = {
@@ -223,6 +238,7 @@ export function migrateTokenLighting(input) {
     blindsightFeet: senseFeet(token.blindsightFeet),
     truesightFeet: senseFeet(token.truesightFeet),
     devilsSight: token.devilsSight === true,
+    ...optionalLightingFields(token),
   };
   if (token.lightingRules === LIGHTING_RULES_5E) {
     const darkvisionFeet = senseFeet(token.darkvisionFeet);
@@ -295,12 +311,14 @@ function withoutLegacyVision(token) {
 }
 
 function normalizeLighting(input) {
-  const lighting = input && typeof input === 'object' ? input : {};
+  const { partyVision, ...lighting } = input && typeof input === 'object' ? input : {};
   return {
     ...defaultLighting,
     ...lighting,
     reveals: Array.isArray(lighting.reveals) ? lighting.reveals : [],
     ambient: ['bright', 'dim'].includes(lighting?.ambient) ? lighting.ambient : 'dark',
+    // 'per-player': each player screen sees from that player's tokens.
+    ...(partyVision === 'per-player' ? { partyVision } : {}),
     hiddenReveals: Array.isArray(lighting.hiddenReveals) ? lighting.hiddenReveals : [],
     walls: (Array.isArray(lighting.walls) ? lighting.walls : []).map((wall) => normalizeWall(wall)),
     lights: (Array.isArray(lighting.lights) ? lighting.lights : []).filter((light) => light && typeof light === 'object').map(normalizePointLight),
@@ -811,7 +829,12 @@ export function isPointNearWall(point, wall) {
   return Math.hypot(point.x - closest.x, point.y - closest.y) <= 0.28;
 }
 
-export function visionPolygonPoints(token, walls, tile, radiusFeet = token.visionFeet, board = {}) {
+/**
+ * Ray-cast polygon around a token (or a light placed like one), clipped by
+ * walls. `cone` ({ facing, width } in radians, facing measured like
+ * Math.atan2 on screen) limits it to a wedge with its tip at the origin.
+ */
+export function visionPolygonPoints(token, walls, tile, radiusFeet = token.visionFeet, board = {}, cone = null) {
   const radius = (Number(radiusFeet) / boardFeetPerCell(board)) * tile;
   if (!radius) return '';
 
@@ -827,6 +850,9 @@ export function visionPolygonPoints(token, walls, tile, radiusFeet = token.visio
   for (let index = 0; index < baseRayCount; index += 1) {
     angles.push((Math.PI * 2 * index) / baseRayCount);
   }
+  const isCone = cone && cone.width > 0 && cone.width < Math.PI * 2;
+  const coneStart = isCone ? normalizeAngle(cone.facing - cone.width / 2) : 0;
+  const coneOffset = (angle) => normalizeAngle(angle - coneStart);
 
   wallSegments.forEach((wall) => {
     [
@@ -838,13 +864,19 @@ export function visionPolygonPoints(token, walls, tile, radiusFeet = token.visio
     });
   });
 
+  const ray = (angle) => {
+    const distance = nearestWallDistance(origin, angle, radius, wallSegments);
+    return `${origin.x + Math.cos(angle) * distance},${origin.y + Math.sin(angle) * distance}`;
+  };
+  if (isCone) {
+    const offsets = [0, cone.width, ...angles.map(coneOffset).filter((offset) => offset < cone.width)];
+    const inside = [...new Set(offsets)].sort((a, b) => a - b);
+    return [`${origin.x},${origin.y}`, ...inside.map((offset) => ray(coneStart + offset))].join(' ');
+  }
   return angles
     .map(normalizeAngle)
     .sort((a, b) => a - b)
-    .map((angle) => {
-      const distance = nearestWallDistance(origin, angle, radius, wallSegments);
-      return `${origin.x + Math.cos(angle) * distance},${origin.y + Math.sin(angle) * distance}`;
-    })
+    .map(ray)
     .join(' ');
 }
 
@@ -879,7 +911,8 @@ export function pointLightPolygons(lights, walls, tile, board = {}) {
 }
 
 function normalizeAngle(angle) {
-  return (angle + Math.PI * 2) % (Math.PI * 2);
+  const turn = Math.PI * 2;
+  return ((angle % turn) + turn) % turn;
 }
 
 function nearestWallDistance(origin, angle, radius, wallSegments) {

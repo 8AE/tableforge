@@ -9,6 +9,11 @@
 // magical darkness, and in dim light, to 120 ft.
 // Magical darkness (e.g. the Darkness spell) can't be lit by light and stops
 // darkvision; only truesight, blindsight and Devil's Sight see into it.
+// Tremorsense detects creatures touching the ground within range (it doesn't
+// show the map). Invisible creatures can only be seen with truesight;
+// blindsight and tremorsense still detect where they are.
+// Light and darkness spells that overlap: the higher level one dispels the
+// other (Daylight, 3rd, dispels Darkness, 2nd; Darkness dispels Light).
 import { boardFeetPerCell, normalizePointLight, tokenCenter, tokenFootprint, visionPolygonPoints } from './board.js';
 
 export const LIGHT_LEVELS = ['dark', 'dim', 'bright'];
@@ -18,22 +23,60 @@ export const AMBIENT_OPTIONS = [
   { value: 'dark', label: 'Darkness', hint: 'Night, unlit dungeon, underground' },
 ];
 export const DEVILS_SIGHT_FEET = 120;
+// A 5e cone is as wide at any distance as it is long from its point.
+export const CONE_5E_DEGREES = Math.round((2 * Math.atan(0.5) * 180) / Math.PI * 100) / 100;
+export const DARKNESS_SPELL_LEVEL = 2;
+export const PARTY_VISION_OPTIONS = [
+  { value: 'shared', label: 'Shared party vision', hint: 'Every player screen shows what any party token sees' },
+  { value: 'per-player', label: 'Each player sees from their own tokens', hint: 'A player screen opened for a player shows only what that player\'s tokens see' },
+];
 
 // Bright radius, then dim light for an *additional* distance (5e wording).
+// `coneDegrees` makes it a cone; `spellLevel` marks light made by a spell.
 export const LIGHT_PRESETS = [
   { id: 'candle', label: 'Candle', brightFeet: 5, dimFeet: 5 },
   { id: 'torch', label: 'Torch', brightFeet: 20, dimFeet: 20 },
   { id: 'lamp', label: 'Lamp', brightFeet: 15, dimFeet: 30 },
+  { id: 'bullseye-lantern', label: 'Bullseye lantern (cone)', brightFeet: 60, dimFeet: 60, coneDegrees: CONE_5E_DEGREES },
   { id: 'hooded-lantern', label: 'Hooded lantern', brightFeet: 30, dimFeet: 30 },
   { id: 'hooded-lantern-low', label: 'Hooded lantern (hood down)', brightFeet: 0, dimFeet: 5 },
-  { id: 'light-cantrip', label: 'Light (cantrip)', brightFeet: 20, dimFeet: 20 },
-  { id: 'continual-flame', label: 'Continual Flame', brightFeet: 20, dimFeet: 20 },
-  { id: 'dancing-lights', label: 'Dancing Lights (one light)', brightFeet: 0, dimFeet: 10 },
-  { id: 'daylight', label: 'Daylight (spell)', brightFeet: 60, dimFeet: 60 },
+  { id: 'light-cantrip', label: 'Light (cantrip)', brightFeet: 20, dimFeet: 20, spellLevel: 0 },
+  { id: 'continual-flame', label: 'Continual Flame', brightFeet: 20, dimFeet: 20, spellLevel: 2 },
+  { id: 'dancing-lights', label: 'Dancing Lights (one light)', brightFeet: 0, dimFeet: 10, spellLevel: 0 },
+  { id: 'daylight', label: 'Daylight (spell)', brightFeet: 60, dimFeet: 60, spellLevel: 3 },
 ];
 
-export function lightPresetFor(brightFeet, dimFeet) {
-  return LIGHT_PRESETS.find((preset) => preset.brightFeet === Number(brightFeet) && preset.dimFeet === Number(dimFeet))?.id || '';
+export function normalizeConeDegrees(value) {
+  const degrees = Number(value);
+  return Number.isFinite(degrees) && degrees > 0 && degrees < 360 ? Math.max(1, degrees) : 360;
+}
+
+/** Compass degrees: 0 points up the board (north), 90 right (east). */
+export function normalizeFacing(value) {
+  const degrees = Number(value);
+  return Number.isFinite(degrees) ? ((degrees % 360) + 360) % 360 : 0;
+}
+
+/** null when the source isn't a spell; magical darkness defaults to 2nd level. */
+export function spellLevelOf(source = {}, levelField = 'spellLevel') {
+  const raw = source[levelField];
+  const level = raw === null || raw === undefined || raw === '' ? NaN : Number(raw);
+  if (Number.isFinite(level)) return Math.max(0, Math.min(9, Math.round(level)));
+  return source.kind === 'darkness' ? DARKNESS_SPELL_LEVEL : null;
+}
+
+/**
+ * The preset matching a light. Torch, Light and Continual Flame share 20/20,
+ * so a stored preset id (or the spell level and cone) picks between them.
+ */
+export function lightPresetFor(brightFeet, dimFeet, { presetId, coneDegrees, spellLevel } = {}) {
+  const matches = LIGHT_PRESETS.filter((preset) => preset.brightFeet === Number(brightFeet)
+    && preset.dimFeet === Number(dimFeet)
+    && normalizeConeDegrees(preset.coneDegrees) === normalizeConeDegrees(coneDegrees));
+  const level = spellLevel === undefined || spellLevel === null || spellLevel === '' ? null : Number(spellLevel);
+  return (matches.find((preset) => preset.id === presetId)
+    || matches.find((preset) => (preset.spellLevel ?? null) === level)
+    || matches[0])?.id || '';
 }
 
 export function levelRank(level) {
@@ -58,10 +101,43 @@ export function isPartyViewer(token = {}) {
   return token.layer === 'player' && token.visible !== false && token.visionEnabled !== false;
 }
 
+/** Name of the player who controls a token ('' when nobody does). */
+export function tokenController(token = {}) {
+  return typeof token.controlledBy === 'string' ? token.controlledBy.trim().slice(0, 60) : '';
+}
+
+const sameName = (a, b) => a.toLocaleLowerCase() === b.toLocaleLowerCase();
+
+/** The players named on party-vision tokens, for the player screen's picker. */
+export function boardPlayers(board = {}) {
+  const names = [];
+  (board.tokens || []).filter(isPartyViewer).map(tokenController).filter(Boolean).forEach((name) => {
+    if (!names.some((known) => sameName(known, name))) names.push(name);
+  });
+  return names.sort((a, b) => a.localeCompare(b));
+}
+
+export function normalizePartyVision(mode) {
+  return mode === 'per-player' ? 'per-player' : 'shared';
+}
+
+/**
+ * Whose eyes a player screen uses. Shared party vision (the default), or no
+ * player chosen on that screen, combines every party-vision token; per-player
+ * vision uses only the chosen player's tokens.
+ */
+export function viewerTokensFor(board = {}, player = '') {
+  const party = (board.tokens || []).filter(isPartyViewer);
+  const name = typeof player === 'string' ? player.trim() : '';
+  if (normalizePartyVision(board.lighting?.partyVision) !== 'per-player' || !name) return party;
+  return party.filter((token) => sameName(tokenController(token), name));
+}
+
 export function tokenSenses(token = {}) {
   return {
     darkvisionFeet: feet(token.darkvisionFeet),
     blindsightFeet: feet(token.blindsightFeet),
+    tremorsenseFeet: feet(token.tremorsenseFeet),
     truesightFeet: feet(token.truesightFeet),
     devilsSight: Boolean(token.devilsSight),
   };
@@ -73,6 +149,7 @@ export function describeSenses(token = {}) {
   const parts = [];
   if (senses.darkvisionFeet) parts.push(`Darkvision ${senses.darkvisionFeet} ft`);
   if (senses.blindsightFeet) parts.push(`Blindsight ${senses.blindsightFeet} ft`);
+  if (senses.tremorsenseFeet) parts.push(`Tremorsense ${senses.tremorsenseFeet} ft`);
   if (senses.truesightFeet) parts.push(`Truesight ${senses.truesightFeet} ft`);
   if (senses.devilsSight) parts.push("Devil's Sight");
   return parts.length ? parts.join(' · ') : 'Normal vision';
@@ -130,9 +207,9 @@ const BASE_RAYS = 112;
 const CIRCUMSCRIBE = 1 / Math.cos(Math.PI / BASE_RAYS);
 const RANGE_EPSILON_FEET = 0.01;
 
-function rangePolygon(id, origin, walls, tile, rangeFeet, board, extra = {}) {
+function rangePolygon(id, origin, walls, tile, rangeFeet, board, extra = {}, cone = null) {
   if (!(rangeFeet > 0)) return null;
-  const points = visionPolygonPoints(origin, walls, tile, rangeFeet * CIRCUMSCRIBE + RANGE_EPSILON_FEET, board);
+  const points = visionPolygonPoints(origin, walls, tile, rangeFeet * CIRCUMSCRIBE + RANGE_EPSILON_FEET, board, cone);
   return points ? { id, points, parsed: parsePolygon(points), ...extra } : null;
 }
 
@@ -154,13 +231,68 @@ function sourceOrigin(light) {
   return { x: light.x - 0.5, y: light.y - 0.5, size: 1 };
 }
 
+/** The wedge for a cone light, or null for light in every direction. */
+export function lightCone(coneDegrees, facingDegrees) {
+  const width = normalizeConeDegrees(coneDegrees);
+  if (width >= 360) return null;
+  return { width: (width * Math.PI) / 180, facing: ((normalizeFacing(facingDegrees) - 90) * Math.PI) / 180 };
+}
+
 function tokenLightPolygons(token, walls, tile, board) {
   const bright = feet(token.lightBrightFeet);
   const dim = feet(token.lightDimFeet);
+  const cone = lightCone(token.lightConeDegrees, token.facingDegrees);
   return {
-    bright: rangePolygon(`token-bright-${token.id}`, token, walls, tile, tokenReachFeet(token, bright, board), board),
-    dim: rangePolygon(`token-dim-${token.id}`, token, walls, tile, tokenReachFeet(token, bright + dim, board), board),
+    bright: rangePolygon(`token-bright-${token.id}`, token, walls, tile, tokenReachFeet(token, bright, board), board, {}, cone),
+    dim: rangePolygon(`token-dim-${token.id}`, token, walls, tile, tokenReachFeet(token, bright + dim, board), board, {}, cone),
   };
+}
+
+const hasTokenLight = (token) => token.visible !== false && (feet(token.lightBrightFeet) > 0 || feet(token.lightDimFeet) > 0);
+
+/**
+ * Light and darkness spells whose areas overlap (5e Daylight / Darkness):
+ * the higher level spell dispels the lower one. On equal levels the one
+ * cast later wins, taken as later in the Light Sources list; token-carried
+ * spells count as older than placed ones and two of them never dispel each
+ * other. Areas are spheres: magical darkness's radius, and a light spell's
+ * bright radius (its whole radius if it has no bright light), ignoring walls
+ * and cone shape. Light that isn't from a spell is never dispelled (it just
+ * can't light magical darkness). Returns Map(source key -> dispelling source).
+ */
+export function resolveSpellDispels(board = {}) {
+  const feetPerCell = boardFeetPerCell(board);
+  const entries = [];
+  (board.lighting?.lights || []).map(normalizePointLight).forEach((light, index) => {
+    const level = spellLevelOf(light);
+    if (level === null || !light.visible || !(light.radiusFeet > 0)) return;
+    if (light.kind !== 'darkness' && light.intensity <= 0) return;
+    const isDarkness = light.kind === 'darkness';
+    entries.push({
+      key: `light:${light.id}`, id: light.id, name: light.name, kind: isDarkness ? 'darkness' : 'light', level, order: index + 1,
+      x: light.x, y: light.y, radiusFeet: isDarkness ? light.radiusFeet : (light.brightFeet > 0 ? light.brightFeet : light.radiusFeet),
+    });
+  });
+  (board.tokens || []).filter(hasTokenLight).forEach((token) => {
+    const level = spellLevelOf(token, 'lightSpellLevel');
+    if (level === null) return;
+    const center = tokenCenter(token, board);
+    const bright = feet(token.lightBrightFeet);
+    entries.push({
+      key: `token:${token.id}`, id: token.id, name: token.label, kind: 'light', level, order: 0,
+      x: center.x, y: center.y, radiusFeet: tokenReachFeet(token, bright || bright + feet(token.lightDimFeet), board),
+    });
+  });
+  const beats = (a, b) => a.level > b.level || (a.level === b.level && a.order > b.order);
+  const overlaps = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) * feetPerCell < a.radiusFeet + b.radiusFeet;
+  const dispelled = new Map();
+  [...entries].sort((a, b) => b.level - a.level || b.order - a.order).forEach((spell) => {
+    if (dispelled.has(spell.key)) return;
+    entries.forEach((other) => {
+      if (other.kind !== spell.kind && !dispelled.has(other.key) && beats(spell, other) && overlaps(spell, other)) dispelled.set(other.key, spell);
+    });
+  });
+  return dispelled;
 }
 
 /**
@@ -169,7 +301,7 @@ function tokenLightPolygons(token, walls, tile, board) {
  * A DM-layer token's light only counts once the party can see the token (or
  * it is in a DM reveal area), so hidden DM tokens don't give themselves away.
  */
-export function buildLightingScene({ board, tile, walls = lightBlockingWalls(board), viewerTokens }) {
+export function buildLightingScene({ board, tile, walls = lightBlockingWalls(board), viewerTokens, player = '' }) {
   const lighting = board.lighting || {};
   const ambient = normalizeAmbient(lighting.ambient);
   const feetPerCell = boardFeetPerCell(board);
@@ -178,7 +310,8 @@ export function buildLightingScene({ board, tile, walls = lightBlockingWalls(boa
   const dimLights = [];
   const tints = [];
   const darknessZones = [];
-  const lightTokens = (board.tokens || []).filter((token) => token.visible !== false && (feet(token.lightBrightFeet) || feet(token.lightDimFeet)));
+  const dispelled = resolveSpellDispels(board);
+  const lightTokens = (board.tokens || []).filter((token) => hasTokenLight(token) && !dispelled.has(`token:${token.id}`));
 
   lightTokens.filter((token) => token.layer !== 'dm').forEach((token) => {
     const { bright, dim } = tokenLightPolygons(token, walls, tile, board);
@@ -186,7 +319,7 @@ export function buildLightingScene({ board, tile, walls = lightBlockingWalls(boa
     if (dim) dimLights.push(dim);
   });
 
-  (lighting.lights || []).map(normalizePointLight).filter((light) => light.visible && light.radiusFeet > 0).forEach((light) => {
+  (lighting.lights || []).map(normalizePointLight).filter((light) => light.visible && light.radiusFeet > 0 && !dispelled.has(`light:${light.id}`)).forEach((light) => {
     if (light.kind === 'darkness') {
       // Magical darkness spreads around corners, so walls don't clip it.
       const zone = rangePolygon(`darkness-${light.id}`, sourceOrigin(light), [], tile, light.radiusFeet, board);
@@ -194,16 +327,17 @@ export function buildLightingScene({ board, tile, walls = lightBlockingWalls(boa
       return;
     }
     if (light.intensity <= 0) return;
-    const outer = rangePolygon(`source-dim-${light.id}`, sourceOrigin(light), walls, tile, light.radiusFeet, board, { color: light.color, intensity: light.intensity });
+    const cone = lightCone(light.coneDegrees, light.facingDegrees);
+    const outer = rangePolygon(`source-dim-${light.id}`, sourceOrigin(light), walls, tile, light.radiusFeet, board, { color: light.color, intensity: light.intensity }, cone);
     if (outer) {
       dimLights.push(outer);
       tints.push(outer);
     }
-    const bright = rangePolygon(`source-bright-${light.id}`, sourceOrigin(light), walls, tile, light.brightFeet, board);
+    const bright = rangePolygon(`source-bright-${light.id}`, sourceOrigin(light), walls, tile, light.brightFeet, board, {}, cone);
     if (bright) brightLights.push(bright);
   });
 
-  const viewers = (viewerTokens || (board.tokens || [])).filter(isPartyViewer).map((token) => {
+  const viewers = (viewerTokens || viewerTokensFor(board, player)).filter(isPartyViewer).map((token) => {
     const senses = tokenSenses(token);
     const ranged = (kind, range) => rangePolygon(`${kind}-${token.id}`, token, walls, tile, tokenReachFeet(token, range, board), board);
     const center = tokenCenter(token, board);
@@ -213,6 +347,8 @@ export function buildLightingScene({ board, tile, walls = lightBlockingWalls(boa
       los: rangePolygon(`los-${token.id}`, token, walls, tile, sightFeet, board),
       darkvision: ranged('darkvision', senses.darkvisionFeet),
       blindsight: ranged('blindsight', senses.blindsightFeet),
+      // Walls and closed doors are total cover for tremorsense too.
+      tremorsense: ranged('tremorsense', senses.tremorsenseFeet),
       truesight: ranged('truesight', senses.truesightFeet),
       devilsSight: senses.devilsSight ? ranged('devils-sight', DEVILS_SIGHT_FEET) : null,
     };
@@ -227,6 +363,7 @@ export function buildLightingScene({ board, tile, walls = lightBlockingWalls(boa
     viewers,
     reveals: lighting.reveals || [],
     hiddenReveals: lighting.hiddenReveals || [],
+    dispelled: [...dispelled.entries()].map(([key, by]) => ({ key, by: { key: by.key, id: by.id, level: by.level } })),
   };
 
   // DM-layer lights: decided against the scene without them, so one hidden
@@ -372,11 +509,36 @@ export function tokenSamplePoints(token, board, tile) {
   return points.map((point) => ({ x: point.x * tile, y: point.y * tile }));
 }
 
-/** Best party view of any part of a token. */
+/**
+ * Best party view of any part of a token. An invisible creature is only seen
+ * by truesight (reveal areas and light don't help).
+ */
 export function tokenPerception(token, board, tile, scene) {
-  return tokenSamplePoints(token, board, tile).reduce((best, point) => (
+  const points = tokenSamplePoints(token, board, tile);
+  if (token.invisible) {
+    return points.some((point) => scene.viewers.some((viewer) => pointInPolygon(point, viewer.truesight))) ? CLEAR : UNSEEN;
+  }
+  return points.reduce((best, point) => (
     better(best, isManuallyRevealed(point, scene, tile) ? CLEAR : partyPerceptionAt(point, scene))
   ), UNSEEN);
+}
+
+/**
+ * Whether the party knows where a token is without seeing it: tremorsense
+ * (anything touching the ground; flying and other off-ground creatures are
+ * not modelled) or, for an invisible creature, blindsight.
+ */
+export function tokenSensed(token, board, tile, scene) {
+  return tokenSamplePoints(token, board, tile).some((point) => scene.viewers.some((viewer) => (
+    pointInPolygon(point, viewer.tremorsense) || (token.invisible && pointInPolygon(point, viewer.blindsight))
+  )));
+}
+
+/** { level, grayscale, sensed }: sensed is set only when the token isn't seen. */
+export function tokenAwareness(token, board, tile, scene) {
+  const seen = tokenPerception(token, board, tile, scene);
+  if (seen.level !== 'dark') return { ...seen, sensed: false };
+  return { ...seen, sensed: tokenSensed(token, board, tile, scene) };
 }
 
 /**
@@ -411,11 +573,13 @@ export function lightingSignature(board = {}, tile = Number(board.tileSize) || 4
     tile, board.columns, board.rows, board.grid?.mode, normalizeAmbient(lighting.ambient),
     (lighting.walls || []).map((wall) => [wall.start?.x, wall.start?.y, wall.end?.x, wall.end?.y, Boolean(wall.freeform)]),
     (board.doors || []).map((door) => [door.id, isDoorClosed(door), door.lightingSegment, door.position?.x, door.position?.y]),
-    (lighting.lights || []).map((light) => [light.id, light.kind, light.x, light.y, light.radiusFeet, light.brightFeet, light.visible, light.intensity, light.color]),
+    normalizePartyVision(lighting.partyVision),
+    (lighting.lights || []).map((light) => [light.id, light.kind, light.x, light.y, light.radiusFeet, light.brightFeet, light.visible, light.intensity, light.color, light.coneDegrees, light.facingDegrees, light.spellLevel]),
     lighting.reveals || [], lighting.hiddenReveals || [],
     (board.tokens || []).map((token) => [
       token.id, token.x, token.y, token.size, token.tokenKind, token.tokenKind === 'vehicle' ? [token.vehicle?.width, token.vehicle?.height, token.vehicle?.rotation] : 0,
       token.layer, token.visible, token.visionEnabled, token.darkvisionFeet, token.blindsightFeet, token.truesightFeet, Boolean(token.devilsSight), token.lightBrightFeet, token.lightDimFeet,
+      token.tremorsenseFeet, Boolean(token.invisible), token.lightConeDegrees, token.facingDegrees, token.lightSpellLevel, tokenController(token),
     ]),
   ]);
 }
@@ -434,11 +598,12 @@ const SCENE_CACHE_SIZE = 8;
  * Pure and cached by lightingSignature(); `key` changes only when the
  * geometry does (the canvas uses it for fresh SVG mask ids).
  */
-export function getLightingScene(board = {}, tile = Number(board.tileSize) || 42) {
-  const signature = lightingSignature(board, tile);
+export function getLightingScene(board = {}, tile = Number(board.tileSize) || 42, player = '') {
+  const viewerKey = normalizePartyVision(board.lighting?.partyVision) === 'per-player' && typeof player === 'string' ? player.trim().toLocaleLowerCase() : '';
+  const signature = `${lightingSignature(board, tile)}|${viewerKey}`;
   const cached = sceneCache.get(signature);
   if (cached) return cached;
-  const scene = { ...buildLightingScene({ board, tile }), key: hashString(signature) };
+  const scene = { ...buildLightingScene({ board, tile, player }), key: hashString(signature) };
   sceneCache.set(signature, scene);
   if (sceneCache.size > SCENE_CACHE_SIZE) sceneCache.delete(sceneCache.keys().next().value);
   return scene;
