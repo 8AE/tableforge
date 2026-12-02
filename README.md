@@ -1,9 +1,5 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/banner/banner-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="docs/banner/banner-light.png">
-    <img alt="Tableforge: D&D table display for DMs and players" src="docs/banner/banner-light.png" width="800">
-  </picture>
+  <img alt="Tableforge: D&D table display for DMs and players" src="docs/banner/banner-light.png" width="800">
 </p>
 
 # Tableforge
