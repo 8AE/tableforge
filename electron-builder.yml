@@ -15,6 +15,10 @@ files:
   - src/lib/importErrors.js
   - package.json
   - node_modules/**/*
+  # vite's build-time native helpers are not used at runtime (the server only serves dist/).
+  # Left in, the identical arm64 esbuild/rollup binaries make the universal macOS merge fail.
+  - "!node_modules/{@esbuild,@rollup,esbuild}/**"
+  - "!node_modules/fsevents/**"
 asar: true
 # electron-updater reads this at runtime (written into the app as app-update.yml)
 # and electron-builder writes latest.yml / latest-mac.yml / latest-linux.yml next
