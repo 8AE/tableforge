@@ -5,7 +5,8 @@
 // creature is effectively blinded when trying to see into it).
 // Senses: darkvision treats dim light as bright and darkness as dim (in shades
 // of grey) within its range; blindsight and truesight perceive normally within
-// range; Devil's Sight sees normally in normal and magical darkness to 120 ft.
+// range; Devil's Sight sees normally (as if in bright light) in normal and
+// magical darkness, and in dim light, to 120 ft.
 // Magical darkness (e.g. the Darkness spell) can't be lit by light and stops
 // darkvision; only truesight, blindsight and Devil's Sight see into it.
 import { boardFeetPerCell, normalizePointLight, tokenCenter, tokenFootprint, visionPolygonPoints } from './board.js';
@@ -67,7 +68,7 @@ export function tokenSenses(token = {}) {
 }
 
 export function describeSenses(token = {}) {
-  if (token.visionEnabled === false) return 'No vision';
+  if (token.visionEnabled === false) return 'No party vision';
   const senses = tokenSenses(token);
   const parts = [];
   if (senses.darkvisionFeet) parts.push(`Darkvision ${senses.darkvisionFeet} ft`);
@@ -88,11 +89,15 @@ export function doorWall(door) {
   };
 }
 
+export function isDoorClosed(door = {}) {
+  return door.state === 'closed' || door.state === 'locked' || Boolean(door.isLocked);
+}
+
 /** Walls plus closed or locked doors: everything that blocks light and sight. */
 export function lightBlockingWalls(board = {}) {
   return [
     ...(board.lighting?.walls || []),
-    ...(board.doors || []).filter((door) => door.state === 'closed' || door.state === 'locked' || door.isLocked).map(doorWall),
+    ...(board.doors || []).filter(isDoorClosed).map(doorWall),
   ];
 }
 
@@ -105,7 +110,8 @@ export function parsePolygon(points) {
 }
 
 export function pointInPolygon(point, polygon) {
-  const points = polygon?.parsed || parsePolygon(polygon?.points ?? polygon);
+  if (!polygon) return false;
+  const points = polygon.parsed || parsePolygon(polygon.points ?? polygon);
   if (points.length < 3) return false;
   let inside = false;
   for (let current = 0, previous = points.length - 1; current < points.length; previous = current, current += 1) {
@@ -116,21 +122,54 @@ export function pointInPolygon(point, polygon) {
   return inside;
 }
 
-function polygon(id, points, extra = {}) {
+// visionPolygonPoints casts 112 evenly spaced rays and joins their ends, which
+// is a polygon *inscribed* in the circle: a spot exactly at the range would
+// fall just outside it. Scaling by 1/cos(pi/112) (plus a hair) circumscribes
+// the circle, so everything within range is inside; walls still clip exactly.
+const BASE_RAYS = 112;
+const CIRCUMSCRIBE = 1 / Math.cos(Math.PI / BASE_RAYS);
+const RANGE_EPSILON_FEET = 0.01;
+
+function rangePolygon(id, origin, walls, tile, rangeFeet, board, extra = {}) {
+  if (!(rangeFeet > 0)) return null;
+  const points = visionPolygonPoints(origin, walls, tile, rangeFeet * CIRCUMSCRIBE + RANGE_EPSILON_FEET, board);
   return points ? { id, points, parsed: parsePolygon(points), ...extra } : null;
 }
 
-// A light is emitted from a token's centre or a placed source's position.
+/**
+ * Ranges are measured as a circle from the token's centre. For a token bigger
+ * than one cell the range is extended by half of its extra size, so a Large
+ * creature's darkvision or torch reaches as far past the edge of its space as
+ * a Medium creature's does.
+ */
+export function tokenReachFeet(token, rangeFeet, board = {}) {
+  if (!(rangeFeet > 0)) return 0;
+  if (token.tokenKind === 'hex50') return rangeFeet;
+  const { width, height } = tokenFootprint(token);
+  return rangeFeet + Math.max(0, (Math.min(width, height) - 1) / 2) * boardFeetPerCell(board);
+}
+
+// A placed light is stored at its centre; visionPolygonPoints takes a cell.
 function sourceOrigin(light) {
   return { x: light.x - 0.5, y: light.y - 0.5, size: 1 };
 }
 
+function tokenLightPolygons(token, walls, tile, board) {
+  const bright = feet(token.lightBrightFeet);
+  const dim = feet(token.lightDimFeet);
+  return {
+    bright: rangePolygon(`token-bright-${token.id}`, token, walls, tile, tokenReachFeet(token, bright, board), board),
+    dim: rangePolygon(`token-dim-${token.id}`, token, walls, tile, tokenReachFeet(token, bright + dim, board), board),
+  };
+}
+
 /**
  * Builds everything the renderer and visibility checks need, in board pixels.
- * `viewerTokens` are the tokens whose eyes the shading is drawn from (the
- * party on the player screen).
+ * `viewerTokens` are the party's eyes (defaults to every Party-vision token).
+ * A DM-layer token's light only counts once the party can see the token (or
+ * it is in a DM reveal area), so hidden DM tokens don't give themselves away.
  */
-export function buildLightingScene({ board, tile, walls = [], viewerTokens = [] }) {
+export function buildLightingScene({ board, tile, walls = lightBlockingWalls(board), viewerTokens }) {
   const lighting = board.lighting || {};
   const ambient = normalizeAmbient(lighting.ambient);
   const feetPerCell = boardFeetPerCell(board);
@@ -139,33 +178,39 @@ export function buildLightingScene({ board, tile, walls = [], viewerTokens = [] 
   const dimLights = [];
   const tints = [];
   const darknessZones = [];
+  const lightTokens = (board.tokens || []).filter((token) => token.visible !== false && (feet(token.lightBrightFeet) || feet(token.lightDimFeet)));
 
-  (board.tokens || []).filter((token) => token.visible !== false).forEach((token) => {
-    const bright = feet(token.lightBrightFeet);
-    const dim = feet(token.lightDimFeet);
-    if (bright) brightLights.push(polygon(`token-bright-${token.id}`, visionPolygonPoints(token, walls, tile, bright, board)));
-    if (bright + dim) dimLights.push(polygon(`token-dim-${token.id}`, visionPolygonPoints(token, walls, tile, bright + dim, board)));
+  lightTokens.filter((token) => token.layer !== 'dm').forEach((token) => {
+    const { bright, dim } = tokenLightPolygons(token, walls, tile, board);
+    if (bright) brightLights.push(bright);
+    if (dim) dimLights.push(dim);
   });
 
   (lighting.lights || []).map(normalizePointLight).filter((light) => light.visible && light.radiusFeet > 0).forEach((light) => {
     if (light.kind === 'darkness') {
       // Magical darkness spreads around corners, so walls don't clip it.
-      darknessZones.push(polygon(`darkness-${light.id}`, visionPolygonPoints(sourceOrigin(light), [], tile, light.radiusFeet, board)));
+      const zone = rangePolygon(`darkness-${light.id}`, sourceOrigin(light), [], tile, light.radiusFeet, board);
+      if (zone) darknessZones.push(zone);
       return;
     }
     if (light.intensity <= 0) return;
-    const outer = polygon(`source-dim-${light.id}`, visionPolygonPoints(sourceOrigin(light), walls, tile, light.radiusFeet, board), { color: light.color, intensity: light.intensity });
-    dimLights.push(outer);
-    tints.push(outer);
-    if (light.brightFeet > 0) brightLights.push(polygon(`source-bright-${light.id}`, visionPolygonPoints(sourceOrigin(light), walls, tile, light.brightFeet, board)));
+    const outer = rangePolygon(`source-dim-${light.id}`, sourceOrigin(light), walls, tile, light.radiusFeet, board, { color: light.color, intensity: light.intensity });
+    if (outer) {
+      dimLights.push(outer);
+      tints.push(outer);
+    }
+    const bright = rangePolygon(`source-bright-${light.id}`, sourceOrigin(light), walls, tile, light.brightFeet, board);
+    if (bright) brightLights.push(bright);
   });
 
-  const viewers = viewerTokens.filter(isPartyViewer).map((token) => {
+  const viewers = (viewerTokens || (board.tokens || [])).filter(isPartyViewer).map((token) => {
     const senses = tokenSenses(token);
-    const ranged = (kind, range) => (range ? polygon(`${kind}-${token.id}`, visionPolygonPoints(token, walls, tile, range, board)) : null);
+    const ranged = (kind, range) => rangePolygon(`${kind}-${token.id}`, token, walls, tile, tokenReachFeet(token, range, board), board);
+    const center = tokenCenter(token, board);
     return {
       id: token.id,
-      los: ranged('los', sightFeet),
+      origin: { x: center.x * tile, y: center.y * tile },
+      los: rangePolygon(`los-${token.id}`, token, walls, tile, sightFeet, board),
       darkvision: ranged('darkvision', senses.darkvisionFeet),
       blindsight: ranged('blindsight', senses.blindsightFeet),
       truesight: ranged('truesight', senses.truesightFeet),
@@ -173,15 +218,26 @@ export function buildLightingScene({ board, tile, walls = [], viewerTokens = [] 
     };
   });
 
-  return {
+  const scene = {
     ambient,
-    brightLights: brightLights.filter(Boolean),
-    dimLights: dimLights.filter(Boolean),
-    tints: tints.filter(Boolean),
-    darknessZones: darknessZones.filter(Boolean),
+    brightLights,
+    dimLights,
+    tints,
+    darknessZones,
     viewers,
     reveals: lighting.reveals || [],
     hiddenReveals: lighting.hiddenReveals || [],
+  };
+
+  // DM-layer lights: decided against the scene without them, so one hidden
+  // DM light can't reveal another.
+  const shownDmLights = lightTokens
+    .filter((token) => token.layer === 'dm' && tokenPerception(token, board, tile, scene).level !== 'dark')
+    .map((token) => tokenLightPolygons(token, walls, tile, board));
+  return {
+    ...scene,
+    brightLights: [...brightLights, ...shownDmLights.map((item) => item.bright).filter(Boolean)],
+    dimLights: [...dimLights, ...shownDmLights.map((item) => item.dim).filter(Boolean)],
   };
 }
 
@@ -195,33 +251,95 @@ export function illuminationAt(point, scene) {
   return 'dark';
 }
 
+const CLEAR = Object.freeze({ level: 'bright', grayscale: false });
+const UNSEEN = Object.freeze({ level: 'dark', grayscale: false });
+
 /**
  * What one viewer perceives at a spot: 'bright' (sees clearly), 'dim'
  * (lightly obscured) or 'dark' (heavily obscured / can't see). `grayscale`
  * is set when the spot is only seen through darkvision in darkness.
+ * The SVG masks are generated from the same rules by lightingMaskRecipe();
+ * a test checks the two agree.
  */
 export function viewerPerceptionAt(point, viewer, scene) {
-  if (!viewer.los || !pointInPolygon(point, viewer.los)) return { level: 'dark', grayscale: false };
-  if (pointInPolygon(point, viewer.blindsight) || pointInPolygon(point, viewer.truesight)) return { level: 'bright', grayscale: false };
+  if (!pointInPolygon(point, viewer.los)) return UNSEEN;
+  // Blindsight and truesight perceive normally; Devil's Sight sees normally
+  // in darkness (magical or not) and dim light.
+  if (pointInPolygon(point, viewer.blindsight) || pointInPolygon(point, viewer.truesight) || pointInPolygon(point, viewer.devilsSight)) return CLEAR;
   const light = illuminationAt(point, scene);
-  if (light === 'magical-darkness') {
-    return { level: pointInPolygon(point, viewer.devilsSight) ? 'bright' : 'dark', grayscale: false };
-  }
-  if (pointInPolygon(point, viewer.darkvision)) {
-    if (light === 'dark') return { level: 'dim', grayscale: true };
-    return { level: 'bright', grayscale: false };
-  }
+  if (light === 'magical-darkness') return UNSEEN;
+  if (pointInPolygon(point, viewer.darkvision)) return light === 'dark' ? { level: 'dim', grayscale: true } : CLEAR;
   return { level: light, grayscale: false };
+}
+
+function better(a, b) {
+  if (levelRank(b.level) > levelRank(a.level)) return b;
+  if (b.level === a.level && a.grayscale && !b.grayscale) return b;
+  return a;
 }
 
 /** The best view any of the viewers has of a spot (a shared player screen). */
 export function partyPerceptionAt(point, scene) {
-  return scene.viewers.reduce((best, viewer) => {
-    const seen = viewerPerceptionAt(point, viewer, scene);
-    if (levelRank(seen.level) > levelRank(best.level)) return seen;
-    if (seen.level === best.level && best.grayscale && !seen.grayscale) return seen;
-    return best;
-  }, { level: 'dark', grayscale: false });
+  return scene.viewers.reduce((best, viewer) => better(best, viewerPerceptionAt(point, viewer, scene)), UNSEEN);
+}
+
+/**
+ * The SVG shading as ordered paint operations, derived from the rules above.
+ * Each op paints `fill` (white = seen) over `shape` ('full' or a polygon),
+ * optionally clipped to `clip`. Per viewer, `dim` paints "seen at least dim"
+ * and `bright` paints "seen clearly", both inside the viewer's line of sight.
+ * `gray` paints where the party's best view is darkvision-only (in grey).
+ */
+export function lightingMaskRecipe(scene) {
+  const op = (fill, shape, clip) => (clip ? { fill, shape, clip } : { fill, shape });
+  const allLights = [...scene.brightLights, ...scene.dimLights];
+  const senses = (viewer) => [viewer.blindsight, viewer.truesight, viewer.devilsSight].filter(Boolean);
+  const magical = scene.darknessZones.map((zone) => op('black', zone));
+  const viewers = scene.viewers.filter((viewer) => viewer.los).map((viewer) => ({
+    id: viewer.id,
+    los: viewer.los,
+    dim: [
+      ...(scene.ambient !== 'dark' ? [op('white', 'full')] : []),
+      ...allLights.map((light) => op('white', light)),
+      ...(viewer.darkvision ? [op('white', viewer.darkvision)] : []),
+      ...magical,
+      ...senses(viewer).map((sense) => op('white', sense)),
+    ],
+    bright: [
+      ...(scene.ambient === 'bright' ? [op('white', 'full')] : []),
+      ...scene.brightLights.map((light) => op('white', light)),
+      ...(viewer.darkvision ? [
+        ...(scene.ambient === 'dim' ? [op('white', 'full', viewer.darkvision)] : []),
+        ...scene.dimLights.map((light) => op('white', light, viewer.darkvision)),
+      ] : []),
+      ...magical,
+      ...senses(viewer).map((sense) => op('white', sense)),
+    ],
+  }));
+  const gray = scene.ambient !== 'dark' ? [] : [
+    ...scene.viewers.filter((viewer) => viewer.los && viewer.darkvision).map((viewer) => op('white', viewer.darkvision, viewer.los)),
+    ...allLights.map((light) => op('black', light)),
+    ...magical,
+    ...scene.viewers.filter((viewer) => viewer.los).flatMap((viewer) => senses(viewer).map((sense) => op('black', sense, viewer.los))),
+  ];
+  return { viewers, gray };
+}
+
+/** Evaluates recipe ops at a point (what the SVG mask would paint there). */
+export function evaluateMaskOps(ops, point, clip) {
+  if (clip && !pointInPolygon(point, clip)) return false;
+  return ops.reduce((painted, item) => {
+    if (item.clip && !pointInPolygon(point, item.clip)) return painted;
+    if (item.shape !== 'full' && !pointInPolygon(point, item.shape)) return painted;
+    return item.fill === 'white';
+  }, false);
+}
+
+export function recipePerceptionAt(point, recipe) {
+  const seenDim = recipe.viewers.some((viewer) => evaluateMaskOps(viewer.dim, point, viewer.los));
+  const seenBright = recipe.viewers.some((viewer) => evaluateMaskOps(viewer.bright, point, viewer.los));
+  const level = seenBright ? 'bright' : seenDim ? 'dim' : 'dark';
+  return { level, grayscale: level === 'dim' && evaluateMaskOps(recipe.gray, point) };
 }
 
 function revealBoxPx(reveal, tile) {
@@ -256,15 +374,74 @@ export function tokenSamplePoints(token, board, tile) {
 
 /** Best party view of any part of a token. */
 export function tokenPerception(token, board, tile, scene) {
-  return tokenSamplePoints(token, board, tile).reduce((best, point) => {
-    const seen = isManuallyRevealed(point, scene, tile) ? { level: 'bright', grayscale: false } : partyPerceptionAt(point, scene);
-    return levelRank(seen.level) > levelRank(best.level) || (seen.level === best.level && best.grayscale && !seen.grayscale) ? seen : best;
-  }, { level: 'dark', grayscale: false });
+  return tokenSamplePoints(token, board, tile).reduce((best, point) => (
+    better(best, isManuallyRevealed(point, scene, tile) ? CLEAR : partyPerceptionAt(point, scene))
+  ), UNSEEN);
+}
+
+/**
+ * Doors sit on their wall line, which is exactly where line of sight ends, so
+ * each viewer looks at a spot nudged a little toward itself (the door's near
+ * face).
+ */
+export function doorPerception(door, scene, tile) {
+  const point = { x: (Number(door.position?.x) || 0) * tile, y: (Number(door.position?.y) || 0) * tile };
+  if (isManuallyRevealed(point, scene, tile)) return CLEAR;
+  return scene.viewers.reduce((best, viewer) => {
+    const dx = viewer.origin.x - point.x;
+    const dy = viewer.origin.y - point.y;
+    const distance = Math.hypot(dx, dy);
+    const step = distance ? Math.min(distance, tile * 0.08) / distance : 0;
+    return better(best, viewerPerceptionAt({ x: point.x + dx * step, y: point.y + dy * step }, viewer, scene));
+  }, UNSEEN);
 }
 
 export function tokenIllumination(token, board, tile, scene) {
   const center = tokenCenter(token, board);
   return illuminationAt({ x: center.x * tile, y: center.y * tile }, scene);
+}
+
+/**
+ * Only what affects light and sight, so renaming a token or editing its HP
+ * doesn't rebuild the scene.
+ */
+export function lightingSignature(board = {}, tile = Number(board.tileSize) || 42) {
+  const lighting = board.lighting || {};
+  return JSON.stringify([
+    tile, board.columns, board.rows, board.grid?.mode, normalizeAmbient(lighting.ambient),
+    (lighting.walls || []).map((wall) => [wall.start?.x, wall.start?.y, wall.end?.x, wall.end?.y, Boolean(wall.freeform)]),
+    (board.doors || []).map((door) => [door.id, isDoorClosed(door), door.lightingSegment, door.position?.x, door.position?.y]),
+    (lighting.lights || []).map((light) => [light.id, light.kind, light.x, light.y, light.radiusFeet, light.brightFeet, light.visible, light.intensity, light.color]),
+    lighting.reveals || [], lighting.hiddenReveals || [],
+    (board.tokens || []).map((token) => [
+      token.id, token.x, token.y, token.size, token.tokenKind, token.tokenKind === 'vehicle' ? [token.vehicle?.width, token.vehicle?.height, token.vehicle?.rotation] : 0,
+      token.layer, token.visible, token.visionEnabled, token.darkvisionFeet, token.blindsightFeet, token.truesightFeet, Boolean(token.devilsSight), token.lightBrightFeet, token.lightDimFeet,
+    ]),
+  ]);
+}
+
+function hashString(text) {
+  let hash = 5381;
+  for (let index = 0; index < text.length; index += 1) hash = ((hash * 33) ^ text.charCodeAt(index)) >>> 0;
+  return hash.toString(36);
+}
+
+const sceneCache = new Map();
+const SCENE_CACHE_SIZE = 8;
+
+/**
+ * The one lighting scene for a board, shared by the canvas and the sidebar.
+ * Pure and cached by lightingSignature(); `key` changes only when the
+ * geometry does (the canvas uses it for fresh SVG mask ids).
+ */
+export function getLightingScene(board = {}, tile = Number(board.tileSize) || 42) {
+  const signature = lightingSignature(board, tile);
+  const cached = sceneCache.get(signature);
+  if (cached) return cached;
+  const scene = { ...buildLightingScene({ board, tile }), key: hashString(signature) };
+  sceneCache.set(signature, scene);
+  if (sceneCache.size > SCENE_CACHE_SIZE) sceneCache.delete(sceneCache.keys().next().value);
+  return scene;
 }
 
 export const ILLUMINATION_TEXT = {

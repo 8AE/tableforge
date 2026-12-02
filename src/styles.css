@@ -3341,3 +3341,4 @@ input[type="range"] {
 .lighting-source-actions { align-items: end; }
 .token-lighting-fields { display: grid; gap: 8px; }
 .token-light-readout { margin: 0; }
+.link-button { background: none; border: 0; padding: 0; color: #93c5fd; text-decoration: underline; cursor: pointer; font: inherit; }

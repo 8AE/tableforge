@@ -7,6 +7,7 @@ import { ImportError } from '../lib/importErrors';
 import { useImportAttempt } from '../hooks/useImportAttempt';
 import { ImportFeedback } from './ImportFeedback';
 import { describeSenses } from '../lib/lighting5e';
+import { SenseFields } from './LightingControls';
 
 const typeColors = {
   aberration: '#8b5cf6',
@@ -517,40 +518,8 @@ function TokenEditModal({ token, imageAssets, isUploadingAsset, onUploadImage, o
                 <option value="dm">DM</option>
               </select>
             </label>
-            <label title="Sees dim light as bright and darkness as dim (in grey) within this range">
-              Darkvision (ft)
-              <input
-                type="number"
-                min="0"
-                step="5"
-                value={token.darkvisionFeet || 0}
-                onChange={(event) => {
-                  const feet = Math.max(0, Number(event.target.value) || 0);
-                  onUpdate({ darkvisionFeet: feet, visionFeet: feet, lightingRules: '5e' });
-                }}
-              />
-            </label>
           </div>
-          <div className="split">
-            <label title="Perceives without sight within this range">
-              Blindsight (ft)
-              <input type="number" min="0" step="5" value={token.blindsightFeet || 0} onChange={(event) => onUpdate({ blindsightFeet: Math.max(0, Number(event.target.value) || 0), lightingRules: '5e' })} />
-            </label>
-            <label title="Sees in normal and magical darkness within this range">
-              Truesight (ft)
-              <input type="number" min="0" step="5" value={token.truesightFeet || 0} onChange={(event) => onUpdate({ truesightFeet: Math.max(0, Number(event.target.value) || 0), lightingRules: '5e' })} />
-            </label>
-          </div>
-          <div className="split">
-            <label className="check-row" title="Sees normally in normal and magical darkness to 120 ft">
-              <input type="checkbox" checked={Boolean(token.devilsSight)} onChange={(event) => onUpdate({ devilsSight: event.target.checked, lightingRules: '5e' })} />
-              Devil's Sight
-            </label>
-            <label className="check-row" title="Players see what this token sees when it's on the player layer">
-              <input type="checkbox" checked={token.visionEnabled !== false} onChange={(event) => onUpdate({ visionEnabled: event.target.checked })} />
-              Party vision
-            </label>
-          </div>
+          <SenseFields token={token} onUpdate={onUpdate} />
         </div>
         <div className="popup-modal-actions">
           <button className="command danger" title="Remove this token from the library" onClick={onDelete}><Trash2 size={16} /> Delete</button>

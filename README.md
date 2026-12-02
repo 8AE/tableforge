@@ -44,6 +44,31 @@ The app is designed to run on one host machine. Projects are stored on that host
 - Zoom the player display up to 1000% and rotate it in 90-degree increments for table-mounted screens.
 - Use keyboard shortcuts for copy, paste, undo, and redo in the DM portal.
 
+## Lighting (D&D 5e)
+
+Board lighting follows the 5e *Vision and Light* rules. Turn it on under **Board Setup → Lighting**.
+
+- **World light** sets the light level for the whole board: *Bright light* (daylight, even a gloomy day), *Dim light* (twilight, dawn, a brilliant full moon) or *Darkness* (night, an unlit dungeon).
+- **Lights** shed bright light to a radius, then dim light for an *additional* distance. A torch is 20 + 20 ft, a lamp 15 + 30 ft and a candle 5 + 5 ft; the presets cover the PHB light sources and light spells. Set carried lights on a token, and add placed lights or **magical darkness** (the Darkness spell, 15 ft by default) under **Board Setup → Light Sources**. Walls and closed or locked doors block light and sight. Magical darkness spreads around corners.
+- **Senses**: every token sees normally where there is light. *Darkvision* sees dim light as bright and darkness as dim, in grey, within its range. *Blindsight* and *truesight* perceive normally within range, including in magical darkness. *Devil's Sight* sees normally in dim light and in normal or magical darkness to 120 ft. Magical darkness can't be lit, and darkvision can't see into it.
+- **What players see.** The player screen is shaded from the combined view of every token on the player layer with **Party vision** on. One character's darkvision or Devil's Sight lights up the screen for the whole table. Areas the party sees in bright light are unshaded, dim light is shaded darker, and darkness is hidden. Tokens are shaded the same way. Creatures the party can't see are hidden. DM reveal areas always show.
+- **Ranges** are circles measured from the centre of a token, so diagonals use real distance: 8 cells diagonally is 56.6 ft and counts as inside 60 ft. A spot exactly at the range counts as inside. For a token larger than one cell, the range grows by half of the extra size (2.5 ft for Large, 5 ft for Huge). That way its darkvision or torch reaches as far past the edge of its space as a Medium creature's does.
+- **GM-layer tokens** are never drawn on the player screen. A light they carry only shows once the party can see the token (or it's in a reveal area), so hidden GM tokens don't give themselves away.
+- **Imported monsters** keep their darkvision, blindsight and truesight, but don't share their sight with the party. Moving a monster to the player layer won't give the party its vision until you tick **Party vision** on it.
+- **Not secure fog of war.** Hiding happens in the browser. The player screen loads the whole campaign from `GET /api/projects`. Its page also contains the shapes of the visible lights and magical darkness zones, including lights carried by GM-layer tokens once they show. A player who opens the developer tools can see everything. Lighting is for presentation at the table, not for keeping secrets.
+
+### Upgrading saved campaigns (1.11.0)
+
+**Release note (1.11.0):** Lighting now follows D&D 5e: bright, dim and dark light, darkvision, blindsight, truesight, Devil's Sight and magical darkness. The player screen is shaded by what the party can see. Saved token vision and light values convert automatically, as described below; check tokens on boards that use lighting.
+
+Older boards stored a "bright vision" and "dim vision" reveal distance per token, plus a vision type label. They also stored a light's dim value as its *total* radius. Boards and tokens are converted automatically when a campaign loads, and only boards with lighting turned on look different:
+
+- **Token lights** keep their look: bright stays, and dim becomes the distance beyond bright, so 20/40 becomes 20 + 20.
+- **A single vision distance becomes darkvision** of that range. This is the common case: the token library's "Vision feet" and monster imports both stored the darkvision value. Darkvision in darkness is dim and grey under 5e.
+- **A split vision** (bright less than dim, for example 30/60) on a party token becomes a **carried light** with the same reach. The old setup meant "sees clearly to 30 ft and dimly to 60 ft", which 5e models as light, not darkvision. Turning it into darkvision would make everything in range grey. GM-layer tokens never gain light this way; they get darkvision.
+- **"Normal" and "Low light"** vision types get no darkvision. Low light isn't a 5e sense.
+- The old values are kept on the token, and the token panel shows what each became so you can adjust it. A token set to Normal or Low light whose vision distance stood in for a torch now sees only what's lit; give it a torch.
+
 ## Getting Started
 
 Install dependencies:

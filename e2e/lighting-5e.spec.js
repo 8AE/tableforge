@@ -48,3 +48,117 @@ test('player screen follows 5e light: bright clear, dim shaded, darkness hidden,
   expect(saved.state.boards[0].lighting.ambient).toBe('dim');
   await player.close();
 });
+
+const putBoard = async (request, project, mutate) => {
+  mutate(project.state.boards[0]);
+  project.updatedAt = new Date(Date.now() + 1000).toISOString();
+  expect((await request.put(`/api/projects/${project.id}`, { data: project })).ok()).toBe(true);
+};
+
+test('GM-layer tokens never show to players, and their light only counts once the party can see them', async ({ context, request }) => {
+  const project = makeProject('GM light campaign');
+  const board = project.state.boards[0];
+  board.lighting = { ...board.lighting, enabled: true, darkness: 1, ambient: 'dark' };
+  board.drawings = [];
+  board.tokens = [
+    tok('brom', 4, 'Brom', { visionEnabled: true, lightBrightFeet: 20, lightDimFeet: 20 }),
+    tok('gm-lantern', 20, 'Cultist', { layer: 'dm', lightBrightFeet: 30, lightDimFeet: 30 }), // 80 ft away
+    tok('kobold', 21, 'Kobold', { visionEnabled: false }), // next to the GM light
+  ];
+  expect((await request.post('/api/projects', { data: project })).status()).toBe(201);
+  expect((await request.post(`/api/projects/${project.id}/open`)).ok()).toBe(true);
+  const player = await context.newPage();
+  await player.goto('/?view=player');
+  const token = (name) => player.getByRole('button', { name, exact: true });
+  await expect(token('Brom')).toBeVisible();
+  await expect(token('Cultist')).toHaveCount(0);
+  await expect(token('Kobold')).toHaveCount(0); // the hidden GM light doesn't reveal it
+
+  // The cultist steps into Brom's torchlight: its lantern now lights the kobold.
+  await putBoard(request, project, (b) => {
+    b.tokens.find((t) => t.id === 'gm-lantern').x = 7; // 15 ft from Brom
+    b.tokens.find((t) => t.id === 'kobold').x = 13; // 45 ft from Brom, 30 ft from the lantern
+  });
+  await expect(token('Kobold')).toHaveAttribute('data-light', /bright|dim/, { timeout: 10000 });
+  await expect(token('Cultist')).toHaveCount(0);
+  await player.close();
+});
+
+// Reads the rendered player screen and compares each cell's shade with the
+// rules engine: bright = unshaded, dim = shaded, dark = black.
+test('rendered shading matches the rules engine, including after tokens move', async ({ context, request }) => {
+  const { getLightingScene, partyPerceptionAt } = await import('../src/lib/lighting5e.js');
+  const { normalizeBoard } = await import('../src/lib/board.js');
+  const white = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="#fff"/></svg>')}`;
+  const project = makeProject('Shading check campaign');
+  const board = project.state.boards[0];
+  Object.assign(board, { columns: 24, rows: 16, tileSize: 42, grid: { ...board.grid, visibleToPlayers: false }, drawings: [], doors: [] });
+  board.background = { ...board.background, src: white, opacity: 1, fitToBoard: true };
+  board.lighting = {
+    ...board.lighting, enabled: true, darkness: 1, ambient: 'dark',
+    walls: [{ id: 'w', start: { x: 12, y: 0 }, end: { x: 12, y: 7 }, freeform: true }],
+    lights: [{ id: 'md', kind: 'darkness', x: 18.5, y: 12.5, radiusFeet: 15, brightFeet: 0, visible: true }],
+  };
+  board.tokens = [
+    { id: 'vex', x: 3, y: 3, label: 'Vex', layer: 'player', size: 1, visible: true, visionEnabled: true, lightingRules: '5e', devilsSight: true },
+    { id: 'kara', x: 16, y: 10, label: 'Kara', layer: 'player', size: 1, visible: true, visionEnabled: true, lightingRules: '5e', darkvisionFeet: 30 },
+    { id: 'brom', x: 6, y: 13, label: 'Brom', layer: 'player', size: 1, visible: true, visionEnabled: true, lightingRules: '5e', lightBrightFeet: 10, lightDimFeet: 30 },
+  ];
+  expect((await request.post('/api/projects', { data: project })).status()).toBe(201);
+  expect((await request.post(`/api/projects/${project.id}/open`)).ok()).toBe(true);
+  const player = await context.newPage();
+  await player.goto('/?view=player');
+  await expect(player.getByRole('button', { name: 'Vex', exact: true })).toBeVisible();
+
+  const check = async () => {
+    const normalized = normalizeBoard(board);
+    const tile = 42;
+    const scene = getLightingScene(normalized, tile);
+    const level = (cx, cy) => partyPerceptionAt({ x: cx * tile, y: cy * tile }, scene).level;
+    const occupied = new Set(normalized.tokens.map((t) => `${t.x},${t.y}`));
+    const samples = [];
+    for (let x = 0; x < 24; x += 1) {
+      for (let y = 0; y < 16; y += 1) {
+        if (occupied.has(`${x},${y}`)) continue;
+        const expected = level(x + 0.5, y + 0.5);
+        const stable = [[0.2, 0.2], [0.8, 0.2], [0.2, 0.8], [0.8, 0.8]].every(([dx, dy]) => level(x + dx, y + dy) === expected);
+        if (stable) samples.push({ x: x + 0.5, y: y + 0.5, expected });
+      }
+    }
+    const layer = await player.locator('svg.drawing-layer').boundingBox();
+    const shot = (await player.screenshot()).toString('base64');
+    const lum = await player.evaluate(async ({ shot, layer, samples, boardWidth }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${shot}`;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width; canvas.height = image.height;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(image, 0, 0);
+      const scale = layer.width / boardWidth;
+      return samples.map((s) => {
+        const [r, g, b] = ctx.getImageData(Math.round(layer.x + s.x * 42 * scale), Math.round(layer.y + s.y * 42 * scale), 1, 1).data;
+        return (r + g + b) / 3;
+      });
+    }, { shot, layer, samples, boardWidth: 24 * 42 });
+    const rendered = lum.map((value) => (value > 200 ? 'bright' : value > 60 ? 'dim' : 'dark'));
+    const mismatches = samples.filter((s, i) => rendered[i] !== s.expected).map((s, i) => `${s.x},${s.y} expected ${s.expected}`);
+    expect(mismatches).toEqual([]);
+    const counts = samples.reduce((acc, s) => ({ ...acc, [s.expected]: (acc[s.expected] || 0) + 1 }), {});
+    expect(counts.bright).toBeGreaterThan(10);
+    expect(counts.dim).toBeGreaterThan(5);
+    expect(counts.dark).toBeGreaterThan(10);
+  };
+  await check();
+  // Move two viewers; the masks must redraw (Chromium caches nested masks).
+  await putBoard(request, project, (b) => {
+    b.tokens.find((t) => t.id === 'vex').x = 19;
+    b.tokens.find((t) => t.id === 'kara').y = 4;
+  });
+  board.tokens.find((t) => t.id === 'vex').x = 19;
+  board.tokens.find((t) => t.id === 'kara').y = 4;
+  await expect(player.getByRole('button', { name: 'Vex', exact: true })).toHaveCSS('left', `${19 * 42}px`, { timeout: 10000 });
+  await player.waitForTimeout(900);
+  await check();
+  await player.close();
+});

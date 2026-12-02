@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { migrateState, migrateTokenLighting, normalizeBoardToken, normalizeLibraryToken } from '../src/lib/board.js';
-import { buildLightingScene, describeSenses, illuminationAt, lightPresetFor, partyPerceptionAt, tokenPerception, viewerPerceptionAt } from '../src/lib/lighting5e.js';
+import { migrateState, migrateTokenLighting, normalizeBoard, normalizeBoardToken, normalizeLibraryToken } from '../src/lib/board.js';
+import { buildLightingScene, describeSenses, doorPerception, getLightingScene, illuminationAt, lightingMaskRecipe, lightPresetFor, partyPerceptionAt, recipePerceptionAt, tokenPerception, viewerPerceptionAt } from '../src/lib/lighting5e.js';
 import { monsterResultToLibraryToken, parseSenseFeet } from '../src/lib/fiveEToolsMonsters.js';
 
 const tile = 10; // 10 px per 5 ft cell keeps the arithmetic readable.
@@ -131,4 +131,186 @@ test('light presets follow the 5e equipment and spell radii', () => {
   assert.equal(lightPresetFor(15, 30), 'lamp');
   assert.equal(lightPresetFor(30, 30), 'hooded-lantern');
   assert.equal(lightPresetFor(60, 60), 'daylight');
+});
+
+test("Devil's Sight sees normally in ordinary darkness and dim light to 120 ft", () => {
+  const warlock = pc('warlock', 10, 10, { devilsSight: true });
+  const night = scene(board([warlock]));
+  assert.deepEqual(partyPerceptionAt(ftEast(30), night), { level: 'bright', grayscale: false });
+  assert.equal(partyPerceptionAt(ftEast(115), night).level, 'bright');
+  assert.equal(partyPerceptionAt(ftEast(125), night).level, 'dark');
+  const twilight = scene(board([warlock], { ambient: 'dim' }));
+  assert.equal(partyPerceptionAt(ftEast(30), twilight).level, 'bright');
+  assert.equal(partyPerceptionAt(ftEast(125), twilight).level, 'dim');
+});
+
+test('darkvision under dim world light: clear within range, dim beyond', () => {
+  const s = scene(board([pc('elf', 10, 10, { darkvisionFeet: 60 })], { ambient: 'dim' }));
+  assert.deepEqual(partyPerceptionAt(ftEast(55), s), { level: 'bright', grayscale: false });
+  assert.deepEqual(partyPerceptionAt(ftEast(65), s), { level: 'dim', grayscale: false });
+});
+
+test('ranges include their exact boundary and diagonals are Euclidean from the centre', () => {
+  const s = scene(board([pc('elf', 10, 10, { darkvisionFeet: 60 })]));
+  assert.equal(partyPerceptionAt(ftEast(60), s).level, 'dim', 'exactly 60 ft is within darkvision 60');
+  const diagonal8 = at(10.5 + 8, 10.5 + 8); // 56.6 ft
+  assert.equal(partyPerceptionAt(diagonal8, s).level, 'dim');
+  assert.equal(partyPerceptionAt(at(10.5 + 9, 10.5 + 9), s).level, 'dark'); // 63.6 ft
+  const torch = scene(board([pc('human', 10, 10, { lightBrightFeet: 20, lightDimFeet: 20 })]));
+  assert.equal(illuminationAt(ftEast(20), torch), 'bright');
+  assert.equal(illuminationAt(ftEast(40), torch), 'dim');
+  // A Large (2x2) creature's range is extended by half its extra size (2.5 ft).
+  const ogre = normalizeBoardToken({ id: 'ogre', x: 10, y: 10, size: 2, layer: 'player', visible: true, lightingRules: '5e', darkvisionFeet: 60 });
+  const large = scene(board([ogre]));
+  assert.equal(partyPerceptionAt(at(11 + 62 / 5, 11), large).level, 'dim');
+  assert.equal(partyPerceptionAt(at(11 + 63 / 5, 11), large).level, 'dark');
+});
+
+// The SVG masks are painted from lightingMaskRecipe(); evaluating its ops must
+// give exactly the engine's answer everywhere.
+test('mask recipe matches the engine across varied scenes', () => {
+  const wall = { start: { x: 20, y: 0 }, end: { x: 20, y: 15 }, freeform: true };
+  const sphere = { id: 'md', kind: 'darkness', x: 16.5, y: 12.5, radiusFeet: 15 };
+  const lamp = { id: 'lamp', x: 25.5, y: 20.5, radiusFeet: 45, brightFeet: 15 };
+  const party = [
+    pc('human', 8, 10, { lightBrightFeet: 20, lightDimFeet: 20 }),
+    pc('elf', 14, 22, { darkvisionFeet: 60 }),
+    pc('warlock', 24, 6, { devilsSight: true, darkvisionFeet: 60 }),
+    pc('bat', 30, 30, { blindsightFeet: 30 }),
+    pc('seer', 4, 30, { truesightFeet: 30 }),
+  ];
+  const variants = [];
+  for (const ambient of ['dark', 'dim', 'bright']) {
+    variants.push(board(party, { ambient, walls: [wall], lights: [sphere, lamp] }));
+    variants.push(board(party.slice(1, 3), { ambient, walls: [wall], lights: [lamp] }));
+    variants.push(board([party[2]], { ambient, lights: [sphere] }));
+  }
+  let checked = 0;
+  for (const b of variants) {
+    const s = scene(b);
+    const recipe = lightingMaskRecipe(s);
+    for (let x = 0.25; x < 40; x += 0.75) {
+      for (let y = 0.25; y < 40; y += 0.75) {
+        const point = at(x, y);
+        assert.deepEqual(recipePerceptionAt(point, recipe), partyPerceptionAt(point, s), `ambient ${s.ambient} at cell ${x},${y}`);
+        checked += 1;
+      }
+    }
+  }
+  assert.ok(checked > 10000);
+});
+
+test("Devil's Sight polygon is painted into both the dim and bright masks", () => {
+  const s = scene(board([pc('warlock', 10, 10, { devilsSight: true })]));
+  const [viewer] = lightingMaskRecipe(s).viewers;
+  const ds = s.viewers[0].devilsSight;
+  assert.ok(ds);
+  assert.ok(viewer.dim.some((op) => op.shape === ds && op.fill === 'white'));
+  assert.ok(viewer.bright.some((op) => op.shape === ds && op.fill === 'white'));
+});
+
+test('doors: seen from the near side of their wall, hidden behind other walls, closed and locked doors block sight', () => {
+  const human = pc('human', 4, 10, { lightBrightFeet: 120, lightDimFeet: 0 });
+  const roomWall = (x) => [{ start: { x, y: 0 }, end: { x, y: 9 }, freeform: true }, { start: { x, y: 12 }, end: { x, y: 40 }, freeform: true }];
+  const door = (id, x, state) => ({ id, state, position: { x, y: 10.5 }, lightingSegment: [[x, 9], [x, 12]] });
+  const near = door('near', 12, 'closed');
+  const far = door('far', 20, 'open');
+  const b = { ...board([human], { walls: [...roomWall(12), ...roomWall(20)] }), doors: [near, far] };
+  const s = getLightingScene(b, tile);
+  assert.notEqual(doorPerception(near, s, tile).level, 'dark', 'closed door on the near wall is visible');
+  assert.equal(doorPerception(far, s, tile).level, 'dark', 'a door beyond a closed door is hidden');
+  const opened = { ...b, doors: [{ ...near, state: 'open' }, far] };
+  assert.notEqual(doorPerception(far, getLightingScene(opened, tile), tile).level, 'dark', 'opening the near door shows the far one');
+  const locked = { ...b, doors: [{ ...near, state: 'locked' }, far] };
+  assert.equal(doorPerception(far, getLightingScene(locked, tile), tile).level, 'dark');
+  assert.equal(illuminationAt(at(15, 10.5), getLightingScene(locked, tile)), 'dark', 'closed doors block light');
+});
+
+test('a board with no party viewers shows nothing except DM reveal areas', () => {
+  const goblin = normalizeBoardToken({ id: 'goblin', x: 5, y: 5, layer: 'player', visible: true, visionEnabled: false, lightBrightFeet: 20, lightDimFeet: 20 });
+  const b = board([goblin], { ambient: 'bright', reveals: [{ id: 'r', start: { x: 30, y: 30 }, end: { x: 31, y: 31 } }] });
+  const s = scene(b);
+  assert.equal(s.viewers.length, 0);
+  assert.equal(partyPerceptionAt(at(5.5, 5.5), s).level, 'dark');
+  assert.equal(tokenPerception(goblin, b, tile, s).level, 'dark');
+  assert.deepEqual(lightingMaskRecipe(s).viewers, []);
+  assert.equal(tokenPerception({ ...goblin, x: 30, y: 30 }, b, tile, s).level, 'bright');
+});
+
+test('GM-layer token light only counts once the party can see the token', () => {
+  const human = pc('human', 4, 10, { lightBrightFeet: 20, lightDimFeet: 20 });
+  const lantern = (x) => normalizeBoardToken({ id: 'gm-lantern', x, y: 10, layer: 'dm', visible: true, lightingRules: '5e', lightBrightFeet: 30, lightDimFeet: 30 });
+  const hidden = scene(board([human, lantern(30)]));
+  assert.ok(!hidden.brightLights.some((light) => light.id.includes('gm-lantern')));
+  assert.equal(illuminationAt(at(30.5, 10.5), hidden), 'dark');
+  const seen = scene(board([human, lantern(8)])); // within the torch's bright light
+  assert.ok(seen.brightLights.some((light) => light.id.includes('gm-lantern')));
+  assert.equal(illuminationAt(at(8.5 + 25 / 5, 10.5), seen), 'bright');
+  const revealed = scene(board([human, lantern(30)], { reveals: [{ id: 'r', start: { x: 29, y: 9 }, end: { x: 31, y: 11 } }] }));
+  assert.ok(revealed.brightLights.some((light) => light.id.includes('gm-lantern')));
+  // A player-layer light is always part of the world.
+  const npc = normalizeBoardToken({ id: 'orc', x: 30, y: 10, layer: 'player', visible: true, visionEnabled: false, lightingRules: '5e', lightBrightFeet: 20, lightDimFeet: 20 });
+  assert.equal(illuminationAt(at(30.5, 10.5), scene(board([human, npc]))), 'bright');
+});
+
+test('the shared scene is cached on lighting-relevant fields only', () => {
+  const b = board([pc('human', 4, 10, { lightBrightFeet: 20, lightDimFeet: 20, label: 'Brom' })]);
+  const first = getLightingScene(b, tile);
+  const renamed = { ...b, tokens: b.tokens.map((token) => ({ ...token, label: 'Bromwell', meta: { hp: '12' } })) };
+  assert.equal(getLightingScene(renamed, tile), first);
+  const moved = { ...b, tokens: b.tokens.map((token) => ({ ...token, x: 5 })) };
+  const next = getLightingScene(moved, tile);
+  assert.notEqual(next, first);
+  assert.notEqual(next.key, first.key);
+});
+
+test('migration: split bright/dim vision becomes a carried light, low light and normal get no darkvision, legacy values are kept', () => {
+  const split = normalizeBoardToken({ id: 't', x: 1, y: 1, layer: 'player', visionMode: 'darkvision', visionBrightFeet: 30, visionDimFeet: 60 });
+  assert.deepEqual([split.darkvisionFeet, split.lightBrightFeet, split.lightDimFeet], [0, 30, 30]);
+  assert.deepEqual(split.legacyVision, { mode: 'darkvision', brightFeet: 30, dimFeet: 60, convertedTo: 'light' });
+  assert.equal('visionBrightFeet' in split || 'visionDimFeet' in split || 'visionMode' in split, false);
+  const withTorch = normalizeBoardToken({ id: 't', layer: 'player', visionBrightFeet: 10, visionDimFeet: 30, lightBrightFeet: 20, lightDimFeet: 40 });
+  assert.deepEqual([withTorch.lightBrightFeet, withTorch.lightDimFeet], [20, 20]);
+  const gmSplit = normalizeBoardToken({ id: 'g', layer: 'dm', visionBrightFeet: 30, visionDimFeet: 60 });
+  assert.deepEqual([gmSplit.darkvisionFeet, gmSplit.lightBrightFeet], [60, 0], 'GM tokens never gain light from old vision');
+  assert.equal(normalizeBoardToken({ id: 'l', layer: 'player', visionMode: 'lowlight', visionFeet: 60, visionBrightFeet: 60, visionDimFeet: 60 }).darkvisionFeet, 0);
+  assert.equal(normalizeBoardToken({ id: 'l', layer: 'player', visionMode: 'lowlight', visionBrightFeet: 30, visionDimFeet: 60 }).lightBrightFeet, 0);
+  const library = normalizeLibraryToken({ label: 'Scout', visionMode: 'darkvision', visionBrightFeet: 30, visionDimFeet: 60 });
+  const placed = normalizeBoardToken({ id: 's', layer: 'player', visionMode: 'darkvision', visionBrightFeet: 30, visionDimFeet: 60 });
+  for (const key of ['darkvisionFeet', 'lightBrightFeet', 'lightDimFeet', 'legacyVision']) assert.deepEqual(library[key], placed[key], key);
+  assert.equal('visionBrightFeet' in library, false);
+});
+
+test('migration tolerates malformed input', () => {
+  for (const junk of [null, undefined, 'goblin', 42, []]) {
+    const token = normalizeBoardToken(junk);
+    assert.equal(token.lightingRules, '5e');
+    assert.equal(token.darkvisionFeet, 0);
+    assert.equal(normalizeLibraryToken(junk).darkvisionFeet, 0);
+    assert.equal(migrateTokenLighting(junk).lightDimFeet, 0);
+  }
+  const strings = normalizeBoardToken({ id: 's', layer: 'player', visionFeet: '60', lightBrightFeet: '20', lightDimFeet: '40', blindsightFeet: 'far', truesightFeet: -10, devilsSight: 'yes' });
+  assert.deepEqual([strings.darkvisionFeet, strings.lightBrightFeet, strings.lightDimFeet, strings.blindsightFeet, strings.truesightFeet, strings.devilsSight], [60, 20, 20, 0, 0, false]);
+  const negative = normalizeBoardToken({ id: 'n', lightingRules: '5e', darkvisionFeet: -60, lightBrightFeet: -5, lightDimFeet: Infinity });
+  assert.deepEqual([negative.darkvisionFeet, negative.lightBrightFeet, negative.lightDimFeet], [0, 0, 0]);
+  const state = migrateState({ boards: [{ id: 'b', tokens: [null, { id: 'x' }], lighting: { enabled: true, ambient: 'noon', walls: 'nope', lights: [null, { id: 'l' }] } }] });
+  assert.equal(state.boards[0].lighting.ambient, 'dark');
+  assert.deepEqual(state.boards[0].lighting.walls, []);
+  assert.equal(state.boards[0].lighting.lights.length, 1);
+});
+
+test('normalizeBoard is idempotent', () => {
+  const raw = {
+    id: 'b', columns: 20, rows: 12, grid: { mode: 'square-5ft' }, doors: [{ id: 'd', state: 'closed', position: { x: 3, y: 3 }, lightingSegment: [[3, 2], [3, 4]] }],
+    lighting: { enabled: true, darkness: 0.9, walls: [{ id: 'w', start: { x: 1, y: 1 }, end: { x: 1, y: 5 } }], lights: [{ id: 'l', x: 4, y: 4, radiusFeet: 40, brightFeet: 20 }, { id: 'm', kind: 'darkness', x: 8, y: 8, radiusFeet: 15 }] },
+    tokens: [
+      { id: 'a', x: 1, y: 1, layer: 'player', visionMode: 'darkvision', visionBrightFeet: 30, visionDimFeet: 60, lightBrightFeet: 20, lightDimFeet: 40 },
+      { id: 'b', x: 2, y: 2, layer: 'dm', visionFeet: 60 },
+      { id: 'c', x: 3, y: 3, layer: 'player', lightingRules: '5e', devilsSight: true, darkvisionFeet: 120 },
+    ],
+    drawings: [],
+  };
+  const once = normalizeBoard(raw);
+  assert.deepEqual(normalizeBoard(once), once);
+  assert.deepEqual(normalizeBoard(JSON.parse(JSON.stringify(once))), JSON.parse(JSON.stringify(once)));
 });

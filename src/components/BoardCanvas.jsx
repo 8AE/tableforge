@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { createPortal } from 'react-dom';
 import { Minus, Plus, Scan } from 'lucide-react';
 import { getTokenDragPlacement } from '../lib/tokenDrag';
-import { buildLightingScene, doorWall, isManuallyRevealed, isPartyViewer, partyPerceptionAt, tokenPerception } from '../lib/lighting5e';
+import { doorPerception, doorWall, getLightingScene, isPartyViewer, lightingMaskRecipe, tokenPerception } from '../lib/lighting5e';
 import {
   boardPixelSize,
   cellCenterPixels,
@@ -103,17 +103,7 @@ export function BoardCanvas({
   const background = normalizeBackground(board.background);
   const lighting = { enabled: false, darkness: 0.86, ambient: 'dark', reveals: [], hiddenReveals: [], walls: [], lights: [], ...board.lighting };
   const doors = board.doors || [];
-  const activeLightingWalls = useMemo(() => [
-    ...lighting.walls,
-    ...doors
-      .filter((door) => door.state === 'closed' || door.state === 'locked' || door.isLocked)
-      .map((door) => doorWall(door)),
-  ], [doors, lighting.walls]);
   const selectedItems = selected?.type === 'multi' ? selected.items : selected ? [selected] : [];
-  const playerTokens = useMemo(
-    () => board.tokens.filter((token) => token.layer === 'player' && token.visible),
-    [board.tokens],
-  );
   const dmTokens = useMemo(
     () => board.tokens.filter((token) => view === 'dm' || (token.layer === 'player' && token.visible)),
     [board.tokens, view],
@@ -145,23 +135,17 @@ export function BoardCanvas({
   // 5e lighting: the player screen is shaded from what the party's tokens can
   // actually see, combining world (ambient) light, token and placed lights,
   // walls, magical darkness and each token's senses.
-  const lightingSceneVersion = useRef(0);
-  const lightingScene = useMemo(() => ({
-    ...buildLightingScene({ board, tile, walls: activeLightingWalls, viewerTokens: playerTokens }),
-    // Chromium doesn't always repaint nested SVG masks when their contents
-    // change, so every new scene gets fresh mask ids (and fresh DOM nodes).
-    version: (lightingSceneVersion.current += 1),
-  }), [activeLightingWalls, board.columns, board.rows, board.grid, board.tokens, lighting.ambient, lighting.lights, lighting.reveals, lighting.hiddenReveals, playerTokens, tile]);
+  // One shared, cached scene per lighting-relevant board state (see
+  // getLightingScene); unrelated edits like renaming a token reuse it.
+  const lightingScene = useMemo(() => getLightingScene(board, tile), [board, tile]);
+  const lightingKey = `${board.id}-${lightingScene.key}`;
   const tokenSight = useMemo(() => {
     if (!lighting.enabled) return {};
     return Object.fromEntries(dmTokens.map((token) => [token.id, tokenPerception(token, board, tile, lightingScene)]));
-  }, [dmTokens, lighting.enabled, lightingScene, tile]);
+  }, [board, dmTokens, lighting.enabled, lightingScene, tile]);
   const visibleDoors = useMemo(() => {
     if (view === 'dm' || !lighting.enabled) return doors;
-    return doors.filter((door) => {
-      const point = { x: door.position.x * tile, y: door.position.y * tile };
-      return isManuallyRevealed(point, lightingScene, tile) || partyPerceptionAt(point, lightingScene).level !== 'dark';
-    });
+    return doors.filter((door) => doorPerception(door, lightingScene, tile).level !== 'dark');
   }, [doors, lighting.enabled, lightingScene, tile, view]);
   const visibleTokens = useMemo(() => {
     if (view === 'dm' || !lighting.enabled) return dmTokens;
@@ -975,7 +959,7 @@ export function BoardCanvas({
               <marker id="arrow" markerWidth="12" markerHeight="12" refX="8" refY="4" orient="auto" markerUnits="strokeWidth">
                 <path d="M0,0 L8,4 L0,8 Z" fill="#f8fafc" />
               </marker>
-              {lighting.enabled && renderLightingDefs(lightingScene, `${board.id}-${lightingScene.version}`, width, height, tile)}
+              {lighting.enabled && <React.Fragment key={lightingKey}>{renderLightingDefs(lightingScene, lightingKey, width, height, tile)}</React.Fragment>}
             </defs>
             {gridVisible && renderBoardGrid(board)}
             {displayDrawings.map((drawing) => renderDraggedGroupItem('drawing', drawing, renderDrawing(drawing, tile, board, selected, isSelected('drawing', drawing.id), boardObjectMotion.drawings[drawing.id])))}
@@ -995,13 +979,13 @@ export function BoardCanvas({
             )}
             {board.liveMeasurement && drag?.type !== 'ruler' && renderLiveShape({ type: 'ruler', ...board.liveMeasurement }, tile, board)}
             {liveShape && renderLiveShape(liveShape, tile, board)}
-            {lighting.enabled && renderLightingOverlay(lightingScene, `${board.id}-${lightingScene.version}`, width, height, lighting.darkness, view)}
+            {lighting.enabled && <React.Fragment key={lightingKey}>{renderLightingOverlay(lightingScene, lightingKey, width, height, lighting.darkness, view)}</React.Fragment>}
           </svg>
           {lighting.enabled && view === 'player' && lightingScene.ambient === 'dark' && (
             // Darkvision sees darkness only in shades of grey. A separate layer so
             // the saturation blend reaches the map beneath the drawing layer.
             <svg className="lighting-grayscale-layer" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
-              <rect x="0" y="0" width={width} height={height} fill="#808080" mask={`url(#shade-gray-${board.id}-${lightingScene.version})`} />
+              <rect x="0" y="0" width={width} height={height} fill="#808080" key={lightingKey} mask={`url(#shade-gray-${lightingKey})`} />
             </svg>
           )}
 
@@ -1505,76 +1489,51 @@ function cloneBoardObject(item) {
   return JSON.parse(JSON.stringify(item));
 }
 
-// Mask colours: white keeps the overlay, black removes it. Each viewer gets
-// its own "seen at least dim" and "seen bright" masks so magical darkness can
-// be subtracted per viewer before the party's views are unioned.
-function renderLightingDefs(scene, boardId, width, height, tile) {
+// Mask colours: white = seen. The paint operations come from the rules
+// engine (lightingMaskRecipe), so the SVG can't drift from the visibility
+// checks. Chromium doesn't always repaint nested masks whose contents change,
+// so mask ids (and nodes) are keyed by the scene's geometry hash.
+function renderLightingDefs(scene, key, width, height, tile) {
+  const recipe = lightingMaskRecipe(scene);
   const full = (fill, extra = {}) => <rect x="0" y="0" width={width} height={height} fill={fill} {...extra} />;
-  const polys = (items, fill, prefix) => items.map((item) => <polygon key={`${prefix}-${item.id}`} points={item.points} fill={fill} />);
   const maskProps = { maskUnits: 'userSpaceOnUse', maskContentUnits: 'userSpaceOnUse', x: 0, y: 0, width, height };
-  const allLights = [...scene.brightLights, ...scene.dimLights];
-  const viewerId = (kind, viewer) => `${kind}-${boardId}-${viewer.id}`;
-  const senses = (viewer, kind) => [
-    viewer.blindsight && <polygon key="bs" points={viewer.blindsight.points} fill="white" />,
-    viewer.truesight && <polygon key="ts" points={viewer.truesight.points} fill="white" />,
-    viewer.devilsSight && scene.darknessZones.length > 0 && (
-      <g key="ds" clipPath={`url(#${viewerId('ds', viewer)})`}>{polys(scene.darknessZones, 'white', `${kind}-ds`)}</g>
-    ),
-  ];
+  const clipId = (polygon) => `clip-${key}-${polygon.id}`;
+  const clips = new Map();
+  recipe.viewers.forEach((viewer) => clips.set(viewer.los.id, viewer.los));
+  [...recipe.viewers.flatMap((viewer) => [...viewer.dim, ...viewer.bright]), ...recipe.gray].forEach((op) => op.clip && clips.set(op.clip.id, op.clip));
+  const paint = (ops, prefix) => ops.map((op, index) => {
+    const shape = op.shape === 'full' ? full(op.fill, { key: `${prefix}-${index}` }) : <polygon key={`${prefix}-${index}`} points={op.shape.points} fill={op.fill} />;
+    return op.clip ? <g key={`${prefix}-${index}`} clipPath={`url(#${clipId(op.clip)})`}>{shape}</g> : shape;
+  });
+  const viewerMask = (kind, viewer) => `seen-${kind}-${key}-${viewer.id}`;
   return (
     <>
-      {scene.viewers.map((viewer) => viewer.los && (
+      {[...clips.values()].map((polygon) => <clipPath key={polygon.id} id={clipId(polygon)}><polygon points={polygon.points} /></clipPath>)}
+      {recipe.viewers.map((viewer) => (
         <React.Fragment key={`viewer-${viewer.id}`}>
-          <clipPath id={viewerId('los', viewer)}><polygon points={viewer.los.points} /></clipPath>
-          {viewer.darkvision && <clipPath id={viewerId('dv', viewer)}><polygon points={viewer.darkvision.points} /></clipPath>}
-          {viewer.devilsSight && <clipPath id={viewerId('ds', viewer)}><polygon points={viewer.devilsSight.points} /></clipPath>}
-          <mask id={viewerId('seen-dim', viewer)} {...maskProps}>
-            {full('black')}
-            <g clipPath={`url(#${viewerId('los', viewer)})`}>
-              {scene.ambient !== 'dark' && full('white')}
-              {polys(allLights, 'white', 'lit')}
-              {viewer.darkvision && <polygon points={viewer.darkvision.points} fill="white" />}
-              {polys(scene.darknessZones, 'black', 'md')}
-              {senses(viewer, 'dim')}
-            </g>
-          </mask>
-          <mask id={viewerId('seen-bright', viewer)} {...maskProps}>
-            {full('black')}
-            <g clipPath={`url(#${viewerId('los', viewer)})`}>
-              {scene.ambient === 'bright' && full('white')}
-              {polys(scene.brightLights, 'white', 'bright')}
-              {viewer.darkvision && (
-                <g clipPath={`url(#${viewerId('dv', viewer)})`}>
-                  {scene.ambient === 'dim' && full('white')}
-                  {polys(scene.dimLights, 'white', 'dv-dim')}
-                </g>
-              )}
-              {polys(scene.darknessZones, 'black', 'md')}
-              {senses(viewer, 'bright')}
-            </g>
-          </mask>
+          {['dim', 'bright'].map((kind) => (
+            <mask key={kind} id={viewerMask(kind, viewer)} {...maskProps}>
+              {full('black')}
+              <g clipPath={`url(#${clipId(viewer.los)})`}>{paint(viewer[kind], `${kind}-${viewer.id}`)}</g>
+            </mask>
+          ))}
         </React.Fragment>
       ))}
-      <mask id={`shade-dark-${boardId}`} {...maskProps}>
+      <mask id={`shade-dark-${key}`} {...maskProps}>
         {full('white')}
         {scene.reveals.map((reveal) => renderRevealHole(reveal, tile))}
         {scene.hiddenReveals.map((reveal) => renderRevealHole(reveal, tile, 'white'))}
-        {scene.viewers.filter((viewer) => viewer.los).map((viewer) => full('black', { key: `sd-${viewer.id}`, mask: `url(#${viewerId('seen-dim', viewer)})` }))}
+        {recipe.viewers.map((viewer) => full('black', { key: `sd-${viewer.id}`, mask: `url(#${viewerMask('dim', viewer)})` }))}
       </mask>
-      <mask id={`shade-dim-${boardId}`} {...maskProps}>
+      <mask id={`shade-dim-${key}`} {...maskProps}>
         {full('black')}
-        {scene.viewers.filter((viewer) => viewer.los).map((viewer) => full('white', { key: `dd-${viewer.id}`, mask: `url(#${viewerId('seen-dim', viewer)})` }))}
-        {scene.viewers.filter((viewer) => viewer.los).map((viewer) => full('black', { key: `db-${viewer.id}`, mask: `url(#${viewerId('seen-bright', viewer)})` }))}
+        {recipe.viewers.map((viewer) => full('white', { key: `dd-${viewer.id}`, mask: `url(#${viewerMask('dim', viewer)})` }))}
+        {recipe.viewers.map((viewer) => full('black', { key: `db-${viewer.id}`, mask: `url(#${viewerMask('bright', viewer)})` }))}
         {scene.reveals.map((reveal) => renderRevealHole(reveal, tile))}
       </mask>
-      <mask id={`shade-gray-${boardId}`} {...maskProps}>
+      <mask id={`shade-gray-${key}`} {...maskProps}>
         {full('black')}
-        {scene.ambient === 'dark' && scene.viewers.filter((viewer) => viewer.los && viewer.darkvision).map((viewer) => (
-          <g key={`gray-${viewer.id}`} clipPath={`url(#${viewerId('los', viewer)})`}><polygon points={viewer.darkvision.points} fill="white" /></g>
-        ))}
-        {polys(allLights, 'black', 'gray-lit')}
-        {polys(scene.darknessZones, 'black', 'gray-md')}
-        {scene.viewers.flatMap((viewer) => [viewer.blindsight, viewer.truesight]).filter(Boolean).map((item) => <polygon key={`gray-sense-${item.id}`} points={item.points} fill="black" />)}
+        {paint(recipe.gray, 'gray')}
         {scene.reveals.map((reveal) => renderRevealHole(reveal, tile))}
       </mask>
     </>

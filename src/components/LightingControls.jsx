@@ -1,11 +1,10 @@
-import React, { useMemo } from 'react';
+import React from 'react';
 import {
   AMBIENT_OPTIONS,
-  buildLightingScene,
   DEVILS_SIGHT_FEET,
+  getLightingScene,
   ILLUMINATION_TEXT,
   LIGHT_PRESETS,
-  lightBlockingWalls,
   lightPresetFor,
   isPartyViewer,
   normalizeAmbient,
@@ -107,22 +106,12 @@ export function LightSourcesFields({ board, onChange }) {
   );
 }
 
-const SIGHT_TEXT = { bright: 'clearly', dim: 'lightly obscured (dim)', dark: 'not at all' };
 
-export function TokenLightingFields({ board, token, onUpdate }) {
-  const tile = Number(board.tileSize) || 42;
-  const scene = useMemo(() => buildLightingScene({
-    board,
-    tile,
-    walls: lightBlockingWalls(board),
-    viewerTokens: (board.tokens || []).filter(isPartyViewer),
-  }), [board, tile]);
-  const illumination = tokenIllumination(token, board, tile, scene);
-  const seen = tokenPerception(token, board, tile, scene);
-  const viewer = isPartyViewer(token);
+/** Party vision and 5e senses; shared by the board token panel and the token library. */
+export function SenseFields({ token, onUpdate }) {
   return (
-    <div className="token-lighting-fields">
-      <label className="check-row" title="Players see what this token sees (its senses shade the player screen)">
+    <>
+      <label className="check-row" title="Players see what this token sees when it's on the player layer (its senses shade the player screen)">
         <input type="checkbox" checked={token.visionEnabled !== false} onChange={(event) => onUpdate({ visionEnabled: event.target.checked })} />
         Party vision
       </label>
@@ -132,11 +121,32 @@ export function TokenLightingFields({ board, token, onUpdate }) {
       </div>
       <div className="split">
         <FeetInput label="Truesight (ft)" title="Sees normally in normal and magical darkness within this range" value={token.truesightFeet} onChange={(truesightFeet) => onUpdate({ truesightFeet, lightingRules: '5e' })} />
-        <label className="check-row" title={`Sees normally in normal and magical darkness to ${DEVILS_SIGHT_FEET} ft`}>
+        <label className="check-row" title={`Sees normally in dim light and in normal or magical darkness to ${DEVILS_SIGHT_FEET} ft`}>
           <input type="checkbox" checked={Boolean(token.devilsSight)} onChange={(event) => onUpdate({ devilsSight: event.target.checked, lightingRules: '5e' })} />
           Devil's Sight
         </label>
       </div>
+    </>
+  );
+}
+
+const SIGHT_TEXT = { bright: 'clearly', dim: 'lightly obscured (dim)', dark: 'not at all' };
+const LEGACY_TEXT = {
+  darkvision: 'became darkvision',
+  light: 'became a carried light with the same reach',
+  none: 'has no 5e equivalent and was dropped',
+};
+
+export function TokenLightingFields({ board, token, onUpdate }) {
+  const tile = Number(board.tileSize) || 42;
+  const scene = getLightingScene(board, tile);
+  const illumination = tokenIllumination(token, board, tile, scene);
+  const seen = tokenPerception(token, board, tile, scene);
+  const viewer = isPartyViewer(token);
+  const legacy = token.legacyVision;
+  return (
+    <div className="token-lighting-fields">
+      <SenseFields token={token} onUpdate={onUpdate} />
       <label title="A light this token carries or sheds">
         Carried light
         <PresetSelect brightFeet={token.lightBrightFeet} dimFeet={token.lightDimFeet} onPick={(preset) => onUpdate({ lightBrightFeet: preset?.brightFeet || 0, lightDimFeet: preset?.dimFeet || 0, lightingRules: '5e' })} />
@@ -145,6 +155,15 @@ export function TokenLightingFields({ board, token, onUpdate }) {
         <FeetInput label="Bright light (ft)" title="Radius of bright light this token sheds" value={token.lightBrightFeet} onChange={(lightBrightFeet) => onUpdate({ lightBrightFeet, lightingRules: '5e' })} />
         <FeetInput label="Dim, beyond (ft)" title="Dim light for this many feet beyond the bright radius (a torch is 20 + 20)" value={token.lightDimFeet} onChange={(lightDimFeet) => onUpdate({ lightDimFeet, lightingRules: '5e' })} />
       </div>
+      {token.layer === 'dm' && (token.lightBrightFeet > 0 || token.lightDimFeet > 0) && (
+        <p className="empty-note">GM-layer light only shows on the player screen once the party can see this token.</p>
+      )}
+      {legacy && (legacy.brightFeet > 0 || legacy.dimFeet > 0 || legacy.mode) && (
+        <p className="empty-note token-legacy-vision">
+          Updated from the old vision setting{legacy.mode ? ` (${legacy.mode})` : ''}: bright {legacy.brightFeet} ft / dim {legacy.dimFeet} ft {LEGACY_TEXT[legacy.convertedTo] || ''}.
+          {' '}<button type="button" className="link-button" onClick={() => onUpdate({ legacyVision: undefined })}>Dismiss</button>
+        </p>
+      )}
       {board.lighting?.enabled && (
         <p className="empty-note token-light-readout" data-illumination={illumination}>
           {ILLUMINATION_TEXT[illumination]}.{!viewer && ` The party sees it ${SIGHT_TEXT[seen.level]}${seen.grayscale ? ', in grey (darkvision)' : ''}.`}

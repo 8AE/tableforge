@@ -150,7 +150,8 @@ export function migrateState(raw) {
   return defaultState;
 }
 
-export function normalizeLibraryToken(token = {}) {
+export function normalizeLibraryToken(input) {
+  const token = input && typeof input === 'object' ? input : {};
   const tokenKind = normalizeTokenKind(token.tokenKind);
   const vehicle = normalizeVehicleToken(token.vehicle, token);
   return {
@@ -162,7 +163,7 @@ export function normalizeLibraryToken(token = {}) {
     layer: token.layer || 'player',
     size: Number(token.size) || 1,
     visible: token.visible ?? true,
-    ...migrateTokenLighting(token),
+    ...migrateTokenLighting({ ...token, layer: token.layer || 'player' }),
     visionEnabled: token.visionEnabled ?? true,
     vehicle,
     meta: normalizeTokenMeta(token.meta),
@@ -184,58 +185,113 @@ const senseFeet = (value) => {
   return Number.isFinite(number) && number > 0 ? Math.min(1000, number) : 0;
 };
 
+const LEGACY_VISION_KEYS = ['visionMode', 'visionBrightFeet', 'visionDimFeet'];
+
+function legacyVisionRecord(token) {
+  if (token.legacyVision && typeof token.legacyVision === 'object') {
+    const { mode, brightFeet, dimFeet, convertedTo } = token.legacyVision;
+    return { mode: typeof mode === 'string' ? mode : null, brightFeet: senseFeet(brightFeet), dimFeet: senseFeet(dimFeet), convertedTo: typeof convertedTo === 'string' ? convertedTo : 'none' };
+  }
+  return null;
+}
+
 /**
- * Converts a token to 5e senses and light. Older saves stored a "bright/dim
- * vision" reveal radius and a light whose dim value was the total radius;
- * 5e tokens store darkvision/blindsight/truesight ranges and a light's dim
- * value as the distance beyond its bright radius. Idempotent.
+ * Converts a token to 5e senses and light (idempotent; tolerant of junk).
+ *
+ * Old saves had a "bright vision" and "dim vision" reveal radius (the vision
+ * type was only a label; rendering ignored it) and a light whose dim value was
+ * the *total* radius. 5e tokens store darkvision/blindsight/truesight ranges
+ * and a light's dim value as the distance *beyond* its bright radius:
+ *   - light: bright stays, dim becomes (old dim - bright), so it draws the same;
+ *   - vision type "normal" or "low light" (not a 5e sense): no darkvision;
+ *   - a party token with a *split* vision (0 < bright < dim) was set up to see
+ *     clearly to one range and dimly to another, which 5e expresses as light,
+ *     not darkvision (darkvision would turn it all grey). It becomes a carried
+ *     light with the same bright and dim reach, so it looks as before;
+ *   - otherwise (one range, the darkvision value from the library or monster
+ *     import): darkvision of that range.
+ * The old values are kept in `legacyVision` so the DM can see what changed.
  */
-export function migrateTokenLighting(token = {}) {
+export function migrateTokenLighting(input) {
+  const token = input && typeof input === 'object' ? input : {};
+  const shared = {
+    lightingRules: LIGHTING_RULES_5E,
+    blindsightFeet: senseFeet(token.blindsightFeet),
+    truesightFeet: senseFeet(token.truesightFeet),
+    devilsSight: token.devilsSight === true,
+  };
   if (token.lightingRules === LIGHTING_RULES_5E) {
     const darkvisionFeet = senseFeet(token.darkvisionFeet);
+    const legacyVision = legacyVisionRecord(token);
     return {
-      lightingRules: LIGHTING_RULES_5E,
+      ...shared,
       darkvisionFeet,
-      blindsightFeet: senseFeet(token.blindsightFeet),
-      truesightFeet: senseFeet(token.truesightFeet),
-      devilsSight: Boolean(token.devilsSight),
       visionFeet: darkvisionFeet,
       lightBrightFeet: senseFeet(token.lightBrightFeet),
       lightDimFeet: senseFeet(token.lightDimFeet),
+      ...(legacyVision ? { legacyVision } : {}),
     };
   }
-  const legacyRange = Math.max(senseFeet(token.visionFeet), senseFeet(token.visionBrightFeet), senseFeet(token.visionDimFeet));
-  const darkvisionFeet = token.darkvisionFeet != null ? senseFeet(token.darkvisionFeet) : token.visionMode === 'normal' ? 0 : legacyRange;
-  const lightBrightFeet = senseFeet(token.lightBrightFeet);
+  const mode = typeof token.visionMode === 'string' ? token.visionMode : null;
+  const visionFeet = senseFeet(token.visionFeet);
+  const brightVision = token.visionBrightFeet != null ? senseFeet(token.visionBrightFeet) : visionFeet;
+  const dimVision = token.visionDimFeet != null ? senseFeet(token.visionDimFeet) : visionFeet;
+  const range = Math.max(visionFeet, brightVision, dimVision);
+  const lightBright = senseFeet(token.lightBrightFeet);
+  let lightOuter = Math.max(lightBright, senseFeet(token.lightDimFeet));
+  let lightBrightFeet = lightBright;
+  let darkvisionFeet = 0;
+  let convertedTo = 'none';
+  if (token.darkvisionFeet != null) {
+    darkvisionFeet = senseFeet(token.darkvisionFeet);
+    convertedTo = darkvisionFeet ? 'darkvision' : 'none';
+  } else if (mode === 'normal' || mode === 'lowlight') {
+    convertedTo = 'none';
+  } else if (brightVision > 0 && brightVision < dimVision && token.layer === 'player' && token.visionEnabled !== false) {
+    lightBrightFeet = Math.max(lightBright, brightVision);
+    lightOuter = Math.max(lightOuter, dimVision);
+    convertedTo = 'light';
+  } else if (range) {
+    darkvisionFeet = range;
+    convertedTo = 'darkvision';
+  }
+  const hadLegacyVision = LEGACY_VISION_KEYS.some((key) => token[key] != null) || visionFeet > 0;
   return {
-    lightingRules: LIGHTING_RULES_5E,
+    ...shared,
     darkvisionFeet,
-    blindsightFeet: senseFeet(token.blindsightFeet),
-    truesightFeet: senseFeet(token.truesightFeet),
-    devilsSight: Boolean(token.devilsSight),
     visionFeet: darkvisionFeet,
     lightBrightFeet,
-    lightDimFeet: Math.max(0, senseFeet(token.lightDimFeet) - lightBrightFeet),
+    lightDimFeet: Math.max(0, lightOuter - lightBrightFeet),
+    ...(hadLegacyVision ? { legacyVision: { mode, brightFeet: brightVision, dimFeet: dimVision, convertedTo } } : {}),
   };
 }
 
-function normalizeLighting(lighting = {}) {
+function withoutLegacyVision(token) {
+  const copy = { ...token };
+  LEGACY_VISION_KEYS.forEach((key) => delete copy[key]);
+  return copy;
+}
+
+function normalizeLighting(input) {
+  const lighting = input && typeof input === 'object' ? input : {};
   return {
     ...defaultLighting,
     ...lighting,
+    reveals: Array.isArray(lighting.reveals) ? lighting.reveals : [],
     ambient: ['bright', 'dim'].includes(lighting?.ambient) ? lighting.ambient : 'dark',
-    hiddenReveals: lighting?.hiddenReveals || [],
-    walls: (lighting?.walls || []).map((wall) => normalizeWall(wall)),
-    lights: (lighting?.lights || []).map(normalizePointLight),
+    hiddenReveals: Array.isArray(lighting.hiddenReveals) ? lighting.hiddenReveals : [],
+    walls: (Array.isArray(lighting.walls) ? lighting.walls : []).map((wall) => normalizeWall(wall)),
+    lights: (Array.isArray(lighting.lights) ? lighting.lights : []).filter((light) => light && typeof light === 'object').map(normalizePointLight),
   };
 }
 
-export function normalizeBoardToken(token = {}) {
+export function normalizeBoardToken(input) {
+  const token = input && typeof input === 'object' ? input : {};
   const tokenKind = normalizeTokenKind(token.tokenKind);
   return {
     ...entityBase('token', token),
     visionEnabled: true,
-    ...token,
+    ...withoutLegacyVision(token),
     ...migrateTokenLighting(token),
     tokenKind,
     vehicle: normalizeVehicleToken(token.vehicle, token),
