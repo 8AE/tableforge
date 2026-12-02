@@ -3375,3 +3375,109 @@ input[type="range"] {
   color: #e5e7eb;
   font-size: 13px;
 }
+
+/* Desktop update notice (shown only inside the desktop app) */
+.update-notice {
+  position: fixed;
+  left: 20px;
+  bottom: 20px;
+  z-index: 1000;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: min(380px, calc(100vw - 40px));
+  padding: 14px 14px 14px 16px;
+  color: #f5f3ed;
+  background: #1b212c;
+  border: 1px solid rgba(245, 243, 237, 0.18);
+  border-left: 4px solid #74b9ff;
+  border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.update-notice.update-ok { border-left-color: #36d399; }
+.update-notice.update-warn { border-left-color: #f2b84b; }
+
+.update-icon { display: inline-flex; margin-top: 1px; color: #74b9ff; }
+.update-ok .update-icon { color: #36d399; }
+.update-warn .update-icon { color: #f2b84b; }
+
+.update-content { flex: 1; min-width: 0; }
+.update-content strong { display: block; margin-bottom: 4px; font-size: 15px; }
+.update-content p { margin: 0 0 4px; color: #c9c4b8; }
+.update-content .update-meta { color: #f5f3ed; font-variant-numeric: tabular-nums; }
+.update-content .update-note { color: #a39d8f; font-size: 13px; }
+
+.update-progress {
+  height: 8px;
+  margin: 8px 0 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #2d3646;
+}
+
+.update-progress span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #74b9ff;
+  transition: width 0.2s ease;
+}
+
+.update-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+
+.update-actions button,
+.update-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
+  color: #f5f3ed;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid rgba(245, 243, 237, 0.22);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.07);
+}
+
+.update-actions .update-primary { color: #0e1a14; border-color: #36d399; background: #36d399; }
+.update-actions button:hover { filter: brightness(1.1); }
+
+.update-close {
+  display: inline-flex;
+  padding: 4px;
+  color: #a39d8f;
+  cursor: pointer;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+}
+.update-close:hover { color: #f5f3ed; background: rgba(255, 255, 255, 0.08); }
+
+.update-chip {
+  position: fixed;
+  left: 20px;
+  bottom: 20px;
+  z-index: 1000;
+  border-color: #36d399;
+  background: #1b2b26;
+}
+
+.update-spin { animation: update-spin 1s linear infinite; }
+@keyframes update-spin { to { transform: rotate(360deg); } }
+
+.project-build-info .update-check-link {
+  margin-left: 10px;
+  padding: 0;
+  color: #8fc9ff;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  border: 0;
+  background: transparent;
+}

@@ -1,9 +1,17 @@
-import { app, BrowserWindow, Menu, shell } from 'electron';
+import { app, BrowserWindow, Menu, ipcMain, shell } from 'electron';
+import electronUpdater from 'electron-updater';
 import { fork, execFile } from 'node:child_process';
 import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {
+  LAUNCH_CHECK_DELAY_MS,
+  createUpdateController,
+  detectUpdateSupport,
+  parseFeedOverride,
+  releasePageUrl,
+} from './updater.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '..');
@@ -14,6 +22,10 @@ let mainWindow;
 let serverProcess;
 let serverPort;
 let isQuitting = false;
+let updates;
+let serverOrigin;
+
+const UPDATE_STATE_CHANNEL = 'tableforge:updates:state';
 
 function getPreloadPath() {
   return path.join(__dirname, 'preload.cjs');
@@ -200,6 +212,85 @@ function stopServer() {
   serverProcess = null;
 }
 
+// A macOS app can only install updates if it carries a real (non ad-hoc) signature.
+function isMacAppSigned() {
+  if (process.platform !== 'darwin' || !app.isPackaged) return Promise.resolve(false);
+  const bundle = path.resolve(process.execPath, '..', '..', '..');
+  return new Promise((resolve) => {
+    execFile('codesign', ['-dv', '--verbose=2', bundle], (error, _stdout, stderr) => {
+      resolve(!error && /Authority=/.test(stderr) && !/Signature=adhoc/.test(stderr));
+    });
+  });
+}
+
+async function setupUpdates() {
+  const feedOverride = parseFeedOverride(process.env.TABLEFORGE_UPDATE_FEED_URL);
+  const support = detectUpdateSupport({
+    platform: process.platform,
+    env: process.env,
+    isPackaged: app.isPackaged,
+    macSigned: await isMacAppSigned(),
+    feedOverride,
+  });
+
+  const { autoUpdater } = electronUpdater;
+  autoUpdater.logger = {
+    info: (message) => console.log(`[updater] ${message}`),
+    warn: (message) => console.warn(`[updater] ${message}`),
+    error: (message) => console.error(`[updater] ${message}`),
+    debug: () => {},
+  };
+  if (feedOverride) {
+    // Local testing only: loopback feeds are the only override accepted.
+    autoUpdater.forceDevUpdateConfig = true;
+    autoUpdater.setFeedURL({ provider: 'generic', url: feedOverride });
+    console.log(`[updater] using local feed ${feedOverride}`);
+  }
+
+  updates = createUpdateController({
+    updater: autoUpdater,
+    currentVersion: app.getVersion(),
+    support,
+    log: (message) => console.log(`[updater] ${message}`),
+    openExternal: (url) => {
+      if (/^https:\/\/github\.com\/8AE\/tableforge\//.test(url)) shell.openExternal(url);
+    },
+    beforeInstall: () => stopServer(),
+  });
+  console.log(`[updater] mode=${support.mode} ${support.reason}`.trim());
+
+  updates.onState((state) => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send(UPDATE_STATE_CHANNEL, state);
+    }
+  });
+}
+
+// Only the main window, showing our own local server, may drive the updater.
+function isTrustedSender(event) {
+  if (!mainWindow || event.sender !== mainWindow.webContents) return false;
+  const url = event.senderFrame?.url || '';
+  return Boolean(serverOrigin) && url.startsWith(serverOrigin);
+}
+
+function registerUpdateIpc() {
+  const guard = (handler) => (event, ...args) => {
+    if (!isTrustedSender(event)) return null;
+    return handler(...args);
+  };
+  ipcMain.handle('tableforge:updates:get', guard(() => updates?.getState() ?? null));
+  ipcMain.handle('tableforge:updates:check', guard(async () => (updates ? updates.checkNow() : null)));
+  ipcMain.handle('tableforge:updates:install', guard(() => updates?.install() ?? false));
+  ipcMain.handle('tableforge:updates:dismiss', guard(() => { updates?.dismiss(); return true; }));
+  ipcMain.handle('tableforge:updates:open-release', guard(() => { updates?.openReleasePage(); return true; }));
+}
+
+function checkForUpdatesFromMenu() {
+  if (!updates) return;
+  mainWindow?.webContents.send(UPDATE_STATE_CHANNEL, { ...updates.getState(), dismissed: false });
+  updates.checkNow();
+}
+
 function installMenu() {
   const template = [
     ...(process.platform === 'darwin'
@@ -207,6 +298,7 @@ function installMenu() {
           label: app.name,
           submenu: [
             { role: 'about' },
+            { label: 'Check for Updates…', click: checkForUpdatesFromMenu },
             { type: 'separator' },
             { role: 'services' },
             { type: 'separator' },
@@ -238,6 +330,14 @@ function installMenu() {
         { role: 'togglefullscreen' },
       ],
     },
+    {
+      label: 'Help',
+      submenu: [
+        { label: `Tableforge ${app.getVersion()}`, enabled: false },
+        ...(process.platform === 'darwin' ? [] : [{ label: 'Check for Updates…', click: checkForUpdatesFromMenu }]),
+        { label: 'Release Notes', click: () => shell.openExternal(releasePageUrl(app.getVersion())) },
+      ],
+    },
   ];
 
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
@@ -250,7 +350,10 @@ async function boot() {
 
   try {
     const serverUrl = await startServer();
+    serverOrigin = new URL(serverUrl).origin;
     await mainWindow.loadURL(serverUrl);
+    // Never delays or blocks the launch: the check runs after the app is on screen.
+    setTimeout(() => updates?.checkOnLaunch(), LAUNCH_CHECK_DELAY_MS);
   } catch (error) {
     console.error(error);
     await mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(`
@@ -278,7 +381,16 @@ async function boot() {
   }
 }
 
-app.whenReady().then(boot);
+app.whenReady().then(async () => {
+  registerUpdateIpc();
+  try {
+    await setupUpdates();
+  } catch (error) {
+    // Updates are optional: a failure here must never stop the app from opening.
+    console.error('[updater] setup failed', error);
+  }
+  await boot();
+});
 
 app.on('before-quit', () => {
   stopServer();

@@ -1,0 +1,232 @@
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import test from 'node:test';
+import {
+  createUpdateController,
+  detectUpdateSupport,
+  parseFeedOverride,
+  releasePageUrl,
+} from '../desktop/updater.js';
+
+class FakeUpdater extends EventEmitter {
+  constructor() {
+    super();
+    this.calls = [];
+    this.checkResult = { updateInfo: {} };
+  }
+
+  async checkForUpdates() {
+    this.calls.push('check');
+    this.emit('checking-for-update');
+    return this.checkResult;
+  }
+
+  async downloadUpdate() {
+    this.calls.push('download');
+  }
+
+  quitAndInstall(silent, forceRunAfter) {
+    this.calls.push(`install:${silent}:${forceRunAfter}`);
+  }
+}
+
+function setup({ mode = 'auto', reason = '', ...options } = {}) {
+  const updater = new FakeUpdater();
+  const opened = [];
+  const controller = createUpdateController({
+    updater,
+    currentVersion: '1.12.0',
+    support: { mode, reason },
+    openExternal: (url) => opened.push(url),
+    ...options,
+  });
+  const seen = [];
+  controller.onState((state) => seen.push(state.status));
+  return { updater, controller, opened, seen };
+}
+
+const info = { version: '1.12.1' };
+
+test('detectUpdateSupport: packaged installs that can replace themselves update automatically', () => {
+  assert.equal(detectUpdateSupport({ platform: 'win32', isPackaged: true }).mode, 'auto');
+  assert.equal(detectUpdateSupport({ platform: 'linux', isPackaged: true, env: { APPIMAGE: '/x.AppImage' } }).mode, 'auto');
+  assert.equal(detectUpdateSupport({ platform: 'darwin', isPackaged: true, macSigned: true }).mode, 'auto');
+});
+
+test('detectUpdateSupport: builds that cannot replace themselves fall back to the release page', () => {
+  const mac = detectUpdateSupport({ platform: 'darwin', isPackaged: true, macSigned: false });
+  assert.equal(mac.mode, 'manual');
+  assert.match(mac.reason, /not code signed/);
+  assert.equal(detectUpdateSupport({ platform: 'win32', isPackaged: true, env: { PORTABLE_EXECUTABLE_FILE: 'C:/t.exe' } }).mode, 'manual');
+  assert.equal(detectUpdateSupport({ platform: 'linux', isPackaged: true, env: {} }).mode, 'manual');
+});
+
+test('detectUpdateSupport: development builds and the opt-out switch disable updates', () => {
+  assert.equal(detectUpdateSupport({ platform: 'linux', isPackaged: false }).mode, 'disabled');
+  assert.equal(detectUpdateSupport({ platform: 'win32', isPackaged: true, env: { TABLEFORGE_DISABLE_UPDATES: '1' } }).mode, 'disabled');
+  const withFeed = detectUpdateSupport({ platform: 'linux', isPackaged: false, env: { APPIMAGE: '/x' }, feedOverride: 'http://127.0.0.1:1/' });
+  assert.equal(withFeed.mode, 'auto');
+});
+
+test('parseFeedOverride only accepts loopback http feeds', () => {
+  assert.equal(parseFeedOverride('http://127.0.0.1:8099'), 'http://127.0.0.1:8099/');
+  assert.equal(parseFeedOverride('http://localhost:8099/feed'), 'http://localhost:8099/feed/');
+  assert.equal(parseFeedOverride('https://example.com/feed'), null);
+  assert.equal(parseFeedOverride('http://example.com/feed'), null);
+  assert.equal(parseFeedOverride('file:///etc/passwd'), null);
+  assert.equal(parseFeedOverride('not a url'), null);
+  assert.equal(parseFeedOverride(''), null);
+});
+
+test('releasePageUrl uses plain version tags', () => {
+  assert.equal(releasePageUrl('1.12.1'), 'https://github.com/8AE/tableforge/releases/tag/1.12.1');
+  assert.equal(releasePageUrl(null), 'https://github.com/8AE/tableforge/releases/latest');
+});
+
+test('auto mode: launch check finds an update, downloads it, then waits for the user to restart', async () => {
+  const { updater, controller, seen } = setup();
+  const done = controller.checkOnLaunch();
+  await done;
+  updater.emit('update-available', info);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(updater.calls, ['check', 'download']);
+  assert.equal(controller.getState().status, 'available');
+
+  updater.emit('download-progress', { percent: 42.5, transferred: 42, total: 100, bytesPerSecond: 7 });
+  assert.equal(controller.getState().status, 'downloading');
+  assert.equal(controller.getState().percent, 42.5);
+
+  updater.emit('update-downloaded', info);
+  assert.equal(controller.getState().status, 'ready');
+  assert.equal(controller.getState().version, '1.12.1');
+  assert.equal(updater.autoInstallOnAppQuit, true);
+  assert.equal(updater.autoDownload, false);
+  // Nothing restarts without the user's click.
+  assert.ok(!updater.calls.some((call) => call.startsWith('install')));
+  assert.ok(!seen.includes('installing'));
+});
+
+test('install relaunches through quitAndInstall once the update is ready, and stops the server first', () => {
+  const order = [];
+  const { updater, controller } = setup({ beforeInstall: () => order.push('stop-server') });
+  updater.quitAndInstall = (silent, forceRunAfter) => order.push(`install:${silent}:${forceRunAfter}`);
+  assert.equal(controller.install(), false, 'cannot install before an update is downloaded');
+  updater.emit('update-downloaded', info);
+  assert.equal(controller.install(), true);
+  assert.equal(controller.install(), false, 'second click is ignored');
+  assert.deepEqual(order, ['stop-server', 'install:false:true']);
+  assert.equal(controller.getState().status, 'installing');
+});
+
+test('install failure is reported with a release page link', () => {
+  const { updater, controller, opened } = setup();
+  updater.quitAndInstall = () => { throw new Error('disk is read-only'); };
+  updater.emit('update-downloaded', info);
+  assert.equal(controller.install(), false);
+  const state = controller.getState();
+  assert.equal(state.status, 'error');
+  assert.match(state.message, /disk is read-only/);
+  controller.openReleasePage();
+  assert.deepEqual(opened, ['https://github.com/8AE/tableforge/releases/tag/1.12.1']);
+});
+
+test('launch check failures are silent (offline, rate limited)', async () => {
+  const { updater, controller, seen } = setup();
+  updater.checkForUpdates = async () => { throw new Error('net::ERR_INTERNET_DISCONNECTED'); };
+  await controller.checkOnLaunch();
+  assert.equal(controller.getState().status, 'idle');
+  assert.ok(!seen.includes('error'));
+});
+
+test('a check the user asked for reports failure and an up-to-date result', async () => {
+  const { updater, controller } = setup();
+  updater.checkForUpdates = async () => { throw new Error('HttpError: 403 rate limit exceeded'); };
+  await controller.checkNow();
+  assert.equal(controller.getState().status, 'error');
+  assert.match(controller.getState().message, /rate limit/);
+
+  updater.checkForUpdates = async () => {
+    updater.emit('checking-for-update');
+    updater.emit('update-not-available', { version: '1.12.0' });
+    return {};
+  };
+  await controller.checkNow();
+  assert.equal(controller.getState().status, 'up-to-date');
+});
+
+test('launch check that finds nothing stays invisible', async () => {
+  const { updater, controller, seen } = setup();
+  updater.checkForUpdates = async () => {
+    updater.emit('checking-for-update');
+    updater.emit('update-not-available', { version: '1.12.0' });
+    return {};
+  };
+  await controller.checkOnLaunch();
+  assert.deepEqual(seen, ['idle']);
+});
+
+test('a hung check times out instead of waiting forever', async () => {
+  const { updater, controller } = setup({ checkTimeoutMs: 20 });
+  updater.checkForUpdates = () => new Promise(() => {});
+  await controller.checkNow();
+  assert.equal(controller.getState().status, 'error');
+  assert.match(controller.getState().message, /Timed out/);
+});
+
+test('concurrent checks share one request', async () => {
+  const { updater, controller } = setup();
+  await Promise.all([controller.checkOnLaunch(), controller.checkNow()]);
+  assert.equal(updater.calls.filter((call) => call === 'check').length, 1);
+});
+
+test('download failure falls back to the release page', async () => {
+  const { updater, controller } = setup();
+  updater.downloadUpdate = async () => { throw new Error('sha512 checksum mismatch'); };
+  updater.emit('update-available', info);
+  await new Promise((resolve) => setImmediate(resolve));
+  const state = controller.getState();
+  assert.equal(state.status, 'error');
+  assert.equal(state.version, '1.12.1');
+  assert.equal(state.releaseUrl, 'https://github.com/8AE/tableforge/releases/tag/1.12.1');
+  assert.match(state.message, /sha512 checksum mismatch/);
+});
+
+test('macOS unsigned signature rejection during install falls back to the release page', () => {
+  const { updater, controller } = setup();
+  updater.emit('update-downloaded', info);
+  updater.emit('error', new Error('Code signature at URL file:///Tableforge.app did not pass validation'));
+  assert.equal(controller.getState().status, 'error');
+  assert.match(controller.getState().message, /did not pass validation/);
+});
+
+test('manual mode reports the version but never downloads', async () => {
+  const { updater, controller } = setup({ mode: 'manual', reason: 'This macOS build is not code signed.' });
+  await controller.checkOnLaunch();
+  updater.emit('update-available', info);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(controller.getState().status, 'available');
+  assert.equal(controller.getState().mode, 'manual');
+  assert.ok(!updater.calls.includes('download'));
+  assert.equal(updater.autoInstallOnAppQuit, false);
+});
+
+test('disabled mode never touches the updater, and reports why when asked', async () => {
+  const { updater, controller } = setup({ mode: 'disabled', reason: 'Development build: update checks are off.' });
+  await controller.checkOnLaunch();
+  assert.deepEqual(updater.calls, []);
+  assert.equal(controller.getState().status, 'idle');
+  await controller.checkNow();
+  assert.equal(controller.getState().status, 'error');
+  assert.deepEqual(updater.calls, []);
+});
+
+test('a finished download keeps its restart prompt when the user checks again', async () => {
+  const { updater, controller } = setup();
+  updater.emit('update-downloaded', info);
+  controller.dismiss();
+  assert.equal(controller.getState().dismissed, true);
+  await controller.checkNow();
+  assert.equal(controller.getState().status, 'ready');
+  assert.equal(controller.getState().dismissed, false);
+  assert.ok(!updater.calls.includes('check'));
+});
