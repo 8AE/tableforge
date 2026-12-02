@@ -11,8 +11,7 @@ permissions:
 jobs:
   mac-dmg:
     name: Build macOS DMG
-    # Temporary: the arm64 macOS pool was at capacity and cancelled queued jobs.
-    runs-on: macos-26-intel
+    runs-on: macos-latest
 
     steps:
       - name: Checkout

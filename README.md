@@ -241,7 +241,7 @@ Build all configured x64 targets:
 npm run desktop:dist-all
 ```
 
-Configured outputs are Windows NSIS and portable `.exe` packages for x64/arm64, macOS DMG and ZIP universal packages, and Linux AppImage plus `.deb` packages for x64. electron-builder also writes `latest*.yml` update metadata beside them (see [Automatic updates](#automatic-updates)). Production icons should be placed in `desktop/assets/` before release packaging.
+Configured outputs are Windows NSIS and portable `.exe` packages for x64/arm64, macOS DMG and ZIP universal packages, and Linux AppImage plus `.deb` packages for x64. electron-builder also writes `latest*.yml` update metadata beside them (see [Automatic updates](#automatic-updates)). Production icons should be placed in `desktop/assets/` before release packaging. Building needs Node 22.12 or later (electron-builder 26). The macOS app icon is an Icon Composer bundle (`desktop/assets/icon.icon`, light and dark), which needs Xcode 26 or later on the Mac that builds it; see `desktop/assets/README.md`.
 
 ### Code Signing
 
