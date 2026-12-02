@@ -68,6 +68,10 @@ Board lighting follows the 5e *Vision and Light* rules. Turn it on under **Board
 - **Not secure fog of war.** Hiding happens in the browser. The player screen loads the whole campaign from `GET /api/projects`. Its page also contains the shapes of the visible lights and magical darkness zones, including lights carried by GM-layer tokens once they show. A player who opens the developer tools can see everything, including invisible and hidden creatures and the other players' views. The page doesn't draw or name invisible creatures, and sensed creatures show only an anonymous fixed-size marker (both have tests, including while a creature fades out). Other hidden things, such as creatures in darkness, GM-layer tokens and the light and darkness shapes, are covered only by this client-side caveat, and the campaign data the page loads still includes everything. Lighting is for presentation at the table, not for keeping secrets.
 - **Browsers.** The lighting tests run in Chromium (the engine the desktop app uses), Firefox and WebKit (Safari's engine), and they compare the rendered shading with the rules engine pixel by pixel. The desktop app was checked once by hand, not in the automated suite: Electron 28.3.3 under xvfb on Linux with a throwaway profile, comparing sampled cells of its player screen with the rules engine. The macOS and Windows builds and packaged installers weren't run.
 
+### What's new in 1.12.1
+
+**Release note (1.12.1):** The desktop app now updates itself. A few seconds after it opens, Tableforge checks GitHub for a newer release, downloads it in the background while you keep playing, and shows **Restart to install**. Nothing restarts until you click, and the update also installs the next time you quit. Your campaigns are not touched. See [Automatic updates](#automatic-updates) for which builds can do this. Copies older than 1.12.1 have no updater, so install 1.12.1 by hand once; every release after it arrives in the app.
+
 ### What's new in 1.12.0
 
 **Release note (1.12.0):** Cone lights (bullseye lantern), tremorsense, invisible creatures, Daylight dispelling Darkness (spell levels on light and darkness), and an option for each player screen to see only from that player's own tokens. Older campaigns look exactly as before. None of the new settings are on until you set them.
@@ -237,7 +241,7 @@ Build all configured x64 targets:
 npm run desktop:dist-all
 ```
 
-Configured outputs are Windows NSIS and portable `.exe` packages for x64/arm64, macOS DMG and ZIP universal packages, and Linux AppImage plus `.deb` packages for x64. Production icons should be placed in `desktop/assets/` before release packaging.
+Configured outputs are Windows NSIS and portable `.exe` packages for x64/arm64, macOS DMG and ZIP universal packages, and Linux AppImage plus `.deb` packages for x64. electron-builder also writes `latest*.yml` update metadata beside them (see [Automatic updates](#automatic-updates)). Production icons should be placed in `desktop/assets/` before release packaging.
 
 ### Code Signing
 
@@ -257,6 +261,29 @@ Windows Authenticode signing can use electron-builder's standard certificate var
 CSC_LINK=/path/to/windows-cert.pfx
 CSC_KEY_PASSWORD=certificate-password
 ```
+
+### Automatic updates
+
+The desktop app uses [`electron-updater`](https://www.electron.build/auto-update) against this repository's GitHub Releases. `desktop/updater.js` holds the logic (no Electron imports, unit tested in `test/desktopUpdater.test.js`); `desktop/main.js` wires it to the real updater and to the window; the update card is `src/components/UpdateNotice.jsx`.
+
+- **On launch** the app waits about four seconds after the window opens, then checks. A failed launch check (offline, GitHub rate limit, no feed) is silent and never delays or blocks the app.
+- **Manual check:** **Help → Check for Updates…** (app menu on macOS), or **Check for updates** under the version at the bottom of the project launcher.
+- **Flow:** *Update available* → *Downloading* (progress, size, speed) → *Ready to install* with **Restart to install** / **Later**. **Later** leaves a small "Restart to install" chip, and the update installs when you quit.
+- **Versions** are the release tags (`1.12.1`, no `v`). The version you are on shows at the bottom of the launcher and in the **Help** menu.
+- **Which builds update themselves**
+
+  | Build | Updates itself? | If not |
+  | --- | --- | --- |
+  | Windows installer (NSIS) | Yes. Unsigned installers update too, with the usual SmartScreen prompts | n/a |
+  | Windows portable | No | Shows the new version and a link to its release page |
+  | macOS, signed and notarized | Yes | n/a |
+  | macOS, **unsigned** (what CI currently produces) | **No.** macOS only installs updates for signed apps | Shows the new version and a link to its release page |
+  | Linux AppImage | Yes | n/a |
+  | Linux `.deb` | No | Shows the new version and a link to its release page |
+
+  If an automatic download or install fails for any reason, the card says so and links to the release page.
+- **Release assets:** the release workflow uploads the installers plus `latest.yml` (Windows) and `latest-mac.yml` with the macOS `.zip` (the updater downloads the zip, not the DMG), and the `.blockmap` files. Don't delete these from a release or in-app updates stop working for it. To make macOS updates work, set the signing variables from **Code Signing** below in CI.
+- **Switches:** `TABLEFORGE_DISABLE_UPDATES=1` turns the updater off. `TABLEFORGE_UPDATE_FEED_URL=http://127.0.0.1:<port>/` points it at a local test feed instead of GitHub; only loopback `http://` addresses are accepted, anything else is ignored. Development runs (`npm run desktop:start`) never check unless a feed is set.
 
 ### Data Portability
 
