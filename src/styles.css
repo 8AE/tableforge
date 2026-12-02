@@ -3406,7 +3406,7 @@ input[type="range"] {
 
 .update-content { flex: 1; min-width: 0; }
 .update-content strong { display: block; margin-bottom: 4px; font-size: 15px; }
-.update-content p { margin: 0 0 4px; color: #c9c4b8; }
+.update-content p { margin: 0 0 4px; color: #c9c4b8; overflow-wrap: anywhere; }
 .update-content .update-meta { color: #f5f3ed; font-variant-numeric: tabular-nums; }
 .update-content .update-note { color: #a39d8f; font-size: 13px; }
 

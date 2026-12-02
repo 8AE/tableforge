@@ -143,7 +143,7 @@ test('a check the user asked for reports failure and an up-to-date result', asyn
   updater.checkForUpdates = async () => { throw new Error('HttpError: 403 rate limit exceeded'); };
   await controller.checkNow();
   assert.equal(controller.getState().status, 'error');
-  assert.match(controller.getState().message, /rate limit/);
+  assert.match(controller.getState().message, /limiting requests/);
 
   updater.checkForUpdates = async () => {
     updater.emit('checking-for-update');
@@ -170,7 +170,7 @@ test('a hung check times out instead of waiting forever', async () => {
   updater.checkForUpdates = () => new Promise(() => {});
   await controller.checkNow();
   assert.equal(controller.getState().status, 'error');
-  assert.match(controller.getState().message, /Timed out/);
+  assert.match(controller.getState().message, /did not answer in time/);
 });
 
 test('concurrent checks share one request', async () => {
@@ -188,7 +188,8 @@ test('download failure falls back to the release page', async () => {
   assert.equal(state.status, 'error');
   assert.equal(state.version, '1.12.1');
   assert.equal(state.releaseUrl, 'https://github.com/8AE/tableforge/releases/tag/1.12.1');
-  assert.match(state.message, /sha512 checksum mismatch/);
+  assert.match(state.message, /did not match its checksum/);
+  assert.doesNotMatch(state.message, /sha512/);
 });
 
 test('macOS unsigned signature rejection during install falls back to the release page', () => {
@@ -196,7 +197,7 @@ test('macOS unsigned signature rejection during install falls back to the releas
   updater.emit('update-downloaded', info);
   updater.emit('error', new Error('Code signature at URL file:///Tableforge.app did not pass validation'));
   assert.equal(controller.getState().status, 'error');
-  assert.match(controller.getState().message, /did not pass validation/);
+  assert.match(controller.getState().message, /not code signed/);
 });
 
 test('manual mode reports the version but never downloads', async () => {
@@ -248,4 +249,11 @@ test('a manual check during the launch check shows that check\'s result', async 
   release();
   await Promise.all([launch, manual]);
   assert.equal(controller.getState().status, 'up-to-date');
+});
+
+test('an offline manual check explains the problem in plain words', async () => {
+  const { updater, controller } = setup();
+  updater.checkForUpdates = async () => { throw new Error('net::ERR_INTERNET_DISCONNECTED'); };
+  await controller.checkNow();
+  assert.match(controller.getState().message, /could not reach GitHub/);
 });

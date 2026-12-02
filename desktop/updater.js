@@ -60,9 +60,19 @@ export function detectUpdateSupport({ platform, env = {}, isPackaged, macSigned 
   return { mode: 'auto', reason: '' };
 }
 
+// Short, readable text for the update card. The raw error goes to the log.
 export function describeError(error) {
   const text = String(error?.message || error || '').split('\n')[0].trim();
-  return text.length > 200 ? `${text.slice(0, 197)}...` : text;
+  if (/checksum|sha512|digest/i.test(text)) return 'The download did not match its checksum, so it was discarded.';
+  if (/signature|code sign/i.test(text)) return 'macOS rejected it because this build is not code signed.';
+  if (/rate limit|\b403\b|\b429\b/i.test(text)) return 'GitHub is limiting requests right now. Try again later.';
+  if (/net::|ENOTFOUND|ECONN|ETIMEDOUT|EAI_AGAIN|disconnected|offline/i.test(text)) return 'Tableforge could not reach GitHub. Check your internet connection.';
+  if (/timed out/i.test(text)) return 'GitHub did not answer in time.';
+  return text.length > 140 ? `${text.slice(0, 137)}...` : text;
+}
+
+export function rawError(error) {
+  return String(error?.message || error || '').split('\n')[0].trim();
 }
 
 const withTimeout = (promise, ms) => new Promise((resolve, reject) => {
@@ -120,7 +130,7 @@ export function createUpdateController({
   // Launch checks stay silent when nothing is wrong or the network is down.
   // A check the user asked for always reports its outcome.
   function reportCheckFailure(error) {
-    log(`update check failed: ${describeError(error)}`);
+    log(`update check failed: ${rawError(error)}`);
     if (userInitiated) {
       setState('error', {
         message: `Couldn't check for updates. ${describeError(error)}`,
@@ -179,7 +189,7 @@ export function createUpdateController({
     // install. Checks are also reported through their rejected promise, so only
     // download and install failures are handled here.
     updater.on('error', (error) => {
-      log(`updater error: ${describeError(error)}`);
+      log(`updater error: ${rawError(error)}`);
       if (state.status === 'downloading' || state.status === 'available' || state.status === 'ready' || installing) {
         installing = false;
         setState('error', {
@@ -195,7 +205,7 @@ export function createUpdateController({
     Promise.resolve()
       .then(() => updater.downloadUpdate())
       .catch((error) => {
-        log(`update download failed: ${describeError(error)}`);
+        log(`update download failed: ${rawError(error)}`);
         if (state.status !== 'error') {
           setState('error', {
             version: state.version,
@@ -271,7 +281,7 @@ export function createUpdateController({
         updater.quitAndInstall(false, true);
       } catch (error) {
         installing = false;
-        log(`quitAndInstall failed: ${describeError(error)}`);
+        log(`quitAndInstall failed: ${rawError(error)}`);
         setState('error', {
           version: state.version,
           releaseUrl: releasePageUrl(state.version),
