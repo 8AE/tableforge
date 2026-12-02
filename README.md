@@ -28,9 +28,10 @@ The app is designed to run on one host machine. Projects are stored on that host
 - Open a project-wide searchable token library with quick stats (CR, AC, HP, size, vision, source) for each saved token, edit tokens in a dedicated popup, and import them onto any board in the project.
 - Search monsters from the 5e.tools bestiary (including custom locally hosted base URLs) or the public Open 5e API, review their stats, and save them into the project token library.
 - Create a campaign from a 5e.tools adventure book or add a book to an existing campaign, with every DM and player map selected by default and an option to exclude individual maps.
-- Configure token vision distance and quickly toggle token vision on or off for board lighting.
+- Give tokens D&D 5e senses (darkvision, blindsight, truesight, Devil's Sight) and carried light with a bright radius plus dim light beyond it (torch, lamp, lantern, candle and light-spell presets). **Party vision** marks the tokens the players see through.
 - Duplicate or delete tokens and drawings from the right-click menu in the DM view.
-- Enable board lighting, manually reveal lit areas, draw light-blocking walls, and preview player visibility in the DM view.
+- Enable board lighting with a 5e **World light** (bright daylight, dim twilight or darkness), place lights and magical darkness, manually reveal lit areas, draw light-blocking walls, and preview player visibility in the DM view.
+- The player screen follows the 5e rules for what the party can see: areas they see in bright light are unshaded, dim light (lightly obscured) is shaded darker, and darkness (heavily obscured) is hidden. Darkvision sees dim light as bright and darkness as dim, in grey. Magical darkness stops light and darkvision; only truesight, blindsight and Devil's Sight see into it. Tokens are shaded the same way, and creatures in darkness the party can't see are hidden.
 - Assign tokens to the player layer or DM-only layer.
 - Toggle token visibility.
 - Measure distance with a draggable ruler using the active board scale.
@@ -88,7 +89,7 @@ npm run preview
 - Use **Import Dungeon Scrawl (.ds)** on the project home screen, in the board drawer, or under **Board Setup**. Save your map with **File → Save** in [Dungeon Scrawl](https://app.dungeonscrawl.com/), choose the `.ds` file, review the preview, then import. A separate PNG export is not required.
 - Dungeon Scrawl imports support the current save format and standard square grids. Each cell becomes a 5 ft Tableforge cell. For a save containing several maps, select the map to import. The importer explains unsupported layers before saving; procedural hatching, brush strokes, custom fonts, and advanced textures may look different. See [format and compatibility notes](docs/dungeon-scrawl.md).
 - Use **Import Inkarnate (.ink)** in the same places. Download an offline backup from your Inkarnate map's menu, choose it here, then review the blue saved walls and gold estimated blockers/lights. Estimates can be disabled. The backup's embedded image includes its stamps, textures, shadows and filters; no separate image export or Inkarnate login is needed. See [Inkarnate import notes](docs/inkarnate.md).
-- Dynamic lighting is enabled by default for imported dungeons. Saved light sources illuminate rooms and walls block sight. If the source map contains no lights, add a token with vision or disable lighting in the import dialog to show the whole map. **Board Setup → Imported Lights** controls imported light colours and radii.
+- Dynamic lighting is enabled by default for imported dungeons. Saved light sources illuminate rooms and walls block sight. If the source map contains no lights, add a token with vision or disable lighting in the import dialog to show the whole map. **Board Setup → Light Sources** controls light colours, bright and dim radii, and positions.
 - Imported artwork is stored as a local PNG in the campaign, while walls, doors, and lights remain editable board data. Campaign export/import includes these assets. Existing boards remain available after removal of the standalone dungeon builder; its old library files are left on disk.
 - The DM must create or open a project before the player viewer shows a board.
 - The DM starts on the project home screen, opens one project at a time, and can return home with **Project home**.

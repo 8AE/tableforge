@@ -16,6 +16,8 @@ export const defaultGridAppearance = {
 export const defaultLighting = {
   enabled: false,
   darkness: 1,
+  // 5e ambient light for the whole board: 'bright', 'dim' or 'dark'.
+  ambient: 'dark',
   snapWallsToGrid: false,
   reveals: [],
   hiddenReveals: [],
@@ -112,13 +114,7 @@ export function migrateState(raw) {
       boards: raw.boards.map((board) => ({
         ...board,
         grid: normalizeGrid(board.grid || { mode: board.gridMode }),
-        lighting: {
-          ...defaultLighting,
-          ...board.lighting,
-          hiddenReveals: board.lighting?.hiddenReveals || [],
-          walls: (board.lighting?.walls || []).map((wall) => normalizeWall(wall)),
-          lights: (board.lighting?.lights || []).map(normalizePointLight),
-        },
+        lighting: normalizeLighting(board.lighting),
         tokens: (board.tokens || []).map((token) => normalizeBoardToken(token)),
         drawings: (board.drawings || []).map((drawing) => normalizeDrawing(drawing)),
         doors: normalizeDoors(board.doors || board.dungeonMetadata?.doors || []),
@@ -166,12 +162,7 @@ export function normalizeLibraryToken(token = {}) {
     layer: token.layer || 'player',
     size: Number(token.size) || 1,
     visible: token.visible ?? true,
-    visionFeet: Number(token.visionFeet) || 0,
-    visionBrightFeet: Number(token.visionBrightFeet ?? token.visionFeet) || 0,
-    visionDimFeet: Number(token.visionDimFeet ?? token.visionFeet) || 0,
-    lightBrightFeet: Number(token.lightBrightFeet) || 0,
-    lightDimFeet: Number(token.lightDimFeet) || 0,
-    visionMode: token.visionMode || 'darkvision',
+    ...migrateTokenLighting(token),
     visionEnabled: token.visionEnabled ?? true,
     vehicle,
     meta: normalizeTokenMeta(token.meta),
@@ -187,18 +178,65 @@ function normalizeTokenMeta(meta) {
   return Object.keys(normalized).length ? normalized : null;
 }
 
+export const LIGHTING_RULES_5E = '5e';
+const senseFeet = (value) => {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? Math.min(1000, number) : 0;
+};
+
+/**
+ * Converts a token to 5e senses and light. Older saves stored a "bright/dim
+ * vision" reveal radius and a light whose dim value was the total radius;
+ * 5e tokens store darkvision/blindsight/truesight ranges and a light's dim
+ * value as the distance beyond its bright radius. Idempotent.
+ */
+export function migrateTokenLighting(token = {}) {
+  if (token.lightingRules === LIGHTING_RULES_5E) {
+    const darkvisionFeet = senseFeet(token.darkvisionFeet);
+    return {
+      lightingRules: LIGHTING_RULES_5E,
+      darkvisionFeet,
+      blindsightFeet: senseFeet(token.blindsightFeet),
+      truesightFeet: senseFeet(token.truesightFeet),
+      devilsSight: Boolean(token.devilsSight),
+      visionFeet: darkvisionFeet,
+      lightBrightFeet: senseFeet(token.lightBrightFeet),
+      lightDimFeet: senseFeet(token.lightDimFeet),
+    };
+  }
+  const legacyRange = Math.max(senseFeet(token.visionFeet), senseFeet(token.visionBrightFeet), senseFeet(token.visionDimFeet));
+  const darkvisionFeet = token.darkvisionFeet != null ? senseFeet(token.darkvisionFeet) : token.visionMode === 'normal' ? 0 : legacyRange;
+  const lightBrightFeet = senseFeet(token.lightBrightFeet);
+  return {
+    lightingRules: LIGHTING_RULES_5E,
+    darkvisionFeet,
+    blindsightFeet: senseFeet(token.blindsightFeet),
+    truesightFeet: senseFeet(token.truesightFeet),
+    devilsSight: Boolean(token.devilsSight),
+    visionFeet: darkvisionFeet,
+    lightBrightFeet,
+    lightDimFeet: Math.max(0, senseFeet(token.lightDimFeet) - lightBrightFeet),
+  };
+}
+
+function normalizeLighting(lighting = {}) {
+  return {
+    ...defaultLighting,
+    ...lighting,
+    ambient: ['bright', 'dim'].includes(lighting?.ambient) ? lighting.ambient : 'dark',
+    hiddenReveals: lighting?.hiddenReveals || [],
+    walls: (lighting?.walls || []).map((wall) => normalizeWall(wall)),
+    lights: (lighting?.lights || []).map(normalizePointLight),
+  };
+}
+
 export function normalizeBoardToken(token = {}) {
   const tokenKind = normalizeTokenKind(token.tokenKind);
   return {
     ...entityBase('token', token),
-    visionFeet: 0,
-    visionBrightFeet: Number(token.visionBrightFeet ?? token.visionFeet) || 0,
-    visionDimFeet: Number(token.visionDimFeet ?? token.visionFeet) || 0,
-    lightBrightFeet: Number(token.lightBrightFeet) || 0,
-    lightDimFeet: Number(token.lightDimFeet) || 0,
-    visionMode: 'darkvision',
     visionEnabled: true,
     ...token,
+    ...migrateTokenLighting(token),
     tokenKind,
     vehicle: normalizeVehicleToken(token.vehicle, token),
     ...entityCapabilities.token,
@@ -258,13 +296,7 @@ export function normalizeBoard(board = {}) {
     ...board,
     grid: normalizeGrid(board.grid || { mode: board.gridMode }),
     background: normalizeBackground(board.background),
-    lighting: {
-      ...defaultLighting,
-      ...board.lighting,
-      hiddenReveals: board.lighting?.hiddenReveals || [],
-      walls: (board.lighting?.walls || []).map((wall) => normalizeWall(wall)),
-      lights: (board.lighting?.lights || []).map(normalizePointLight),
-    },
+    lighting: normalizeLighting(board.lighting),
     tokens: (board.tokens || []).map((token) => normalizeBoardToken(token)),
     drawings: (board.drawings || []).map((drawing) => normalizeDrawing(drawing)),
     doors: normalizeDoors(board.doors || board.dungeonMetadata?.doors || []),
@@ -751,11 +783,13 @@ export function normalizePointLight(light = {}) {
     color: /^#[0-9a-f]{6}$/i.test(light.color || '') ? light.color : '#ffcc80',
     intensity: Number.isFinite(light.intensity) ? Math.max(0, Math.min(1, light.intensity)) : 1,
     visible: light.visible !== false,
+    // light.kind === 'darkness' marks a magical darkness area (e.g. the
+    // Darkness spell); it is kept by the spread above.
   };
 }
 
 export function pointLightPolygons(lights, walls, tile, board = {}) {
-  return (lights || []).map(normalizePointLight).filter((light) => light.visible && light.intensity > 0 && light.radiusFeet > 0).flatMap((light) => {
+  return (lights || []).map(normalizePointLight).filter((light) => light.kind !== 'darkness' && light.visible && light.intensity > 0 && light.radiusFeet > 0).flatMap((light) => {
     // visionPolygonPoints accepts a token's top-left cell; source lights are
     // stored at their actual centre, including fractional-cell coordinates.
     const origin = { x: light.x - 0.5, y: light.y - 0.5, size: 1 };

@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { createPortal } from 'react-dom';
 import { Minus, Plus, Scan } from 'lucide-react';
 import { getTokenDragPlacement } from '../lib/tokenDrag';
+import { buildLightingScene, doorWall, isManuallyRevealed, isPartyViewer, partyPerceptionAt, tokenPerception } from '../lib/lighting5e';
 import {
   boardPixelSize,
   cellCenterPixels,
@@ -14,7 +15,6 @@ import {
   isHexBoard,
   normalizeBackground,
   normalizeGrid,
-  pointLightPolygons,
   offsetEntity,
   offsetDrawing,
   revealBox,
@@ -26,7 +26,6 @@ import {
   tokenFootprint,
   tokenPixelBox,
   uid,
-  visionPolygonPoints,
   wallEndpoints,
 } from '../lib/board';
 
@@ -102,7 +101,7 @@ export function BoardCanvas({
   const stageHeight = (isRotatedSideways ? width : height) * scale;
   const rotationOffset = getRotationOffset(normalizedRotation, width, height, scale);
   const background = normalizeBackground(board.background);
-  const lighting = { enabled: false, darkness: 0.86, reveals: [], hiddenReveals: [], walls: [], ...board.lighting };
+  const lighting = { enabled: false, darkness: 0.86, ambient: 'dark', reveals: [], hiddenReveals: [], walls: [], lights: [], ...board.lighting };
   const doors = board.doors || [];
   const activeLightingWalls = useMemo(() => [
     ...lighting.walls,
@@ -143,37 +142,33 @@ export function BoardCanvas({
     if (!video.ended && video.currentTime < loopAt) return;
     restartBackgroundVideo(video);
   };
-  const brightPolygons = useMemo(() => (
-    playerTokens
-      .filter((token) => token.visionEnabled !== false && Number(token.visionBrightFeet ?? token.visionFeet) > 0)
-        .map((token) => ({ id: `vision-bright-${token.id}`, points: visionPolygonPoints(token, activeLightingWalls, tile, token.visionBrightFeet ?? token.visionFeet, board) }))
-  ), [activeLightingWalls, playerTokens, tile]);
-  const dimPolygons = useMemo(() => (
-    playerTokens
-      .filter((token) => token.visionEnabled !== false && Number(token.visionDimFeet ?? token.visionFeet) > 0)
-        .map((token) => ({ id: `vision-dim-${token.id}`, points: visionPolygonPoints(token, activeLightingWalls, tile, token.visionDimFeet ?? token.visionFeet, board) }))
-  ), [activeLightingWalls, playerTokens, tile]);
-  const lightPolygons = useMemo(() => {
-    const playerVision = [...brightPolygons, ...dimPolygons];
-    return board.tokens
-      .filter((token) => token.visible !== false && (Number(token.lightBrightFeet) > 0 || Number(token.lightDimFeet) > 0))
-      .filter((token) => token.layer === 'player' || pointIsInAnyPolygon(tokenCenterPixels(token, board), playerVision))
-      .flatMap((token) => [
-        Number(token.lightBrightFeet) > 0 ? { id: `light-bright-${token.id}`, tone: 'bright', points: visionPolygonPoints(token, activeLightingWalls, tile, token.lightBrightFeet, board) } : null,
-        Number(token.lightDimFeet) > 0 ? { id: `light-dim-${token.id}`, tone: 'dim', points: visionPolygonPoints(token, activeLightingWalls, tile, token.lightDimFeet, board) } : null,
-      ].filter(Boolean));
-  }, [activeLightingWalls, board.tokens, brightPolygons, dimPolygons, tile]);
-  const sourceLightPolygons = useMemo(() => pointLightPolygons(lighting.lights, activeLightingWalls, tile, board), [lighting.lights, activeLightingWalls, tile, board.grid]);
-  const allBrightPolygons = useMemo(() => [...brightPolygons, ...lightPolygons.filter((item) => item.tone === 'bright'), ...sourceLightPolygons.filter((item) => item.tone === 'bright')], [brightPolygons, lightPolygons, sourceLightPolygons]);
-  const allDimPolygons = useMemo(() => [...dimPolygons, ...lightPolygons, ...sourceLightPolygons], [dimPolygons, lightPolygons, sourceLightPolygons]);
+  // 5e lighting: the player screen is shaded from what the party's tokens can
+  // actually see, combining world (ambient) light, token and placed lights,
+  // walls, magical darkness and each token's senses.
+  const lightingSceneVersion = useRef(0);
+  const lightingScene = useMemo(() => ({
+    ...buildLightingScene({ board, tile, walls: activeLightingWalls, viewerTokens: playerTokens }),
+    // Chromium doesn't always repaint nested SVG masks when their contents
+    // change, so every new scene gets fresh mask ids (and fresh DOM nodes).
+    version: (lightingSceneVersion.current += 1),
+  }), [activeLightingWalls, board.columns, board.rows, board.grid, board.tokens, lighting.ambient, lighting.lights, lighting.reveals, lighting.hiddenReveals, playerTokens, tile]);
+  const tokenSight = useMemo(() => {
+    if (!lighting.enabled) return {};
+    return Object.fromEntries(dmTokens.map((token) => [token.id, tokenPerception(token, board, tile, lightingScene)]));
+  }, [dmTokens, lighting.enabled, lightingScene, tile]);
   const visibleDoors = useMemo(() => {
     if (view === 'dm' || !lighting.enabled) return doors;
-    return doors.filter((door) => pointIsInAnyPolygon({ x: door.position.x * tile, y: door.position.y * tile }, allDimPolygons));
-  }, [allDimPolygons, doors, lighting.enabled, tile, view]);
+    return doors.filter((door) => {
+      const point = { x: door.position.x * tile, y: door.position.y * tile };
+      return isManuallyRevealed(point, lightingScene, tile) || partyPerceptionAt(point, lightingScene).level !== 'dark';
+    });
+  }, [doors, lighting.enabled, lightingScene, tile, view]);
   const visibleTokens = useMemo(() => {
     if (view === 'dm' || !lighting.enabled) return dmTokens;
-    return dmTokens.filter((token) => tokenHasVision(token) || tokenIsInRevealedLight(token, lighting, allDimPolygons, board));
-  }, [allDimPolygons, dmTokens, lighting, tile, view]);
+    // Tokens the party sees through are always shown; anything else only if
+    // the party can actually see it (not in darkness they can't pierce).
+    return dmTokens.filter((token) => isPartyViewer(token) || tokenSight[token.id]?.level !== 'dark');
+  }, [dmTokens, lighting.enabled, tokenSight, view]);
 
   const zoomAt = (value, clientPoint) => {
     const shell = shellRef.current;
@@ -980,27 +975,7 @@ export function BoardCanvas({
               <marker id="arrow" markerWidth="12" markerHeight="12" refX="8" refY="4" orient="auto" markerUnits="strokeWidth">
                 <path d="M0,0 L8,4 L0,8 Z" fill="#f8fafc" />
               </marker>
-              <mask id={`lighting-mask-${board.id}`}>
-                <rect x="0" y="0" width={width} height={height} fill="white" />
-                {lighting.reveals.map((reveal) => renderRevealHole(reveal, tile))}
-                {lighting.hiddenReveals.map((reveal) => renderRevealHole(reveal, tile, 'white'))}
-                {allDimPolygons.map((token) => (
-                  <polygon
-                    key={`dim-${token.id}`}
-                    points={token.points}
-                    fill="black"
-                    fillOpacity={token.intensity ?? 1}
-                  />
-                ))}
-              </mask>
-              <clipPath id={`dim-clip-${board.id}`}>
-                {allDimPolygons.map((token) => <polygon key={`dim-clip-${token.id}`} points={token.points} />)}
-              </clipPath>
-              <mask id={`bright-mask-${board.id}`}>
-                <rect x="0" y="0" width={width} height={height} fill="white" />
-                {lighting.reveals.map((reveal) => renderRevealHole(reveal, tile))}
-                {allBrightPolygons.map((token) => <polygon key={`bright-${token.id}`} points={token.points} fill="black" fillOpacity={token.intensity ?? 1} />)}
-              </mask>
+              {lighting.enabled && renderLightingDefs(lightingScene, `${board.id}-${lightingScene.version}`, width, height, tile)}
             </defs>
             {gridVisible && renderBoardGrid(board)}
             {displayDrawings.map((drawing) => renderDraggedGroupItem('drawing', drawing, renderDrawing(drawing, tile, board, selected, isSelected('drawing', drawing.id), boardObjectMotion.drawings[drawing.id])))}
@@ -1020,32 +995,15 @@ export function BoardCanvas({
             )}
             {board.liveMeasurement && drag?.type !== 'ruler' && renderLiveShape({ type: 'ruler', ...board.liveMeasurement }, tile, board)}
             {liveShape && renderLiveShape(liveShape, tile, board)}
-            {lighting.enabled && (
-              <>
-                {sourceLightPolygons.filter((light) => light.tone === 'dim').map((light) => <polygon key={`tint-${light.id}`} points={light.points} fill={light.color} opacity={light.intensity * 0.18} />)}
-                <rect
-                  className={view === 'dm' ? 'lighting-preview' : 'lighting-darkness'}
-                  x="0"
-                  y="0"
-                  width={width}
-                  height={height}
-                  fill={`rgba(0, 0, 0, ${lighting.darkness})`}
-                  mask={`url(#lighting-mask-${board.id})`}
-                />
-                <g clipPath={`url(#dim-clip-${board.id})`}>
-                  <rect
-                    className="lighting-dim"
-                    x="0"
-                    y="0"
-                    width={width}
-                    height={height}
-                    fill={`rgba(0, 0, 0, ${Math.min(0.55, lighting.darkness * 0.48)})`}
-                    mask={`url(#bright-mask-${board.id})`}
-                  />
-                </g>
-              </>
-            )}
+            {lighting.enabled && renderLightingOverlay(lightingScene, `${board.id}-${lightingScene.version}`, width, height, lighting.darkness, view)}
           </svg>
+          {lighting.enabled && view === 'player' && lightingScene.ambient === 'dark' && (
+            // Darkvision sees darkness only in shades of grey. A separate layer so
+            // the saturation blend reaches the map beneath the drawing layer.
+            <svg className="lighting-grayscale-layer" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
+              <rect x="0" y="0" width={width} height={height} fill="#808080" mask={`url(#shade-gray-${board.id}-${lightingScene.version})`} />
+            </svg>
+          )}
 
           {[...displayTokens, ...boardObjectMotion.exiting.tokens].map((token) => {
             const motion = token.exiting
@@ -1067,10 +1025,13 @@ export function BoardCanvas({
             const vehicleImageOffsetX = Number(token.vehicle?.imageOffsetX) || 0;
             const vehicleImageOffsetY = Number(token.vehicle?.imageOffsetY) || 0;
             const vehicleImageScale = Math.max(0.25, Math.min(4, Number(token.vehicle?.imageScale) || 1));
+            const sight = view === 'player' && lighting.enabled ? tokenSight[token.id] : null;
+            const lightClass = !sight || sight.level === 'bright' ? '' : sight.level === 'dark' ? 'token-light-dark' : sight.grayscale ? 'token-light-dim token-light-gray' : 'token-light-dim';
             return (
             <button
               key={token.exiting ? `exiting-token-${token.id}` : token.id}
-              className={`map-token token-${token.layer} ${token.image && !isVehicle ? 'token-image' : ''} ${isVehicle ? 'vehicle-token' : ''} ${isHexToken ? 'hex50-token' : ''} ${isVehicle && view === 'player' ? 'vehicle-token-player' : ''} ${vehicleImage && isVehicle ? 'has-vehicle-image' : ''} ${!token.visible ? 'token-hidden' : ''} ${isSelected('token', token.id) ? 'selected' : ''} ${isDragging ? 'token-dragging' : ''} ${motion.className || ''}`}
+              className={`map-token token-${token.layer} ${token.image && !isVehicle ? 'token-image' : ''} ${isVehicle ? 'vehicle-token' : ''} ${isHexToken ? 'hex50-token' : ''} ${isVehicle && view === 'player' ? 'vehicle-token-player' : ''} ${vehicleImage && isVehicle ? 'has-vehicle-image' : ''} ${!token.visible ? 'token-hidden' : ''} ${isSelected('token', token.id) ? 'selected' : ''} ${isDragging ? 'token-dragging' : ''} ${lightClass} ${motion.className || ''}`}
+              data-light={sight?.level}
               style={{
                 left: tokenBox.left,
                 top: tokenBox.top,
@@ -1374,17 +1335,6 @@ function renderDoor(door, tile, view, isSelected = false, motion = {}, keyOverri
   );
 }
 
-function doorWall(door) {
-  const [start, end] = door.lightingSegment || [[0, 0], [0, 0]];
-  return {
-    id: `door-wall-${door.id}`,
-    start: { x: start[0], y: start[1] },
-    end: { x: end[0], y: end[1] },
-    freeform: true,
-    sourceType: 'door',
-  };
-}
-
 function marqueeBounds(drag) {
   const x = Math.min(drag.start.x, drag.end.x);
   const y = Math.min(drag.start.y, drag.end.y);
@@ -1555,6 +1505,96 @@ function cloneBoardObject(item) {
   return JSON.parse(JSON.stringify(item));
 }
 
+// Mask colours: white keeps the overlay, black removes it. Each viewer gets
+// its own "seen at least dim" and "seen bright" masks so magical darkness can
+// be subtracted per viewer before the party's views are unioned.
+function renderLightingDefs(scene, boardId, width, height, tile) {
+  const full = (fill, extra = {}) => <rect x="0" y="0" width={width} height={height} fill={fill} {...extra} />;
+  const polys = (items, fill, prefix) => items.map((item) => <polygon key={`${prefix}-${item.id}`} points={item.points} fill={fill} />);
+  const maskProps = { maskUnits: 'userSpaceOnUse', maskContentUnits: 'userSpaceOnUse', x: 0, y: 0, width, height };
+  const allLights = [...scene.brightLights, ...scene.dimLights];
+  const viewerId = (kind, viewer) => `${kind}-${boardId}-${viewer.id}`;
+  const senses = (viewer, kind) => [
+    viewer.blindsight && <polygon key="bs" points={viewer.blindsight.points} fill="white" />,
+    viewer.truesight && <polygon key="ts" points={viewer.truesight.points} fill="white" />,
+    viewer.devilsSight && scene.darknessZones.length > 0 && (
+      <g key="ds" clipPath={`url(#${viewerId('ds', viewer)})`}>{polys(scene.darknessZones, 'white', `${kind}-ds`)}</g>
+    ),
+  ];
+  return (
+    <>
+      {scene.viewers.map((viewer) => viewer.los && (
+        <React.Fragment key={`viewer-${viewer.id}`}>
+          <clipPath id={viewerId('los', viewer)}><polygon points={viewer.los.points} /></clipPath>
+          {viewer.darkvision && <clipPath id={viewerId('dv', viewer)}><polygon points={viewer.darkvision.points} /></clipPath>}
+          {viewer.devilsSight && <clipPath id={viewerId('ds', viewer)}><polygon points={viewer.devilsSight.points} /></clipPath>}
+          <mask id={viewerId('seen-dim', viewer)} {...maskProps}>
+            {full('black')}
+            <g clipPath={`url(#${viewerId('los', viewer)})`}>
+              {scene.ambient !== 'dark' && full('white')}
+              {polys(allLights, 'white', 'lit')}
+              {viewer.darkvision && <polygon points={viewer.darkvision.points} fill="white" />}
+              {polys(scene.darknessZones, 'black', 'md')}
+              {senses(viewer, 'dim')}
+            </g>
+          </mask>
+          <mask id={viewerId('seen-bright', viewer)} {...maskProps}>
+            {full('black')}
+            <g clipPath={`url(#${viewerId('los', viewer)})`}>
+              {scene.ambient === 'bright' && full('white')}
+              {polys(scene.brightLights, 'white', 'bright')}
+              {viewer.darkvision && (
+                <g clipPath={`url(#${viewerId('dv', viewer)})`}>
+                  {scene.ambient === 'dim' && full('white')}
+                  {polys(scene.dimLights, 'white', 'dv-dim')}
+                </g>
+              )}
+              {polys(scene.darknessZones, 'black', 'md')}
+              {senses(viewer, 'bright')}
+            </g>
+          </mask>
+        </React.Fragment>
+      ))}
+      <mask id={`shade-dark-${boardId}`} {...maskProps}>
+        {full('white')}
+        {scene.reveals.map((reveal) => renderRevealHole(reveal, tile))}
+        {scene.hiddenReveals.map((reveal) => renderRevealHole(reveal, tile, 'white'))}
+        {scene.viewers.filter((viewer) => viewer.los).map((viewer) => full('black', { key: `sd-${viewer.id}`, mask: `url(#${viewerId('seen-dim', viewer)})` }))}
+      </mask>
+      <mask id={`shade-dim-${boardId}`} {...maskProps}>
+        {full('black')}
+        {scene.viewers.filter((viewer) => viewer.los).map((viewer) => full('white', { key: `dd-${viewer.id}`, mask: `url(#${viewerId('seen-dim', viewer)})` }))}
+        {scene.viewers.filter((viewer) => viewer.los).map((viewer) => full('black', { key: `db-${viewer.id}`, mask: `url(#${viewerId('seen-bright', viewer)})` }))}
+        {scene.reveals.map((reveal) => renderRevealHole(reveal, tile))}
+      </mask>
+      <mask id={`shade-gray-${boardId}`} {...maskProps}>
+        {full('black')}
+        {scene.ambient === 'dark' && scene.viewers.filter((viewer) => viewer.los && viewer.darkvision).map((viewer) => (
+          <g key={`gray-${viewer.id}`} clipPath={`url(#${viewerId('los', viewer)})`}><polygon points={viewer.darkvision.points} fill="white" /></g>
+        ))}
+        {polys(allLights, 'black', 'gray-lit')}
+        {polys(scene.darknessZones, 'black', 'gray-md')}
+        {scene.viewers.flatMap((viewer) => [viewer.blindsight, viewer.truesight]).filter(Boolean).map((item) => <polygon key={`gray-sense-${item.id}`} points={item.points} fill="black" />)}
+        {scene.reveals.map((reveal) => renderRevealHole(reveal, tile))}
+      </mask>
+    </>
+  );
+}
+
+// Unseen areas get the full darkness shade, areas the party only sees in dim
+// light (lightly obscured) get a lighter shade, brightly seen areas none.
+// Darkvision in darkness is dim *and* colourless.
+function renderLightingOverlay(scene, boardId, width, height, darkness, view) {
+  const dimShade = Math.min(0.6, darkness * 0.52);
+  return (
+    <g className={view === 'dm' ? 'lighting-preview' : 'lighting-player'} data-ambient={scene.ambient}>
+      {scene.tints.map((light) => <polygon key={`tint-${light.id}`} className="lighting-tint" points={light.points} fill={light.color} opacity={light.intensity * 0.18} />)}
+      <rect className="lighting-dim" x="0" y="0" width={width} height={height} fill={`rgba(0, 0, 0, ${dimShade})`} mask={`url(#shade-dim-${boardId})`} />
+      <rect className="lighting-darkness" x="0" y="0" width={width} height={height} fill={`rgba(0, 0, 0, ${darkness})`} mask={`url(#shade-dark-${boardId})`} />
+    </g>
+  );
+}
+
 function renderRevealHole(reveal, tile, fill = 'black') {
   const box = revealBox(reveal);
   return (
@@ -1570,31 +1610,10 @@ function renderRevealHole(reveal, tile, fill = 'black') {
   );
 }
 
-function tokenHasVision(token) {
-  return token.visionEnabled !== false && (Number(token.visionBrightFeet ?? token.visionFeet) > 0 || Number(token.visionDimFeet ?? token.visionFeet) > 0);
-}
-
-function tokenIsInRevealedLight(token, lighting, visionPolygons, board) {
-  const point = tokenCenter(token, board);
-  const tile = Number(board.tileSize) || 42;
-  const inReveal = (lighting.reveals || []).some((reveal) => pointInBox(point, revealBox(reveal)));
-  const hiddenByReveal = (lighting.hiddenReveals || []).some((reveal) => pointInBox(point, revealBox(reveal)));
-  if (inReveal && !hiddenByReveal) return true;
-
-  return visionPolygons.some((polygon) => pointInPolygonPixels(
-    { x: point.x * tile, y: point.y * tile },
-    polygon.points,
-  ));
-}
-
 function tokenCenterPixels(token, board) {
   const center = tokenCenter(token, board);
   const tile = Number(board.tileSize) || 42;
   return { x: center.x * tile, y: center.y * tile };
-}
-
-function pointIsInAnyPolygon(point, polygons) {
-  return polygons.some((polygon) => pointInPolygonPixels(point, polygon.points));
 }
 
 function clampPoint(point, board) {

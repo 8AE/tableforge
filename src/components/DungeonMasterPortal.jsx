@@ -45,6 +45,7 @@ import { DungeonScrawlImporter } from './DungeonScrawlImporter';
 import { requestImportJson, ImportError } from '../lib/importErrors';
 import { useImportAttempt } from '../hooks/useImportAttempt';
 import { ImportFeedback } from './ImportFeedback';
+import { LightSourcesFields, TokenLightingFields, WorldLightingFields } from './LightingControls';
 
 export function DungeonMasterPortal({ state, projects = [], openProjectId, setState, leaveProject, publishProjectToPlayers, deleteBoard, importFiveEToolsMaps, importBestiaryToken, undo, redo, canUndo, canRedo, importDungeonScrawl, importInkarnate }) {
   const [tool, setTool] = useState('select');
@@ -349,8 +350,11 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
       size: isHexToken ? 1 : isVehicle ? Math.max(draftVehicle.width, draftVehicle.height) : Number(draft.size) || 1,
       visible: true,
       visionEnabled: true,
-      visionBrightFeet: 0,
-      visionDimFeet: 0,
+      lightingRules: '5e',
+      darkvisionFeet: 0,
+      blindsightFeet: 0,
+      truesightFeet: 0,
+      devilsSight: false,
       lightBrightFeet: 0,
       lightDimFeet: 0,
       image: draft.image || '',
@@ -1067,13 +1071,6 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
           <button className="command" onClick={() => setMapImportKind('inkarnate')}><Upload size={16} /> Import Inkarnate (.ink)</button>
         </Panel>
 
-        {board.lighting?.lights?.length > 0 && <Panel title="Imported Lights" icon={<Lightbulb size={16} />}>
-          {board.lighting.lights.map((light) => <div className="scrawl-light" key={light.id}>
-            <label className="check-row"><input type="checkbox" checked={light.visible !== false} onChange={(event) => updateLighting({ lights: board.lighting.lights.map((item) => item.id === light.id ? { ...item, visible: event.target.checked } : item) })} />{light.name}</label>
-            <label>Radius (ft)<ClampedNumberInput min={0} max={1000} value={light.radiusFeet} onCommit={(radiusFeet) => updateLighting({ lights: board.lighting.lights.map((item) => item.id === light.id ? { ...item, radiusFeet, brightFeet: Math.min(item.brightFeet, radiusFeet) } : item) })} /></label>
-            <label>Colour<input type="color" value={light.color} onChange={(event) => updateLighting({ lights: board.lighting.lights.map((item) => item.id === light.id ? { ...item, color: event.target.value } : item) })} /></label>
-          </div>)}
-        </Panel>}
 
         <Panel title="Board Settings" icon={<Image size={16} />}>
           <label>
@@ -1162,8 +1159,9 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
             <input type="checkbox" checked={Boolean(board.lighting?.enabled)} onChange={(event) => toggleLighting(event.target.checked)} />
             Enable board lighting
           </label>
-          <label title="How dark unrevealed player areas should be">
-            Darkness
+          <WorldLightingFields lighting={board.lighting} onChange={updateLighting} />
+          <label title="How dark areas the party can't see are drawn; dim light is shaded about half as much">
+            Darkness shade
             <input type="range" min="0.35" max="1" step="0.01" value={board.lighting?.darkness ?? defaultLighting.darkness} onChange={(event) => updateLighting({ darkness: Number(event.target.value) })} />
           </label>
           <label className="check-row" title="When disabled, wall endpoints can be placed anywhere on the map">
@@ -1172,6 +1170,10 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
           </label>
           <button className="command" title="Remove all manually revealed lighting areas" onClick={clearLightReveals}><Eraser size={16} /> Clear reveal areas</button>
           <button className="command" title="Remove all lighting walls from this board" onClick={clearLightWalls}><Eraser size={16} /> Clear light walls</button>
+        </Panel>
+
+        <Panel title="Light Sources" icon={<Lightbulb size={16} />}>
+          <LightSourcesFields board={board} onChange={updateLighting} />
         </Panel>
 
         {selectedWall && (
@@ -1308,40 +1310,7 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
                 </div>
               </details>
             )}
-            <label className="check-row" title="Toggle whether this token reveals darkness with its vision distance">
-              <input type="checkbox" checked={selectedToken.visionEnabled !== false} onChange={(event) => updateToken(selectedToken.id, { visionEnabled: event.target.checked })} />
-              Vision enabled
-            </label>
-            <div className="split">
-              <label title="How far this token can see when board lighting is enabled">
-                Bright vision
-                <input type="number" min="0" step="5" value={selectedToken.visionBrightFeet ?? selectedToken.visionFeet ?? 0} onChange={(event) => updateToken(selectedToken.id, { visionBrightFeet: Number(event.target.value), visionFeet: Number(event.target.value) })} />
-              </label>
-              <label title="Dim vision reaches beyond bright vision">
-                Dim vision
-                <input type="number" min="0" step="5" value={selectedToken.visionDimFeet ?? selectedToken.visionFeet ?? 0} onChange={(event) => updateToken(selectedToken.id, { visionDimFeet: Number(event.target.value) })} />
-              </label>
-            </div>
-            <div className="split">
-              <label title="Bright light emitted by this token">
-                Bright light
-                <input type="number" min="0" step="5" value={selectedToken.lightBrightFeet || 0} onChange={(event) => updateToken(selectedToken.id, { lightBrightFeet: Number(event.target.value) })} />
-              </label>
-              <label title="Dim light emitted by this token">
-                Dim light
-                <input type="number" min="0" step="5" value={selectedToken.lightDimFeet || 0} onChange={(event) => updateToken(selectedToken.id, { lightDimFeet: Number(event.target.value) })} />
-              </label>
-            </div>
-            <div className="split">
-              <label title="Label this token's vision type">
-                Vision type
-                <select value={selectedToken.visionMode || 'darkvision'} onChange={(event) => updateToken(selectedToken.id, { visionMode: event.target.value })}>
-                  <option value="darkvision">Darkvision</option>
-                  <option value="lowlight">Low light</option>
-                  <option value="normal">Normal</option>
-                </select>
-              </label>
-            </div>
+            <TokenLightingFields board={board} token={selectedToken} onUpdate={(patch) => updateToken(selectedToken.id, patch)} />
             <div className="shortcut-row">
               <button className="command" title="Duplicate the selected token" onClick={() => duplicateSelection()}><Copy size={16} /> Duplicate</button>
               <button className="command danger" title="Delete the selected token" onClick={() => deleteSelection()}><Trash2 size={16} /> Delete</button>

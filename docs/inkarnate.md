@@ -43,7 +43,7 @@ The backup references stamp artwork by asset ID; it does not contain stamp colli
 - Brazier, campfire, bonfire, fire and fireplace: 20 ft bright / 40 ft total light.
 - Candle: 5 ft bright / 10 ft total light.
 
-Blocker size follows stamp scale with a conservative bound. Both custom names and saved asset names are recognized. Lights are warm in colour and editable under **Imported Lights**. Stamps named unlit, extinguished, broken or off do not create lights. Estimate provenance is saved on each generated wall/light and in board import metadata. Trunks do not cover the canopy. Walls can be selected, moved or removed using the existing wall tools.
+Blocker size follows stamp scale with a conservative bound. Both custom names and saved asset names are recognized. Lights are warm in colour and editable under **Board Setup → Light Sources**. Stamps named unlit, extinguished, broken or off do not create lights. Estimate provenance is saved on each generated wall/light and in board import metadata. Trunks do not cover the canopy. Walls can be selected, moved or removed using the existing wall tools.
 
 Wall/door/building stamps have no usable saved collision dimensions and remain artwork; the importer explains that these require tracing. Older decorative paths, non-square grids, unknown geometry commands, group transforms without a pivot and offset wall textures produce explicit review notes. Without a supported square grid, a 40-cell grid is fitted to the long edge and can be adjusted. Full map artwork remains intact.
 

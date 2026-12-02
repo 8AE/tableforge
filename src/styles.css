@@ -2260,8 +2260,33 @@ input[type="range"] {
   font-weight: 800;
 }
 
-.lighting-darkness {
+.lighting-darkness,
+.lighting-player,
+.lighting-tint {
   pointer-events: none;
+}
+
+.lighting-grayscale-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  mix-blend-mode: saturation;
+}
+
+/* Tokens are drawn above the board shading, so match them to what the
+   party sees: dim light reads darker, darkvision in darkness is grey, and a
+   party token standing in darkness it can't see is shown darkest. */
+.map-token.token-light-dim {
+  filter: brightness(0.62);
+}
+
+.map-token.token-light-dim.token-light-gray {
+  filter: grayscale(1) brightness(0.66);
+}
+
+.map-token.token-light-dark {
+  filter: brightness(0.32);
 }
 
 .lighting-dim {
@@ -3311,3 +3336,8 @@ input[type="range"] {
 .inkarnate-options { display: grid; gap: 10px; }
 .inkarnate-preview { background: #151b22; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
 .inkarnate-preview svg { display: block; width: 100%; height: auto; max-height: 380px; }
+
+.lighting-source { display: grid; gap: 8px; padding: 10px 0; border-bottom: 1px solid #ffffff12; }
+.lighting-source-actions { align-items: end; }
+.token-lighting-fields { display: grid; gap: 8px; }
+.token-light-readout { margin: 0; }

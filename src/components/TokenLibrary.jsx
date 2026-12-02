@@ -6,6 +6,7 @@ import { fetchFiveEToolsMonsterFromUrl, searchFiveEToolsMonsters, searchOpen5eMo
 import { ImportError } from '../lib/importErrors';
 import { useImportAttempt } from '../hooks/useImportAttempt';
 import { ImportFeedback } from './ImportFeedback';
+import { describeSenses } from '../lib/lighting5e';
 
 const typeColors = {
   aberration: '#8b5cf6',
@@ -47,9 +48,7 @@ function tokenKindText(token) {
 }
 
 function tokenVisionText(token) {
-  const feet = Number(token.visionFeet) || 0;
-  if (!feet || token.visionEnabled === false) return 'No vision';
-  return `${token.visionMode === 'lowlight' ? 'Low light' : token.visionMode === 'normal' ? 'Normal' : 'Darkvision'} ${feet} ft`;
+  return describeSenses(token);
 }
 
 function TokenPreview({ token }) {
@@ -518,32 +517,38 @@ function TokenEditModal({ token, imageAssets, isUploadingAsset, onUploadImage, o
                 <option value="dm">DM</option>
               </select>
             </label>
-            <label>
-              Vision feet
+            <label title="Sees dim light as bright and darkness as dim (in grey) within this range">
+              Darkvision (ft)
               <input
                 type="number"
                 min="0"
                 step="5"
-                value={token.visionFeet || 0}
+                value={token.darkvisionFeet || 0}
                 onChange={(event) => {
-                  const feet = Number(event.target.value) || 0;
-                  onUpdate({ visionFeet: feet, visionBrightFeet: feet, visionDimFeet: feet });
+                  const feet = Math.max(0, Number(event.target.value) || 0);
+                  onUpdate({ darkvisionFeet: feet, visionFeet: feet, lightingRules: '5e' });
                 }}
               />
             </label>
           </div>
           <div className="split">
-            <label>
-              Vision type
-              <select value={token.visionMode || 'darkvision'} onChange={(event) => onUpdate({ visionMode: event.target.value })}>
-                <option value="darkvision">Darkvision</option>
-                <option value="lowlight">Low light</option>
-                <option value="normal">Normal</option>
-              </select>
+            <label title="Perceives without sight within this range">
+              Blindsight (ft)
+              <input type="number" min="0" step="5" value={token.blindsightFeet || 0} onChange={(event) => onUpdate({ blindsightFeet: Math.max(0, Number(event.target.value) || 0), lightingRules: '5e' })} />
             </label>
-            <label className="check-row">
+            <label title="Sees in normal and magical darkness within this range">
+              Truesight (ft)
+              <input type="number" min="0" step="5" value={token.truesightFeet || 0} onChange={(event) => onUpdate({ truesightFeet: Math.max(0, Number(event.target.value) || 0), lightingRules: '5e' })} />
+            </label>
+          </div>
+          <div className="split">
+            <label className="check-row" title="Sees normally in normal and magical darkness to 120 ft">
+              <input type="checkbox" checked={Boolean(token.devilsSight)} onChange={(event) => onUpdate({ devilsSight: event.target.checked, lightingRules: '5e' })} />
+              Devil's Sight
+            </label>
+            <label className="check-row" title="Players see what this token sees when it's on the player layer">
               <input type="checkbox" checked={token.visionEnabled !== false} onChange={(event) => onUpdate({ visionEnabled: event.target.checked })} />
-              Vision enabled
+              Party vision
             </label>
           </div>
         </div>
