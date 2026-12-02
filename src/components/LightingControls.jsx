@@ -11,7 +11,7 @@ import {
   tokenIllumination,
   tokenPerception,
 } from '../lib/lighting5e';
-import { uid } from '../lib/board';
+import { shouldExplainLegacyVision, uid } from '../lib/board';
 
 const feetValue = (value) => Math.max(0, Math.min(1000, Math.round(Number(value) || 0)));
 
@@ -144,11 +144,7 @@ export function TokenLightingFields({ board, token, onUpdate }) {
   const seen = tokenPerception(token, board, tile, scene);
   const viewer = isPartyViewer(token);
   const legacy = token.legacyVision;
-  // Only explain conversions that changed how the token looks or behaves: a plain
-  // vision range that simply became darkvision of the same range needs no note.
-  const legacySplit = legacy && legacy.brightFeet > 0 && legacy.brightFeet < legacy.dimFeet;
-  const showLegacy = legacy && (legacy.brightFeet > 0 || legacy.dimFeet > 0 || legacy.mode)
-    && (legacy.convertedTo === 'light' || legacy.convertedTo === 'none' || legacySplit);
+  const showLegacy = shouldExplainLegacyVision(legacy);
   return (
     <div className="token-lighting-fields">
       <SenseFields token={token} onUpdate={onUpdate} />

@@ -272,6 +272,21 @@ export function migrateTokenLighting(input) {
   };
 }
 
+/**
+ * True when the migration changed something the DM should know about: the old
+ * vision became a light, or a non-zero range was dropped, or it was split into
+ * bright and dim. A plain range that became darkvision of the same size, or an
+ * empty "normal" vision, needs no note.
+ */
+export function shouldExplainLegacyVision(legacy) {
+  if (!legacy || typeof legacy !== 'object') return false;
+  const bright = Number(legacy.brightFeet) || 0;
+  const dim = Number(legacy.dimFeet) || 0;
+  if (legacy.convertedTo === 'light') return true;
+  if (bright > 0 && bright < dim) return true;
+  return legacy.convertedTo === 'none' && (bright > 0 || dim > 0);
+}
+
 function withoutLegacyVision(token) {
   const copy = { ...token };
   LEGACY_VISION_KEYS.forEach((key) => delete copy[key]);

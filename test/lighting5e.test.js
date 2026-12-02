@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { migrateState, migrateTokenLighting, normalizeBoard, normalizeBoardToken, normalizeLibraryToken } from '../src/lib/board.js';
+import { migrateState, migrateTokenLighting, normalizeBoard, shouldExplainLegacyVision, normalizeBoardToken, normalizeLibraryToken } from '../src/lib/board.js';
 import { buildLightingScene, describeSenses, doorPerception, getLightingScene, illuminationAt, lightingMaskRecipe, lightPresetFor, partyPerceptionAt, recipePerceptionAt, tokenPerception, viewerPerceptionAt } from '../src/lib/lighting5e.js';
 import { monsterResultToLibraryToken, parseSenseFeet } from '../src/lib/fiveEToolsMonsters.js';
 
@@ -339,4 +339,14 @@ test('migration: an empty or non-record legacyVision is dropped, and normalizing
   assert.equal('legacyVision' in dismissed, false, 'dismissing (null) removes the note');
   const zeros = normalizeBoardToken({ id: 'z', layer: 'player', lightingRules: '5e', legacyVision: { mode: null, brightFeet: 0, dimFeet: 0, convertedTo: 'none' } });
   assert.deepEqual(zeros.legacyVision, { mode: null, brightFeet: 0, dimFeet: 0, convertedTo: 'none' }, 'a real record survives a second pass');
+});
+
+test('the old-vision note appears only for conversions that changed something', () => {
+  const note = (raw) => shouldExplainLegacyVision(normalizeBoardToken({ id: 'n', layer: 'player', ...raw }).legacyVision);
+  assert.equal(note({ visionFeet: 60 }), false, 'plain range became darkvision of the same size');
+  assert.equal(note({ visionMode: 'normal' }), false, 'nothing to explain for empty normal vision');
+  assert.equal(note({ visionMode: 'darkvision', visionBrightFeet: 30, visionDimFeet: 60 }), true, 'split vision became a light');
+  assert.equal(note({ visionMode: 'lowlight', visionBrightFeet: 60, visionDimFeet: 60 }), true, 'a range was dropped');
+  assert.equal(note({}), false);
+  assert.equal(shouldExplainLegacyVision(null), false);
 });
