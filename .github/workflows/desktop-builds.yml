@@ -20,7 +20,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install dependencies
@@ -34,6 +34,22 @@ jobs:
         run: npx electron-builder build --mac dmg zip --universal --publish never
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      # Read-only check that the Icon Composer icon was compiled into the app bundle.
+      - name: Verify macOS app icon
+        run: |
+          sw_vers
+          xcodebuild -version
+          actool --version | grep -A1 short-bundle-version || true
+          APP=$(find release -maxdepth 2 -name "Tableforge.app" -print -quit)
+          echo "app bundle: $APP"
+          ls -la "$APP/Contents/Resources" | grep -iE "icon|Assets" || true
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIconName" "$APP/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIconFile" "$APP/Contents/Info.plist"
+          test -f "$APP/Contents/Resources/Assets.car"
+          xcrun assetutil --info "$APP/Contents/Resources/Assets.car" > assetutil.json
+          wc -c assetutil.json
+          grep -iE '"(Name|Appearance|AssetType|RenditionName)"' assetutil.json | sort | uniq -c | sort -rn | head -40
 
       - name: Upload macOS artifacts
         if: github.ref == 'refs/heads/main'
@@ -59,7 +75,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install dependencies
@@ -97,7 +113,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
 
       - name: Install dependencies
