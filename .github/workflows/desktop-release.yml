@@ -108,12 +108,50 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  linux-appimage:
+    name: Build Linux AppImage
+    needs: version
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web app
+        run: npm run build
+
+      # The AppImage is the Linux build that can update itself. electron-builder
+      # also writes latest-linux.yml, which the in-app updater reads.
+      - name: Build AppImage
+        run: npx electron-builder build --linux AppImage --x64 --publish never
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: tableforge-${{ needs.version.outputs.version }}-linux-appimage
+          path: |
+            release/*.AppImage
+            release/*.AppImage.blockmap
+            release/latest-linux.yml
+          if-no-files-found: error
+          retention-days: 14
+
   release:
     name: Create GitHub release
     needs:
       - version
       - mac-dmg
       - windows-installer
+      - linux-appimage
     runs-on: ubuntu-latest
 
     steps:
@@ -149,10 +187,18 @@ jobs:
             git push origin "$TAG_NAME"
           fi
 
-          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+          # Build the release as a draft, upload every asset (installers and the
+          # latest*.yml files the in-app updater reads), then publish it, so
+          # /releases/latest never points at a release that is missing them.
+          # `gh release view` cannot see drafts by tag, so look in the list (which
+          # includes drafts) to make a re-run of a half-finished release safe.
+          existing="$(gh release list --limit 100 --json tagName --jq ".[] | select(.tagName == \"$TAG_NAME\") | .tagName")"
+          if [ -n "$existing" ]; then
             gh release upload "$TAG_NAME" release-assets/* --clobber
           else
             gh release create "$TAG_NAME" release-assets/* \
+              --draft \
               --title "Tableforge $TAG_NAME" \
               --notes "Desktop release for Tableforge $TAG_NAME."
           fi
+          gh release edit "$TAG_NAME" --draft=false
