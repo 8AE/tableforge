@@ -1020,15 +1020,22 @@ export function BoardCanvas({
             const sight = view === 'player' && lighting.enabled ? tokenSight[token.id] : null;
             const lightClass = !sight || sight.level === 'bright' ? '' : sight.level === 'dark' ? 'token-light-dark' : sight.grayscale ? 'token-light-dim token-light-gray' : 'token-light-dim';
             // Sensed but not seen: only a location marker, with nothing that
-            // identifies the creature in the page.
-            if (sight?.sensed && !isPartyViewer(token)) {
+            // identifies the creature in the page: a fixed one-cell marker
+            // centred on the token (so its size doesn't leak either). A token
+            // animating out of the player's lit view gets the same anonymous
+            // marker, so its name never appears in the page while it fades.
+            const anonymousExit = view === 'player' && lighting.enabled && token.exiting && !isPartyViewer(token);
+            if (anonymousExit || (sight?.sensed && !isPartyViewer(token))) {
+              const markerLeft = tokenBox.left + tokenBox.width / 2 - tile / 2;
+              const markerTop = tokenBox.top + tokenBox.height / 2 - tile / 2;
               return (
                 <span
                   key={token.exiting ? `exiting-token-${token.id}` : `sensed-${token.id}`}
                   className={`map-token token-sensed ${motion.className || ''}`}
                   data-light="sensed"
-                  style={{ left: tokenBox.left, top: tokenBox.top, width: tokenBox.width, height: tokenBox.height, '--tile-size': `${tile}px`, '--token-size': `${Math.min(tokenBox.width, tokenBox.height)}px`, ...motion.style }}
-                  title="Something unseen is here (sensed, not seen)"
+                  role="img"
+                  aria-label="Unseen creature sensed nearby"
+                  style={{ left: markerLeft, top: markerTop, width: tile, height: tile, '--tile-size': `${tile}px`, '--token-size': `${tile}px`, ...motion.style }}
                 />
               );
             }

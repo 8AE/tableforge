@@ -106,7 +106,9 @@ export function tokenController(token = {}) {
   return typeof token.controlledBy === 'string' ? token.controlledBy.trim().slice(0, 60) : '';
 }
 
-const sameName = (a, b) => a.toLocaleLowerCase() === b.toLocaleLowerCase();
+/** Names match ignoring case and Unicode composition (precomposed vs combining accents). */
+export const nameKey = (name) => String(name ?? '').trim().normalize('NFC').toLowerCase();
+const sameName = (a, b) => nameKey(a) === nameKey(b);
 
 /** The players named on party-vision tokens, for the player screen's picker. */
 export function boardPlayers(board = {}) {
@@ -251,16 +253,25 @@ function tokenLightPolygons(token, walls, tile, board) {
 const hasTokenLight = (token) => token.visible !== false && (feet(token.lightBrightFeet) > 0 || feet(token.lightDimFeet) > 0);
 
 /**
- * Light and darkness spells whose areas overlap (5e Daylight / Darkness):
- * the higher level spell dispels the lower one. On equal levels the one
- * cast later wins, taken as later in the Light Sources list; token-carried
- * spells count as older than placed ones and two of them never dispel each
- * other. Areas are spheres: magical darkness's radius, and a light spell's
- * bright radius (its whole radius if it has no bright light), ignoring walls
- * and cone shape. Light that isn't from a spell is never dispelled (it just
- * can't light magical darkness). Returns Map(source key -> dispelling source).
+ * Light and darkness spells whose areas overlap (5e RAW):
+ *  - Darkness (2nd level): "if any of this spell's area overlaps with an area
+ *    of light created by a spell of 2nd level or lower, the spell that
+ *    created the light is dispelled". So it always beats Light, Dancing
+ *    Lights and Continual Flame, whatever the list order.
+ *  - Daylight (3rd level): dispels darkness created by a spell of 3rd level
+ *    or lower. So a light spell of level 3 or more beats Darkness.
+ *  Cases those clauses don't decide (for example a darkness spell of 4th
+ *  level against Daylight) go to the higher spell level; equal levels there
+ *  go to the one later in the Light Sources list (carried lights count as
+ *  older than placed ones, and two lights never dispel each other).
+ * Areas are spheres: magical darkness's radius, and a light spell's bright
+ * radius (its whole radius if it has no bright light), ignoring walls and
+ * cone shape. Light that isn't from a spell is never dispelled (it just can't
+ * light magical darkness). `includeToken(token)` chooses which carried
+ * lights take part (the scene leaves out GM-layer or invisible carriers the
+ * party can't see). Returns Map(source key -> dispelling source).
  */
-export function resolveSpellDispels(board = {}) {
+export function resolveSpellDispels(board = {}, includeToken = () => true) {
   const feetPerCell = boardFeetPerCell(board);
   const entries = [];
   (board.lighting?.lights || []).map(normalizePointLight).forEach((light, index) => {
@@ -273,7 +284,7 @@ export function resolveSpellDispels(board = {}) {
       x: light.x, y: light.y, radiusFeet: isDarkness ? light.radiusFeet : (light.brightFeet > 0 ? light.brightFeet : light.radiusFeet),
     });
   });
-  (board.tokens || []).filter(hasTokenLight).forEach((token) => {
+  (board.tokens || []).filter((token) => hasTokenLight(token) && includeToken(token)).forEach((token) => {
     const level = spellLevelOf(token, 'lightSpellLevel');
     if (level === null) return;
     const center = tokenCenter(token, board);
@@ -283,25 +294,63 @@ export function resolveSpellDispels(board = {}) {
       x: center.x, y: center.y, radiusFeet: tokenReachFeet(token, bright || bright + feet(token.lightDimFeet), board),
     });
   });
-  const beats = (a, b) => a.level > b.level || (a.level === b.level && a.order > b.order);
+  const beats = (a, b) => {
+    const light = a.kind === 'light' ? a : b;
+    const dark = a.kind === 'light' ? b : a;
+    const lightWins = light.level >= 3 && dark.level <= 3 ? true : light.level <= 2 && dark.level >= 2 ? false : null;
+    const winner = lightWins === null
+      ? (light.level !== dark.level ? (light.level > dark.level ? light : dark) : (light.order > dark.order ? light : dark))
+      : (lightWins ? light : dark);
+    return winner === a;
+  };
   const overlaps = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) * feetPerCell < a.radiusFeet + b.radiusFeet;
   const dispelled = new Map();
-  [...entries].sort((a, b) => b.level - a.level || b.order - a.order).forEach((spell) => {
+  [...entries].sort((a, b) => b.level - a.level || (a.kind === b.kind ? 0 : a.kind === 'light' ? 1 : -1) || b.order - a.order).forEach((spell) => {
     if (dispelled.has(spell.key)) return;
     entries.forEach((other) => {
-      if (other.kind !== spell.kind && !dispelled.has(other.key) && beats(spell, other) && overlaps(spell, other)) dispelled.set(other.key, spell);
+      if (other.kind !== spell.kind && !dispelled.has(other.key) && overlaps(spell, other) && beats(spell, other)) dispelled.set(other.key, spell);
     });
   });
   return dispelled;
 }
 
 /**
+ * A carried light that mustn't show (or dispel anything) until the party can
+ * see its carrier: GM-layer tokens, and invisible creatures the party isn't.
+ */
+const isHiddenCarrier = (token) => !isPartyViewer(token) && (token.layer === 'dm' || Boolean(token.invisible));
+
+/**
  * Builds everything the renderer and visibility checks need, in board pixels.
  * `viewerTokens` are the party's eyes (defaults to every Party-vision token).
- * A DM-layer token's light only counts once the party can see the token (or
- * it is in a DM reveal area), so hidden DM tokens don't give themselves away.
+ * A hidden carrier's light (GM-layer or invisible token) only counts, and
+ * only takes part in spell dispelling, once the party can see the token (or
+ * it is in a DM reveal area), so hidden tokens don't give themselves away.
+ * Two stages: the scene is first built without hidden carriers; those it
+ * shows are then let in, and the dispels are worked out again if that
+ * changes anything.
  */
 export function buildLightingScene({ board, tile, walls = lightBlockingWalls(board), viewerTokens, player = '' }) {
+  const base = (dispelled) => assembleScene({ board, tile, walls, viewerTokens, player, dispelled });
+  let dispelled = resolveSpellDispels(board, (token) => !isHiddenCarrier(token));
+  let stage = base(dispelled);
+  const shownIds = new Set(stage.shownHidden.map((token) => token.id));
+  if (stage.shownHidden.some((token) => spellLevelOf(token, 'lightSpellLevel') !== null)) {
+    const next = resolveSpellDispels(board, (token) => !isHiddenCarrier(token) || shownIds.has(token.id));
+    if (next.size !== dispelled.size || [...next.keys()].some((key) => !dispelled.has(key))) {
+      dispelled = next;
+      stage = base(next);
+    }
+  }
+  const { shownHidden, hiddenLights, ...scene } = stage;
+  return {
+    ...scene,
+    brightLights: [...scene.brightLights, ...hiddenLights.map((item) => item.bright).filter(Boolean)],
+    dimLights: [...scene.dimLights, ...hiddenLights.map((item) => item.dim).filter(Boolean)],
+  };
+}
+
+function assembleScene({ board, tile, walls, viewerTokens, player, dispelled }) {
   const lighting = board.lighting || {};
   const ambient = normalizeAmbient(lighting.ambient);
   const feetPerCell = boardFeetPerCell(board);
@@ -310,10 +359,9 @@ export function buildLightingScene({ board, tile, walls = lightBlockingWalls(boa
   const dimLights = [];
   const tints = [];
   const darknessZones = [];
-  const dispelled = resolveSpellDispels(board);
   const lightTokens = (board.tokens || []).filter((token) => hasTokenLight(token) && !dispelled.has(`token:${token.id}`));
 
-  lightTokens.filter((token) => token.layer !== 'dm').forEach((token) => {
+  lightTokens.filter((token) => !isHiddenCarrier(token)).forEach((token) => {
     const { bright, dim } = tokenLightPolygons(token, walls, tile, board);
     if (bright) brightLights.push(bright);
     if (dim) dimLights.push(dim);
@@ -366,16 +414,10 @@ export function buildLightingScene({ board, tile, walls = lightBlockingWalls(boa
     dispelled: [...dispelled.entries()].map(([key, by]) => ({ key, by: { key: by.key, id: by.id, level: by.level } })),
   };
 
-  // DM-layer lights: decided against the scene without them, so one hidden
-  // DM light can't reveal another.
-  const shownDmLights = lightTokens
-    .filter((token) => token.layer === 'dm' && tokenPerception(token, board, tile, scene).level !== 'dark')
-    .map((token) => tokenLightPolygons(token, walls, tile, board));
-  return {
-    ...scene,
-    brightLights: [...brightLights, ...shownDmLights.map((item) => item.bright).filter(Boolean)],
-    dimLights: [...dimLights, ...shownDmLights.map((item) => item.dim).filter(Boolean)],
-  };
+  // Hidden carriers are judged against the scene without any of them, so one
+  // hidden light can't reveal another.
+  const shownHidden = lightTokens.filter((token) => isHiddenCarrier(token) && tokenPerception(token, board, tile, scene).level !== 'dark');
+  return { ...scene, shownHidden, hiddenLights: shownHidden.map((token) => tokenLightPolygons(token, walls, tile, board)) };
 }
 
 const inAny = (point, polygons) => polygons.some((item) => pointInPolygon(point, item));
@@ -599,7 +641,7 @@ const SCENE_CACHE_SIZE = 8;
  * geometry does (the canvas uses it for fresh SVG mask ids).
  */
 export function getLightingScene(board = {}, tile = Number(board.tileSize) || 42, player = '') {
-  const viewerKey = normalizePartyVision(board.lighting?.partyVision) === 'per-player' && typeof player === 'string' ? player.trim().toLocaleLowerCase() : '';
+  const viewerKey = normalizePartyVision(board.lighting?.partyVision) === 'per-player' && typeof player === 'string' ? nameKey(player) : '';
   const signature = `${lightingSignature(board, tile)}|${viewerKey}`;
   const cached = sceneCache.get(signature);
   if (cached) return cached;

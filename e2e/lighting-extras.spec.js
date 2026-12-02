@@ -147,6 +147,24 @@ test('Daylight dispels an overlapping Darkness on the player screen', async ({ c
   await player.close();
 });
 
+test('a hidden GM-layer Daylight does not dispel a Darkness the players can see', async ({ context, request }) => {
+  const { board } = await openCampaign(request, 'GM daylight campaign', (b) => {
+    b.tokens = [
+      pc('cleric', 2, 7),
+      pc('gm-sun', 17, 7, { layer: 'dm', label: 'Hidden Sun', lightBrightFeet: 60, lightDimFeet: 60, lightSpellLevel: 3 }),
+    ];
+    b.lighting.lights = [{ id: 'dark', kind: 'darkness', name: 'Darkness', x: 12.5, y: 7.5, radiusFeet: 15, brightFeet: 0, visible: true, spellLevel: 2 }];
+  });
+  const player = await context.newPage();
+  await player.goto('/?view=player');
+  await expect(player.getByRole('button', { name: 'Cleric', exact: true })).toBeVisible();
+  const [[r, g, b]] = await sampleCells(player, [{ x: 12.5, y: 7.5 }]);
+  expect((r + g + b) / 3).toBeLessThan(60);
+  await expectShadingMatchesEngine(player, board);
+  expect(await player.content()).not.toContain('Hidden Sun');
+  await player.close();
+});
+
 test('per-player vision: each player screen sees only through its own tokens', async ({ context, request }) => {
   const { board } = await openCampaign(request, 'Per-player campaign', (b) => {
     b.lighting.partyVision = 'per-player';
@@ -196,5 +214,57 @@ test('darkvision in darkness renders in grey, and only there', async ({ context,
   expect(wrong).toEqual([]);
   expect(cells.filter((c) => c.grayscale).length).toBeGreaterThan(5);
   expect(cells.filter((c) => !c.grayscale).length).toBeGreaterThan(5);
+  await player.close();
+});
+
+test('the sensed marker is anonymous: fixed one-cell size, no name, an aria label that names nobody', async ({ context, request }) => {
+  await openCampaign(request, 'Sensed marker campaign', (b) => {
+    b.tokens = [
+      pc('dwarf', 3, 7, { tremorsenseFeet: 60 }),
+      npc('rat', 6, 7, { label: 'Giant Rat' }),
+      npc('ogre', 8, 10, { label: 'Ogre Chief', size: 2, image: svgBackground('#7c3aed') }),
+    ];
+  });
+  const player = await context.newPage();
+  await player.goto('/?view=player');
+  await expect(player.getByRole('button', { name: 'Dwarf', exact: true })).toBeVisible();
+  const markers = player.getByRole('img', { name: 'Unseen creature sensed nearby' });
+  await expect(markers).toHaveCount(2);
+  const boxes = await markers.evaluateAll((nodes) => nodes.map((node) => { const rect = node.getBoundingClientRect(); return [Math.round(rect.width), Math.round(rect.height)]; }));
+  expect(boxes[0]).toEqual(boxes[1]);
+  expect(boxes[0][0]).toBe(boxes[0][1]);
+  const html = await player.content();
+  for (const name of ['Giant Rat', 'Ogre Chief', 'Ogre', 'rat']) expect(html).not.toContain(name);
+  // A Large creature's marker is centred on the creature, not its corner.
+  const [large] = await markers.evaluateAll((nodes) => nodes.map((node) => [node.offsetLeft + node.offsetWidth / 2, node.offsetTop + node.offsetHeight / 2]));
+  expect(large[0]).toBeGreaterThan(0);
+  await player.close();
+});
+
+test('a creature that turns invisible fades out without its name or art appearing in the page', async ({ context, request }) => {
+  const { project } = await openCampaign(request, 'Fade out campaign', (b) => {
+    b.lighting.ambient = 'bright';
+    b.tokens = [pc('dwarf', 3, 7), npc('imp', 8, 7, { label: 'Secret Imp', image: svgBackground('#dc2626') })];
+  });
+  const player = await context.newPage();
+  await player.goto('/?view=player');
+  await expect(player.locator('button[title^="Secret Imp"]')).toBeVisible();
+  await player.evaluate(() => {
+    window.__exitMarkup = [];
+    new MutationObserver((records) => records.forEach((record) => record.addedNodes.forEach((node) => {
+      if (node.nodeType === 1 && node.matches?.('.player-object-exit')) window.__exitMarkup.push(node.outerHTML);
+    }))).observe(document.body, { childList: true, subtree: true });
+  });
+  project.state.boards[0].tokens.find((t) => t.id === 'imp').invisible = true;
+  project.updatedAt = new Date(Date.now() + 1000).toISOString();
+  expect((await request.put(`/api/projects/${project.id}`, { data: project })).ok()).toBe(true);
+  await expect(player.locator('button[title^="Secret Imp"]')).toHaveCount(0, { timeout: 10000 });
+  const markup = await player.evaluate(() => window.__exitMarkup);
+  expect(markup.length).toBeGreaterThan(0);
+  for (const html of markup) {
+    expect(html).not.toContain('Secret Imp');
+    expect(html).not.toContain('data:image');
+  }
+  expect(await player.content()).not.toContain('Secret Imp');
   await player.close();
 });

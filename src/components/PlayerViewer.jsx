@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { BoardCanvas } from './BoardCanvas';
 import { Topbar } from './Topbar';
 import { getBoard, updateActiveBoard } from '../lib/board';
-import { boardPlayers } from '../lib/lighting5e';
+import { boardPlayers, nameKey } from '../lib/lighting5e';
 
 export function PlayerViewer({ state, projectId, updateProjectState }) {
   const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
@@ -72,7 +72,7 @@ export function PlayerViewer({ state, projectId, updateProjectState }) {
           <select value={player} onChange={(event) => setPlayer(event.target.value)}>
             <option value="">Whole party</option>
             {players.map((name) => <option key={name} value={name}>{name}</option>)}
-            {player && !players.some((name) => name.toLocaleLowerCase() === player.toLocaleLowerCase()) && <option value={player}>{player}</option>}
+            {player && !players.some((name) => nameKey(name) === nameKey(player)) && <option value={player}>{player}</option>}
           </select>
         </label>
       )}

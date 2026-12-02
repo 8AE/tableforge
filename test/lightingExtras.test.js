@@ -132,19 +132,53 @@ test('Daylight (3rd) dispels an overlapping Darkness (2nd) and Darkness dispels 
   assert.equal(illuminationAt(at(16, 10.5), s3), 'bright');
 });
 
-test('higher level darkness beats Daylight; equal levels go to the later one in the list', () => {
-  const daylight = { id: 'day', x: 10.5, y: 10.5, radiusFeet: 120, brightFeet: 60, spellLevel: 3 };
-  const deeper = { id: 'deep', kind: 'darkness', x: 20.5, y: 10.5, radiusFeet: 60, spellLevel: 4 };
-  assert.deepEqual([...resolveSpellDispels(board([], { lights: [daylight, deeper] })).keys()], ['light:day']);
-  const tied = { ...deeper, spellLevel: 3 };
-  assert.deepEqual([...resolveSpellDispels(board([], { lights: [daylight, tied] })).keys()], ['light:day'], 'darkness listed later wins');
-  assert.deepEqual([...resolveSpellDispels(board([], { lights: [tied, daylight] })).keys()], ['light:deep'], 'daylight listed later wins');
+test('RAW tie-breaks: Darkness beats Light and Continual Flame, Daylight beats Darkness, whatever the list order', () => {
+  const darkness = { id: 'dark', kind: 'darkness', x: 20.5, y: 10.5, radiusFeet: 15 }; // 2nd level by default
+  const lightSpell = (id, level) => ({ id, x: 20.5, y: 10.5, radiusFeet: 40, brightFeet: 20, spellLevel: level });
+  const dispelledKeys = (lights) => [...resolveSpellDispels(board([], { lights })).keys()].sort();
+  for (const [name, level] of [['cantrip', 0], ['continual flame', 2]]) {
+    const light = lightSpell('light', level);
+    assert.deepEqual(dispelledKeys([darkness, light]), ['light:light'], `${name} is dispelled (darkness listed first)`);
+    assert.deepEqual(dispelledKeys([light, darkness]), ['light:light'], `${name} is dispelled (darkness listed last)`);
+  }
+  const daylight = lightSpell('day', 3);
+  assert.deepEqual(dispelledKeys([darkness, daylight]), ['light:dark']);
+  assert.deepEqual(dispelledKeys([daylight, darkness]), ['light:dark']);
+  assert.deepEqual(dispelledKeys([daylight, { ...darkness, spellLevel: 3 }]), ['light:dark'], 'Daylight dispels darkness of 3rd level or lower');
+  // Beyond what the two spells say, the higher level wins; equal levels there go to the later one.
+  const deeper = { ...darkness, spellLevel: 4 };
+  assert.deepEqual(dispelledKeys([daylight, deeper]), ['light:day']);
+  assert.deepEqual(dispelledKeys([deeper, lightSpell('day4', 4)]), ['light:dark'], 'equal levels: the light listed later');
+  assert.deepEqual(dispelledKeys([lightSpell('day4', 4), deeper]), ['light:day4'], 'equal levels: the darkness listed later');
   // A dispelled spell doesn't go on to dispel anything else.
   const cantrip = { id: 'cantrip', x: 30.5, y: 10.5, radiusFeet: 40, brightFeet: 20, spellLevel: 0 };
   const weak = { id: 'weak', kind: 'darkness', x: 22.5, y: 10.5, radiusFeet: 15 };
-  const result = resolveSpellDispels(board([], { lights: [weak, cantrip, daylight] }));
+  const result = resolveSpellDispels(board([], { lights: [weak, cantrip, { id: 'day', x: 10.5, y: 10.5, radiusFeet: 120, brightFeet: 60, spellLevel: 3 }] }));
   assert.equal(result.get('light:weak').key, 'light:day');
   assert.equal(result.has('light:cantrip'), false);
+});
+
+test('a hidden GM-layer or invisible light spell neither lights nor dispels until the party can see its carrier', () => {
+  const darkness = { id: 'dk', kind: 'darkness', x: 20.5, y: 10.5, radiusFeet: 15 };
+  const gm = pc('gm', 25, 10, { layer: 'dm', lightBrightFeet: 60, lightDimFeet: 60, lightSpellLevel: 3 });
+  const viewer = pc('human', 4, 10);
+  // Hidden (far outside anything the party sees): Darkness stays, no light.
+  let s = scene(board([viewer, gm], { lights: [darkness] }));
+  assert.equal(s.darknessZones.length, 1);
+  assert.equal(s.dispelled.length, 0);
+  assert.equal(s.brightLights.length, 0);
+  // The same token, once the party can see it (daylight on the board), dispels the Darkness.
+  s = scene(board([viewer, gm], { lights: [darkness], ambient: 'bright' }));
+  assert.equal(s.darknessZones.length, 0);
+  assert.deepEqual(s.dispelled.map((item) => [item.key, item.by.key]), [['light:dk', 'token:gm']]);
+  // Same for an invisible player-layer creature: only truesight lets it in.
+  const ghost = npc('ghost', 25, 10, { invisible: true, lightBrightFeet: 60, lightDimFeet: 60, lightSpellLevel: 3 });
+  assert.equal(scene(board([viewer, ghost], { lights: [darkness], ambient: 'bright' })).darknessZones.length, 1);
+  const seer = pc('seer', 4, 10, { truesightFeet: 120 });
+  assert.equal(scene(board([seer, ghost], { lights: [darkness], ambient: 'bright' })).darknessZones.length, 0);
+  // A party member's own carried Daylight always counts.
+  const cleric = pc('cleric', 22, 10, { invisible: true, lightBrightFeet: 60, lightDimFeet: 60, lightSpellLevel: 3 });
+  assert.equal(scene(board([cleric], { lights: [darkness] })).darknessZones.length, 0);
 });
 
 test('per-player vision: a player screen sees only through that player\'s tokens; shared is the default', () => {
@@ -155,6 +189,7 @@ test('per-player vision: a player screen sees only through that player\'s tokens
   ];
   const shared = board(tokens);
   assert.deepEqual(boardPlayers(shared), ['Alex', 'Sam']);
+  assert.deepEqual(viewerTokensFor(board([pc('a', 1, 1, { controlledBy: 'Zo\u00e9' }), pc('b', 2, 2, { controlledBy: 'x' })], { partyVision: 'per-player' }), 'ZOE\u0301').map((t) => t.id), ['a'], 'accents compare by composition, case ignored');
   assert.deepEqual(viewerTokensFor(shared, 'Sam').map((t) => t.id), ['kara', 'brom', 'pet'], 'shared vision ignores the player');
   const perPlayer = board(tokens, { partyVision: 'per-player' });
   assert.deepEqual(viewerTokensFor(perPlayer, 'sam').map((t) => t.id), ['kara', 'pet'], 'names match ignoring case and spaces');
