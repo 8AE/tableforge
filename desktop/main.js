@@ -1,10 +1,11 @@
-import { app, BrowserWindow, Menu, ipcMain, shell } from 'electron';
+import { app, BrowserWindow, Menu, ipcMain, nativeImage, nativeTheme, shell } from 'electron';
 import electronUpdater from 'electron-updater';
 import { fork, execFile } from 'node:child_process';
 import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createDockIconManager } from './dockIcon.js';
 import {
   LAUNCH_CHECK_DELAY_MS,
   checkFromMenu,
@@ -410,6 +411,15 @@ async function boot() {
 }
 
 app.whenReady().then(async () => {
+  // macOS only: light or dark Dock icon matching the system appearance. A no-op elsewhere.
+  createDockIconManager({
+    platform: process.platform,
+    dock: app.dock,
+    theme: nativeTheme,
+    nativeImage,
+    assetsDir: path.join(__dirname, 'assets'),
+    log: (message) => console.error(`[dock] ${message}`),
+  }).start();
   registerUpdateIpc();
   // Updates are optional: setup runs beside the launch and a failure (or a slow
   // macOS signature probe) must never delay or stop the app from opening.
