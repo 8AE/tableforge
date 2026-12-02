@@ -20,22 +20,39 @@ import { EventEmitter } from 'node:events';
 export const REPO_URL = 'https://github.com/8AE/tableforge';
 export const LAUNCH_CHECK_DELAY_MS = 4000;
 export const CHECK_TIMEOUT_MS = 30000;
+// A download that sends nothing for this long is treated as failed.
+export const DOWNLOAD_STALL_TIMEOUT_MS = 60000;
 
 export function releasePageUrl(version) {
   return version ? `${REPO_URL}/releases/tag/${encodeURIComponent(version)}` : `${REPO_URL}/releases/latest`;
 }
 
 // Only a loopback feed may be substituted, so the variable can drive local tests
-// and the demo but cannot point a real install at a remote server.
+// and the demo but cannot point a real install at a remote server. Credentials in
+// the URL are rejected. Note that the feed file itself (latest*.yml) is read from
+// that local server and can name artifact URLs of its own; the feed is local and
+// controlled by whoever sets the variable.
 export function parseFeedOverride(value) {
   if (!value) return null;
   try {
     const url = new URL(value);
     const loopback = url.hostname === '127.0.0.1' || url.hostname === 'localhost' || url.hostname === '[::1]';
     if (url.protocol !== 'http:' || !loopback) return null;
-    return url.toString().replace(/\/?$/, '/');
+    if (url.username || url.password) return null;
+    if (!url.pathname.endsWith('/')) url.pathname += '/';
+    return url.toString();
   } catch {
     return null;
+  }
+}
+
+// True when a frame URL belongs to exactly the given origin (not just a string prefix).
+export function isTrustedFrameUrl(frameUrl, origin) {
+  if (!origin || !frameUrl) return false;
+  try {
+    return new URL(frameUrl).origin === origin;
+  } catch {
+    return false;
   }
 }
 
@@ -90,13 +107,18 @@ export function createUpdateController({
   support,
   openExternal = () => {},
   beforeInstall = () => {},
+  onInstallFailed = () => {},
+  createCancellationToken = () => null,
   log = () => {},
   checkTimeoutMs = CHECK_TIMEOUT_MS,
+  stallTimeoutMs = DOWNLOAD_STALL_TIMEOUT_MS,
 }) {
   const events = new EventEmitter();
   let checking = null;
   let userInitiated = false;
   let installing = false;
+  let stallTimer = null;
+  let cancelToken = null;
   let state = baseState('idle');
 
   function baseState(status, extra = {}) {
@@ -127,16 +149,62 @@ export function createUpdateController({
     events.emit('state', state);
   }
 
+  function clearStallTimer() {
+    if (stallTimer) clearTimeout(stallTimer);
+    stallTimer = null;
+  }
+
+  // Restarted on every progress event. If nothing arrives for stallTimeoutMs the
+  // download is cancelled and the user gets the release page instead of a
+  // card that says "Starting the download" forever.
+  function armStallTimer() {
+    clearStallTimer();
+    stallTimer = setTimeout(() => {
+      stallTimer = null;
+      if (state.status !== 'available' && state.status !== 'downloading') return;
+      log('update download stalled');
+      try {
+        cancelToken?.cancel();
+      } catch {
+        // ignore: the token may already be finished
+      }
+      setState('error', {
+        version: state.version,
+        releaseUrl: releasePageUrl(state.version),
+        message: "Tableforge couldn't download the update. The download stalled.",
+      });
+    }, stallTimeoutMs);
+    stallTimer.unref?.();
+  }
+
+  function failInstall(error, message) {
+    installing = false;
+    log(`install failed: ${rawError(error)}`);
+    setState('error', {
+      version: state.version,
+      releaseUrl: releasePageUrl(state.version),
+      message: `${message} ${describeError(error)}`,
+    });
+    try {
+      onInstallFailed();
+    } catch (hookError) {
+      log(`install recovery failed: ${rawError(hookError)}`);
+    }
+  }
+
   // Launch checks stay silent when nothing is wrong or the network is down.
-  // A check the user asked for always reports its outcome.
+  // A check the user asked for always reports its outcome, and keeps the version
+  // and release link if an update had already been found.
   function reportCheckFailure(error) {
     log(`update check failed: ${rawError(error)}`);
     if (userInitiated) {
+      const version = state.version;
       setState('error', {
+        version,
+        releaseUrl: releasePageUrl(version),
         message: `Couldn't check for updates. ${describeError(error)}`,
-        releaseUrl: releasePageUrl(null),
       });
-    } else {
+    } else if (state.status === 'checking') {
       setState('idle');
     }
   }
@@ -168,6 +236,7 @@ export function createUpdateController({
     });
 
     updater.on('download-progress', (progress) => {
+      armStallTimer();
       patch({
         status: 'downloading',
         percent: Math.max(0, Math.min(100, Number(progress?.percent) || 0)),
@@ -178,6 +247,7 @@ export function createUpdateController({
     });
 
     updater.on('update-downloaded', (info) => {
+      clearStallTimer();
       setState('ready', {
         version: info?.version ?? state.version,
         percent: 100,
@@ -190,8 +260,10 @@ export function createUpdateController({
     // download and install failures are handled here.
     updater.on('error', (error) => {
       log(`updater error: ${rawError(error)}`);
-      if (state.status === 'downloading' || state.status === 'available' || state.status === 'ready' || installing) {
-        installing = false;
+      clearStallTimer();
+      if (installing) {
+        failInstall(error, "Tableforge couldn't install the update by itself.");
+      } else if (state.status === 'downloading' || state.status === 'available' || state.status === 'ready') {
         setState('error', {
           version: state.version,
           releaseUrl: releasePageUrl(state.version),
@@ -202,11 +274,14 @@ export function createUpdateController({
   }
 
   function startDownload() {
+    cancelToken = createCancellationToken();
+    armStallTimer();
     Promise.resolve()
-      .then(() => updater.downloadUpdate())
+      .then(() => (cancelToken ? updater.downloadUpdate(cancelToken) : updater.downloadUpdate()))
       .catch((error) => {
+        clearStallTimer();
         log(`update download failed: ${rawError(error)}`);
-        if (state.status !== 'error') {
+        if (state.status === 'available' || state.status === 'downloading') {
           setState('error', {
             version: state.version,
             releaseUrl: releasePageUrl(state.version),
@@ -229,8 +304,10 @@ export function createUpdateController({
       }
       return checking;
     }
-    // A finished download keeps its "Restart to install" prompt.
-    if (state.status === 'ready' || state.status === 'downloading') {
+    // A download in progress or finished keeps its card. In auto mode an update
+    // that was just found is also on its way to downloading: a second check
+    // would start a second download.
+    if (state.status === 'ready' || state.status === 'downloading' || (support.mode === 'auto' && state.status === 'available')) {
       if (manual) patch({ dismissed: false });
       return Promise.resolve(state);
     }
@@ -277,16 +354,11 @@ export function createUpdateController({
       patch({ status: 'installing' });
       try {
         beforeInstall();
-        // isSilent=false shows the installer UI on Windows; forceRunAfter=true relaunches.
-        updater.quitAndInstall(false, true);
+        // Silent: no installer wizard on Windows, matching install-on-quit.
+        // forceRunAfter=true relaunches the app when the install is done.
+        updater.quitAndInstall(true, true);
       } catch (error) {
-        installing = false;
-        log(`quitAndInstall failed: ${rawError(error)}`);
-        setState('error', {
-          version: state.version,
-          releaseUrl: releasePageUrl(state.version),
-          message: `Tableforge couldn't restart to install the update. ${describeError(error)}`,
-        });
+        failInstall(error, "Tableforge couldn't restart to install the update.");
         return false;
       }
       return true;

@@ -9,6 +9,7 @@ import {
   LAUNCH_CHECK_DELAY_MS,
   createUpdateController,
   detectUpdateSupport,
+  isTrustedFrameUrl,
   parseFeedOverride,
   releasePageUrl,
 } from './updater.js';
@@ -23,6 +24,7 @@ let serverProcess;
 let serverPort;
 let isQuitting = false;
 let updates;
+let updatesReady = Promise.resolve();
 let serverOrigin;
 
 const UPDATE_STATE_CHANNEL = 'tableforge:updates:state';
@@ -217,10 +219,23 @@ function isMacAppSigned() {
   if (process.platform !== 'darwin' || !app.isPackaged) return Promise.resolve(false);
   const bundle = path.resolve(process.execPath, '..', '..', '..');
   return new Promise((resolve) => {
-    execFile('codesign', ['-dv', '--verbose=2', bundle], (error, _stdout, stderr) => {
+    // A timeout kills the child and reports an error, which counts as "not signed":
+    // the app falls back to the release page instead of waiting.
+    execFile('codesign', ['-dv', '--verbose=2', bundle], { timeout: 5000 }, (error, _stdout, stderr) => {
       resolve(!error && /Authority=/.test(stderr) && !/Signature=adhoc/.test(stderr));
     });
   });
+}
+
+async function recoverAfterFailedInstall() {
+  if (serverProcess) return;
+  try {
+    const serverUrl = await startServer();
+    serverOrigin = new URL(serverUrl).origin;
+    if (mainWindow && !mainWindow.isDestroyed()) await mainWindow.loadURL(serverUrl);
+  } catch (error) {
+    console.error('[updater] could not restart the local server after a failed install', error);
+  }
 }
 
 async function setupUpdates() {
@@ -255,7 +270,14 @@ async function setupUpdates() {
     openExternal: (url) => {
       if (/^https:\/\/github\.com\/8AE\/tableforge\//.test(url)) shell.openExternal(url);
     },
+    createCancellationToken: () => new electronUpdater.CancellationToken(),
+    // The local server is stopped before the installer runs so Windows (NSIS) does
+    // not hit a file lock on the app folder. That Windows path can only be tested
+    // on Windows; it was not run for this change.
     beforeInstall: () => stopServer(),
+    // If the install fails, quitAndInstall throws, or an async error arrives while
+    // installing, the app keeps running, so bring its server and window back.
+    onInstallFailed: () => { recoverAfterFailedInstall(); },
   });
   console.log(`[updater] mode=${support.mode} ${support.reason}`.trim());
 
@@ -269,8 +291,7 @@ async function setupUpdates() {
 // Only the main window, showing our own local server, may drive the updater.
 function isTrustedSender(event) {
   if (!mainWindow || event.sender !== mainWindow.webContents) return false;
-  const url = event.senderFrame?.url || '';
-  return Boolean(serverOrigin) && url.startsWith(serverOrigin);
+  return isTrustedFrameUrl(event.senderFrame?.url, serverOrigin);
 }
 
 function registerUpdateIpc() {
@@ -286,9 +307,19 @@ function registerUpdateIpc() {
 }
 
 function checkForUpdatesFromMenu() {
-  if (!updates) return;
+  if (!updates) {
+    // Setup failed or has not finished: say so instead of doing nothing.
+    mainWindow?.webContents.send(UPDATE_STATE_CHANNEL, {
+      status: 'error',
+      mode: 'disabled',
+      version: null,
+      message: 'Updates are not available in this build.',
+      dismissed: false,
+    });
+    return;
+  }
   mainWindow?.webContents.send(UPDATE_STATE_CHANNEL, { ...updates.getState(), dismissed: false });
-  updates.checkNow();
+  updates.checkNow().catch((error) => console.error('[updater] manual check failed', error));
 }
 
 function installMenu() {
@@ -353,7 +384,9 @@ async function boot() {
     serverOrigin = new URL(serverUrl).origin;
     await mainWindow.loadURL(serverUrl);
     // Never delays or blocks the launch: the check runs after the app is on screen.
-    setTimeout(() => updates?.checkOnLaunch(), LAUNCH_CHECK_DELAY_MS);
+    setTimeout(() => {
+      updatesReady.then(() => updates?.checkOnLaunch()).catch(() => {});
+    }, LAUNCH_CHECK_DELAY_MS);
   } catch (error) {
     console.error(error);
     await mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(`
@@ -383,12 +416,11 @@ async function boot() {
 
 app.whenReady().then(async () => {
   registerUpdateIpc();
-  try {
-    await setupUpdates();
-  } catch (error) {
-    // Updates are optional: a failure here must never stop the app from opening.
+  // Updates are optional: setup runs beside the launch and a failure (or a slow
+  // macOS signature probe) must never delay or stop the app from opening.
+  updatesReady = setupUpdates().catch((error) => {
     console.error('[updater] setup failed', error);
-  }
+  });
   await boot();
 });
 

@@ -4,6 +4,7 @@ import test from 'node:test';
 import {
   createUpdateController,
   detectUpdateSupport,
+  isTrustedFrameUrl,
   parseFeedOverride,
   releasePageUrl,
 } from '../desktop/updater.js';
@@ -71,6 +72,10 @@ test('detectUpdateSupport: development builds and the opt-out switch disable upd
 test('parseFeedOverride only accepts loopback http feeds', () => {
   assert.equal(parseFeedOverride('http://127.0.0.1:8099'), 'http://127.0.0.1:8099/');
   assert.equal(parseFeedOverride('http://localhost:8099/feed'), 'http://localhost:8099/feed/');
+  assert.equal(parseFeedOverride('http://127.0.0.1:8099/feed?x=1'), 'http://127.0.0.1:8099/feed/?x=1');
+  assert.equal(parseFeedOverride('http://127.0.0.1:8099/feed/'), 'http://127.0.0.1:8099/feed/');
+  assert.equal(parseFeedOverride('http://user:pw@127.0.0.1:8099/'), null);
+  assert.equal(parseFeedOverride('http://user@127.0.0.1:8099/'), null);
   assert.equal(parseFeedOverride('https://example.com/feed'), null);
   assert.equal(parseFeedOverride('http://example.com/feed'), null);
   assert.equal(parseFeedOverride('file:///etc/passwd'), null);
@@ -114,7 +119,7 @@ test('install relaunches through quitAndInstall once the update is ready, and st
   updater.emit('update-downloaded', info);
   assert.equal(controller.install(), true);
   assert.equal(controller.install(), false, 'second click is ignored');
-  assert.deepEqual(order, ['stop-server', 'install:false:true']);
+  assert.deepEqual(order, ['stop-server', 'install:true:true']);
   assert.equal(controller.getState().status, 'installing');
 });
 
@@ -256,4 +261,109 @@ test('an offline manual check explains the problem in plain words', async () => 
   updater.checkForUpdates = async () => { throw new Error('net::ERR_INTERNET_DISCONNECTED'); };
   await controller.checkNow();
   assert.match(controller.getState().message, /could not reach GitHub/);
+});
+
+test('isTrustedFrameUrl compares origins, not string prefixes', () => {
+  const origin = 'http://127.0.0.1:3000';
+  assert.equal(isTrustedFrameUrl('http://127.0.0.1:3000/', origin), true);
+  assert.equal(isTrustedFrameUrl('http://127.0.0.1:3000/?view=player', origin), true);
+  assert.equal(isTrustedFrameUrl('http://127.0.0.1:30001/', origin), false);
+  assert.equal(isTrustedFrameUrl('http://127.0.0.1:3000.evil.example/', origin), false);
+  assert.equal(isTrustedFrameUrl('http://127.0.0.1:3000@evil.example/', origin), false);
+  assert.equal(isTrustedFrameUrl('https://127.0.0.1:3000/', origin), false);
+  assert.equal(isTrustedFrameUrl('data:text/html,hi', origin), false);
+  assert.equal(isTrustedFrameUrl('not a url', origin), false);
+  assert.equal(isTrustedFrameUrl('', origin), false);
+  assert.equal(isTrustedFrameUrl('http://127.0.0.1:3000/', undefined), false);
+});
+
+test('auto mode: a check while an update is available does not start a second download', async () => {
+  const { updater, controller } = setup();
+  updater.emit('update-available', info);
+  await new Promise((resolve) => setImmediate(resolve));
+  await controller.checkNow();
+  await controller.checkOnLaunch();
+  assert.deepEqual(updater.calls, ['download']);
+  assert.equal(controller.getState().status, 'available');
+});
+
+test('manual mode: a re-check is allowed while an update is shown', async () => {
+  const { updater, controller } = setup({ mode: 'manual', reason: 'not signed' });
+  updater.emit('update-available', info);
+  await controller.checkNow();
+  assert.deepEqual(updater.calls, ['check']);
+});
+
+test('a manual re-check that fails after an update was found keeps the version and release link', async () => {
+  const { updater, controller } = setup({ mode: 'manual', reason: 'not signed' });
+  updater.emit('update-available', info);
+  updater.checkForUpdates = async () => { throw new Error('net::ERR_INTERNET_DISCONNECTED'); };
+  await controller.checkNow();
+  const state = controller.getState();
+  assert.equal(state.status, 'error');
+  assert.equal(state.version, '1.12.1');
+  assert.equal(state.releaseUrl, 'https://github.com/8AE/tableforge/releases/tag/1.12.1');
+});
+
+test('a download that never sends data ends in an error with the release page and is cancelled', async () => {
+  let cancelled = false;
+  const token = { cancel: () => { cancelled = true; } };
+  const { updater, controller } = setup({ stallTimeoutMs: 30, createCancellationToken: () => token });
+  let receivedToken;
+  updater.downloadUpdate = async (given) => { receivedToken = given; return new Promise(() => {}); };
+  updater.emit('update-available', info);
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  const state = controller.getState();
+  assert.equal(receivedToken, token);
+  assert.equal(cancelled, true);
+  assert.equal(state.status, 'error');
+  assert.equal(state.version, '1.12.1');
+  assert.match(state.message, /stalled/);
+  assert.equal(state.releaseUrl, 'https://github.com/8AE/tableforge/releases/tag/1.12.1');
+});
+
+test('download progress keeps the stall watchdog quiet, and a finished download clears it', async () => {
+  const { updater, controller } = setup({ stallTimeoutMs: 40 });
+  updater.downloadUpdate = () => new Promise(() => {});
+  updater.emit('update-available', info);
+  for (let i = 0; i < 5; i += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    updater.emit('download-progress', { percent: i * 10, transferred: i, total: 100, bytesPerSecond: 1 });
+  }
+  assert.equal(controller.getState().status, 'downloading');
+  updater.emit('update-downloaded', info);
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  assert.equal(controller.getState().status, 'ready');
+});
+
+test('a failed install runs the recovery hook so the app can bring its server back', () => {
+  let recovered = 0;
+  const { updater, controller } = setup({ onInstallFailed: () => { recovered += 1; } });
+  updater.quitAndInstall = () => { throw new Error('installer could not start'); };
+  updater.emit('update-downloaded', info);
+  controller.install();
+  assert.equal(recovered, 1);
+  assert.equal(controller.getState().status, 'error');
+});
+
+test('an async error while installing also runs the recovery hook, once', () => {
+  let recovered = 0;
+  const { updater, controller } = setup({ onInstallFailed: () => { recovered += 1; } });
+  updater.emit('update-downloaded', info);
+  assert.equal(controller.install(), true);
+  updater.emit('error', new Error('EACCES: permission denied'));
+  assert.equal(recovered, 1);
+  assert.equal(controller.getState().status, 'error');
+  assert.equal(controller.getState().version, '1.12.1');
+  // After a failed install the user can try again.
+  updater.emit('update-downloaded', info);
+  assert.equal(controller.install(), true);
+});
+
+test('a recovery hook that throws does not break the error state', () => {
+  const { updater, controller } = setup({ onInstallFailed: () => { throw new Error('boom'); } });
+  updater.quitAndInstall = () => { throw new Error('nope'); };
+  updater.emit('update-downloaded', info);
+  assert.equal(controller.install(), false);
+  assert.equal(controller.getState().status, 'error');
 });

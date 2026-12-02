@@ -6,7 +6,10 @@ import { formatBytes } from '../hooks/useDesktopUpdates';
 // controls, never takes focus, and nothing restarts until the user clicks.
 export function UpdateNotice({ updates }) {
   const { supported, state, install, dismiss, openReleasePage } = updates;
-  if (!supported || !state) return null;
+  if (!state) return null;
+  // When updates are off (development build, TABLEFORGE_DISABLE_UPDATES) nothing
+  // shows, except the answer to a check the user asked for from the Help menu.
+  if (!supported && state.status !== 'error') return null;
 
   const { status, version, currentVersion, percent, transferred, total, bytesPerSecond, message, mode } = state;
   const target = version ? `Tableforge ${version}` : 'The update';
@@ -90,6 +93,11 @@ export function UpdateNotice({ updates }) {
   } else if (status === 'installing') {
     title = `Installing ${target}…`;
     body = <p>Tableforge is closing and will reopen on the new version.</p>;
+  } else if (status === 'error' && mode === 'disabled') {
+    icon = <TriangleAlert size={18} />;
+    tone = 'warn';
+    title = 'Updates are turned off';
+    body = <p>{message || 'Updates are disabled in this build.'}</p>;
   } else if (status === 'error') {
     icon = <TriangleAlert size={18} />;
     tone = 'warn';
@@ -108,10 +116,10 @@ export function UpdateNotice({ updates }) {
   const canClose = status !== 'installing';
 
   return (
-    <aside className={`update-notice update-${tone}`} role="status" aria-live="polite">
+    <aside className={`update-notice update-${tone}`} aria-label="Tableforge update">
       <span className="update-icon">{icon}</span>
       <div className="update-content">
-        <strong>{title}</strong>
+        <strong role="status" aria-live="polite">{title}</strong>
         {body}
         {actions && <div className="update-actions">{actions}</div>}
       </div>

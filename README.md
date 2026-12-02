@@ -274,16 +274,27 @@ The desktop app uses [`electron-updater`](https://www.electron.build/auto-update
 
   | Build | Updates itself? | If not |
   | --- | --- | --- |
-  | Windows installer (NSIS) | Yes. Unsigned installers update too, with the usual SmartScreen prompts | n/a |
+  | Windows installer (NSIS) | Yes, silently (no installer wizard). **Unsigned installers update too, but see the security note below** | n/a |
   | Windows portable | No | Shows the new version and a link to its release page |
   | macOS, signed and notarized | Yes | n/a |
   | macOS, **unsigned** (what CI currently produces) | **No.** macOS only installs updates for signed apps | Shows the new version and a link to its release page |
-  | Linux AppImage | Yes | n/a |
-  | Linux `.deb` | No | Shows the new version and a link to its release page |
+  | Linux AppImage | Yes (CI builds and publishes it, with `latest-linux.yml`) | n/a |
+  | Linux `.deb` | No (CI does not build it) | Shows the new version and a link to its release page |
 
   If an automatic download or install fails for any reason, the card says so and links to the release page.
-- **Release assets:** the release workflow uploads the installers plus `latest.yml` (Windows) and `latest-mac.yml` with the macOS `.zip` (the updater downloads the zip, not the DMG), and the `.blockmap` files. Don't delete these from a release or in-app updates stop working for it. To make macOS updates work, set the signing variables from **Code Signing** below in CI.
-- **Switches:** `TABLEFORGE_DISABLE_UPDATES=1` turns the updater off. `TABLEFORGE_UPDATE_FEED_URL=http://127.0.0.1:<port>/` points it at a local test feed instead of GitHub; only loopback `http://` addresses are accepted, anything else is ignored. Development runs (`npm run desktop:start`) never check unless a feed is set.
+- **Restart behaviour:** **Restart to install** runs a silent install (`quitAndInstall(true, true)`), so Windows does not open the NSIS wizard. This matches what happens when the update installs on quit. Tableforge stops its local server first so the installer is not blocked by a file lock on Windows. If the install fails, the app keeps running: the server and window are brought back and the card says what happened.
+- **Security note for unsigned Windows installers:** with no code-signing certificate, nothing checks who published an update. The updater only verifies the SHA-512 in `latest.yml` against the downloaded installer. Anyone who can write to this repository's releases can therefore push code to every Windows install that has updates on, until the installer is signed (`CSC_LINK` / `CSC_KEY_PASSWORD`, plus a `publisherName` in `electron-builder.yml` so the updater checks the publisher). Keep write access to releases tight until then. macOS and Linux have the same trust in the release, but macOS additionally refuses unsigned updates.
+- **Release assets:** the release workflow builds the Windows installer, the macOS DMG and zip, and the Linux AppImage, and publishes them with `latest.yml`, `latest-mac.yml`, `latest-linux.yml` and the `.blockmap` files. The updater downloads the macOS zip, not the DMG. Don't delete these from a release or in-app updates stop working for it. To make macOS updates work, set the signing variables from **Code Signing** below in CI.
+- **Cutting a release:** CI creates the release automatically when a commit with a new `package.json` version lands on `main` (the release job runs on a new version tag), so 1.12.1 is published when this change is merged. The release is created as a draft, all assets are uploaded, and only then is it published, so `/releases/latest` never points at a release that lacks the `latest*.yml` files.
+- **Switches:** `TABLEFORGE_DISABLE_UPDATES=1` turns the updater off. `TABLEFORGE_UPDATE_FEED_URL=http://127.0.0.1:<port>/` points it at a local test feed instead of GitHub. Only loopback `http://` addresses without credentials are accepted; anything else is ignored. The feed file is read from that local server and can itself name artifact URLs, so treat the feed as local and under the control of whoever sets the variable. Development runs (`npm run desktop:start`) never check unless a feed is set. **Help → Check for Updates…** in a build where updates are off says so in the update card.
+
+### Known limits of the update feature (1.12.1)
+
+- The contents of `latest.yml` and `latest-mac.yml` are unverified. Only `latest-linux.yml` was generated and used (in a real Linux AppImage update run); CI builds the Windows and macOS packages but only uploads artifacts from `main`.
+- The macOS and Windows runtimes are untested: the Windows silent-install and file-lock handling, the macOS signing probe and the Squirrel.Mac path never ran.
+- The `--mac dmg zip --universal` zip name (`Tableforge-<version>-mac-universal.zip`) and the artifact upload globs are unverified until the first release from `main`.
+- There are no component tests for `UpdateNotice` or `useDesktopUpdates`; the update logic itself is covered in `test/desktopUpdater.test.js`.
+- Copies older than 1.12.1 have no updater and need one manual install.
 
 ### Data Portability
 
