@@ -174,7 +174,8 @@ test('launch check that finds nothing stays invisible', async () => {
 test('a hung check times out instead of waiting forever', async () => {
   const { updater, controller } = setup({ checkTimeoutMs: 20 });
   updater.checkForUpdates = () => new Promise(() => {});
-  await controller.checkNow();
+  const keepAlive = setInterval(() => {}, 1000);
+  try { await controller.checkNow(); } finally { clearInterval(keepAlive); }
   assert.equal(controller.getState().status, 'error');
   assert.match(controller.getState().message, /did not answer in time/);
 });
