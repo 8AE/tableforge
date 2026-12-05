@@ -171,7 +171,7 @@ test('launch check that finds nothing stays invisible', async () => {
   assert.deepEqual(seen, ['idle']);
 });
 
-test('a hung check times out instead of waiting forever', async () => {
+test('a hung check times out instead of waiting forever', { timeout: 1000 }, async () => {
   const { updater, controller } = setup({ checkTimeoutMs: 20 });
   updater.checkForUpdates = () => new Promise(() => {});
   const keepAlive = setInterval(() => {}, 1000);

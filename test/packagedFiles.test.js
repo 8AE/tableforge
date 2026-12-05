@@ -8,6 +8,7 @@ const root = path.resolve(import.meta.dirname, '..');
 const entryPoints = ['desktop/main.js', 'desktop/preload.cjs', 'server.js'];
 const runtimeProvided = new Set(['electron', ...builtinModules]);
 
+// Line-based YAML `files` parsing; a path is packaged if any include matches and no exclude does (order is ignored).
 function packagedFilePatterns() {
   const lines = fs.readFileSync(path.join(root, 'electron-builder.yml'), 'utf8').split('\n');
   const start = lines.indexOf('files:');
@@ -35,7 +36,7 @@ function specifiers(source) {
 
 function resolveLocal(fromFile, specifier) {
   const base = path.resolve(path.dirname(fromFile), specifier);
-  const candidate = [base, `${base}.js`, `${base}.mjs`, `${base}.cjs`].find((file) => fs.existsSync(file) && fs.statSync(file).isFile());
+  const candidate = [base, `${base}.js`, `${base}.mjs`, `${base}.cjs`, `${base}.json`, path.join(base, 'index.js')].find((file) => fs.existsSync(file) && fs.statSync(file).isFile());
   assert.ok(candidate, `${path.relative(root, fromFile)} imports ${specifier}, which does not exist`);
   return candidate;
 }
