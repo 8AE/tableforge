@@ -1,6 +1,6 @@
 # Agent rules
 
-Each rule is paired with what enforces it. `npm run lint` and `npm test` run in CI (`.github/workflows/checks.yml`) on every push and pull request.
+Each rule is paired with what enforces it. `npm run lint` and `npm test` run in CI (`.github/workflows/checks.yml`) on pull requests and on pushes to `main` and `feature/**`.
 
 | Rule | Enforced by |
 | --- | --- |
