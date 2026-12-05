@@ -42,7 +42,7 @@ export function App() {
     canRedo,
   } = useSyncedBoard();
   const desktopUpdates = useDesktopUpdates();
-  const [mode, setMode] = useState(() => new URLSearchParams(window.location.search).get('view') === 'player' ? 'player' : 'dm');
+  const [mode] = useState(() => new URLSearchParams(window.location.search).get('view') === 'player' ? 'player' : 'dm');
 
   useEffect(() => {
     const url = new URL(window.location.href);

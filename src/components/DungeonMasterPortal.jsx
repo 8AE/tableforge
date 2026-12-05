@@ -26,7 +26,6 @@ import {
   Triangle,
   Undo2,
   Upload,
-  Users,
   Volume2,
   VolumeX,
   X,

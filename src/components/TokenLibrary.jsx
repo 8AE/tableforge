@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Copy, Image, Pencil, Plus, RotateCw, Search, Trash2, X } from 'lucide-react';
-import { areTokenAndBoardCompatible, incompatibleTokenGridMessage, isHexBoard, normalizeLibraryToken } from '../lib/board';
+import { areTokenAndBoardCompatible, incompatibleTokenGridMessage, isHexBoard } from '../lib/board';
 
 import { fetchFiveEToolsMonsterFromUrl, searchFiveEToolsMonsters, searchOpen5eMonsters, monsterResultToLibraryToken } from '../lib/fiveEToolsMonsters';
 import { ImportError } from '../lib/importErrors';
