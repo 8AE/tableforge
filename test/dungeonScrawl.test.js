@@ -7,7 +7,6 @@ import { doorBounds, migrateState, pointLightPolygons, visionPolygonPoints } fro
 
 const reference = fs.readFileSync(new URL('./fixtures/dungeon-scrawl-reference.ds', import.meta.url));
 const source = () => JSON.parse(new TextDecoder().decode(unzipSync(reference).map));
-const pageOf = (save) => save.state.document.nodes[save.state.document.nodes.document.children[0]];
 const rectangle = (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h], [x, y]];
 const fixture = () => ({ version: 1, state: { document: { documentNodeId: 'doc', nodes: {
   doc: { id: 'doc', type: 'DOCUMENT', children: ['page'] },
