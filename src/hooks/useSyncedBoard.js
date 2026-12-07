@@ -6,7 +6,7 @@ import { renderDungeonScrawlPng } from '../lib/dungeonScrawlImage';
 import { ImportError, requestImportJson } from '../lib/importErrors';
 import { makeInkarnateBoard } from '../lib/inkarnate';
 import { renderInkarnatePng } from '../lib/inkarnateImage';
-import { mergeProjects, pollRequestEtag } from '../lib/projectSync';
+import { isProjectPayload, mergeProjects, pollRequestEtag } from '../lib/projectSync';
 
 function editedAt(project) {
   return new Date(Math.max(Date.now(), (Date.parse(project.updatedAt) || 0) + 1)).toISOString();
@@ -30,6 +30,7 @@ export function useSyncedBoard() {
   const loadingRef = useRef(true);
   const pollValidatorRef = useRef(null);
   const pollInFlightRef = useRef(false);
+  const refreshQueuedRef = useRef(false);
   const selectedProjectIdRef = useRef(selectedProjectId);
 
   useEffect(() => {
@@ -46,7 +47,8 @@ export function useSyncedBoard() {
   }, []);
 
   const applyProjectPayload = useCallback((payload) => {
-    const nextProjects = mergeProjects(projectsRef.current, payload.projects || [], pendingSaveRef.current);
+    if (!isProjectPayload(payload)) return false;
+    const nextProjects = mergeProjects(projectsRef.current, payload.projects, pendingSaveRef.current);
     if (nextProjects !== projectsRef.current) {
       projectsRef.current = nextProjects;
       setProjects(nextProjects);
@@ -57,16 +59,25 @@ export function useSyncedBoard() {
       setPlayerProjectId(openProjectId);
     }
     finishLoading();
+    return true;
   }, [finishLoading]);
 
-  const acceptProjectPayload = useCallback((payload) => {
+  const invalidateProjectPoll = useCallback(() => {
     payloadRevisionRef.current += 1;
     pollValidatorRef.current = null;
-    applyProjectPayload(payload);
-  }, [applyProjectPayload]);
+  }, []);
 
-  const fetchProjects = useCallback(async () => {
-    if (pollInFlightRef.current) return;
+  const acceptProjectPayload = useCallback((payload) => {
+    if (!applyProjectPayload(payload)) return false;
+    invalidateProjectPoll();
+    return true;
+  }, [applyProjectPayload, invalidateProjectPoll]);
+
+  const fetchProjects = useCallback(async function pollProjects(queueIfInFlight = false) {
+    if (pollInFlightRef.current) {
+      if (queueIfInFlight) refreshQueuedRef.current = true;
+      return;
+    }
     pollInFlightRef.current = true;
     const revision = payloadRevisionRef.current;
     const etag = pollRequestEtag(pollValidatorRef.current, pendingSaveRef.current);
@@ -81,10 +92,15 @@ export function useSyncedBoard() {
       const payload = await response.json();
       // A poll started before an import/save must not replace its newer result.
       if (revision !== payloadRevisionRef.current) return;
-      applyProjectPayload(payload);
-      pollValidatorRef.current = { etag: response.headers.get('ETag'), pendingProjectId: pendingSaveRef.current };
+      if (applyProjectPayload(payload)) {
+        pollValidatorRef.current = { etag: response.headers.get('ETag'), pendingProjectId: pendingSaveRef.current };
+      }
     } finally {
       pollInFlightRef.current = false;
+      if (refreshQueuedRef.current) {
+        refreshQueuedRef.current = false;
+        pollProjects().catch(() => {});
+      }
     }
   }, [applyProjectPayload]);
 
@@ -93,6 +109,10 @@ export function useSyncedBoard() {
     channelRef.current = channel;
     channel.onmessage = (event) => {
       if (event.data?.type === 'projects') acceptProjectPayload(event.data.payload);
+      if (event.data?.type === 'refresh') {
+        invalidateProjectPoll();
+        fetchProjects(true).catch(() => {});
+      }
     };
     fetchProjects().catch(finishLoading);
     const poll = window.setInterval(() => {
@@ -100,19 +120,20 @@ export function useSyncedBoard() {
     }, 2500);
     return () => {
       channel.close();
+      refreshQueuedRef.current = false;
       window.clearInterval(poll);
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     };
-  }, [acceptProjectPayload, fetchProjects, finishLoading]);
+  }, [acceptProjectPayload, fetchProjects, finishLoading, invalidateProjectPoll]);
 
   const commitPayload = (payload) => {
-    acceptProjectPayload(payload);
-    channelRef.current?.postMessage({ type: 'projects', payload });
+    if (acceptProjectPayload(payload)) channelRef.current?.postMessage({ type: 'projects', payload });
   };
 
   const saveProject = (project) => {
     const save = async () => {
       pendingSaveRef.current = project.id;
+      const localAtStart = projectsRef.current.find((item) => item.id === project.id);
       const response = await fetch(`/api/projects/${project.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -123,9 +144,17 @@ export function useSyncedBoard() {
         setError(body.error || 'Unable to save project.');
         return { ok: false, error: body.error || 'Unable to save project.' };
       }
-      const payload = await response.json();
-      pendingSaveRef.current = null;
-      commitPayload(payload);
+      const { updatedAt } = await response.json();
+      invalidateProjectPoll();
+      // A save can finish while a newer local edit is waiting to be sent.
+      const current = projectsRef.current.find((item) => item.id === project.id);
+      if (current === localAtStart && current?.state === project.state) {
+        const saved = { ...current, name: project.name, updatedAt };
+        projectsRef.current = projectsRef.current.map((item) => item === current ? saved : item);
+        setProjects(projectsRef.current);
+      }
+      if (!saveTimerRef.current && saveInFlightRef.current === promise) pendingSaveRef.current = null;
+      channelRef.current?.postMessage({ type: 'refresh' });
       return { ok: true };
     };
     const promise = saveInFlightRef.current.then(save).catch((saveError) => {

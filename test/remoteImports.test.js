@@ -192,10 +192,17 @@ test('projects GET revalidates after writes and skips the body when unchanged', 
   await unchanged();
 
   // Reusing a submitted timestamp still produces a new project version.
-  assert.equal((await request(`/api/projects/${first.id}`, 'PUT', { ...created, name: 'Conditional rename' })).status, 200);
+  const update = { ...created, name: 'Conditional rename' };
+  const saved = await request(`/api/projects/${first.id}`, 'PUT', update);
+  assert.equal(saved.status, 200);
+  const body = await saved.json();
+  assert.deepEqual(body, { ok: true, updatedAt: new Date(body.updatedAt).toISOString() });
+  assert.ok(body.updatedAt > created.updatedAt);
   const renamed = (await changed()).projects.find(({ id }) => id === first.id);
-  assert.equal(renamed.name, 'Conditional rename');
-  assert.notEqual(renamed.updatedAt, created.updatedAt);
+  assert.deepEqual(renamed, { ...update, updatedAt: body.updatedAt });
+  const projectPath = path.join(dataDir, first.id, 'project.json');
+  assert.equal(await fs.readFile(projectPath, 'utf8'), JSON.stringify(renamed));
+  await unchanged();
 
   assert.equal((await request('/api/projects', 'POST', second)).status, 201);
   assert.equal((await changed()).openProjectId, second.id);
@@ -211,7 +218,6 @@ test('projects GET revalidates after writes and skips the body when unchanged', 
   const archived = await request(`/api/projects/${first.id}/export`);
   assert.ok(archived.ok);
   const archive = await archived.blob();
-  const projectPath = path.join(dataDir, first.id, 'project.json');
   const edited = { ...withAsset, name: 'External edit', updatedAt: new Date(Date.parse(withAsset.updatedAt) + 1).toISOString() };
   await fs.writeFile(projectPath, JSON.stringify(edited));
   assert.equal((await changed()).projects.find(({ id }) => id === first.id).name, edited.name);
@@ -231,28 +237,151 @@ test('projects GET revalidates after writes and skips the body when unchanged', 
   await unchanged();
 });
 
-test('project write timestamps are isolated by id and distinct across overlapping writes', async () => {
-  const first = makeProject('Future timestamp');
-  const second = makeProject('Independent timestamp');
-  const future = new Date(Date.now() + 86400000).toISOString();
-  const firstRoute = `/api/projects/${first.id}`;
+test('PUT duplicate names reflect edits to another project on disk', async () => {
+  const first = makeProject('Save name check');
+  const second = makeProject('Original duplicate target');
   assert.equal((await request('/api/projects', 'POST', first)).status, 201);
-  await fs.writeFile(path.join(dataDir, first.id, 'project.json'), JSON.stringify({ ...first, updatedAt: future }));
+  assert.equal((await request('/api/projects', 'POST', second)).status, 201);
+  const saveAs = (name) => request(`/api/projects/${first.id}`, 'PUT', { ...first, name, assets: [] });
+  const expectDuplicate = async (name) => {
+    const response = await saveAs(name);
+    assert.equal(response.status, 409);
+    assert.deepEqual(await response.json(), { error: 'A project with that name already exists.' });
+  };
+  await expectDuplicate(' original DUPLICATE target ');
 
-  const writes = await Promise.all([first.name, 'Overlapping write'].map(async (name) => {
-    const response = await request(firstRoute, 'PUT', { ...first, name });
+  const file = path.join(dataDir, second.id, 'project.json');
+  const edited = { ...JSON.parse(await fs.readFile(file, 'utf8')), name: 'External duplicate target' };
+  await fs.writeFile(file, JSON.stringify(edited, null, 2));
+  await expectDuplicate('external duplicate target');
+  assert.equal((await saveAs(second.name)).status, 200);
+  const saved = await projects();
+  assert.equal(saved.find(({ id }) => id === first.id).name, second.name);
+  assert.equal(saved.find(({ id }) => id === second.id).name, edited.name);
+});
+
+test('PUT ignores hostile client timestamps and remains monotonic across stale saves', async () => {
+  const first = { ...makeProject('Untrusted timestamp'), assets: [] };
+  const second = { ...makeProject('Independent timestamp'), assets: [] };
+  for (const project of [first, second]) assert.equal((await request('/api/projects', 'POST', project)).status, 201);
+  let previous = Date.parse((await projects()).find(({ id }) => id === first.id).updatedAt);
+
+  const save = async (project, updatedAt) => {
+    const response = await request(`/api/projects/${project.id}`, 'PUT', { ...project, updatedAt });
     assert.equal(response.status, 200);
-    return (await response.json()).projects.find(({ id }) => id === first.id).updatedAt;
+    const stamp = await response.json();
+    const ms = Date.parse(stamp.updatedAt);
+    assert.ok(Number.isFinite(ms) && ms <= Date.now() + 1000, stamp.updatedAt);
+    assert.deepEqual(stamp, { ok: true, updatedAt: new Date(ms).toISOString() });
+    return ms;
+  };
+  for (const value of ['2999-01-01T00:00:00.000Z', '+275760-09-13T00:00:00.000Z', 123, 'abc', null]) {
+    const next = await save(first, value);
+    assert.ok(next > previous);
+    previous = next;
+    await save(second, second.updatedAt);
+  }
+  assert.ok(await save(first, '2000-01-01T00:00:00.000Z') > previous);
+});
+
+test('the first PUT with assets reads the persisted floor and overlapping writes commit in stamp order', async () => {
+  const project = { ...makeProject('Persisted floor'), assets: [], updatedAt: new Date(Date.now() + 60000).toISOString() };
+  const directory = path.join(dataDir, project.id);
+  const file = path.join(directory, 'project.json');
+  await fs.mkdir(directory);
+  await fs.writeFile(file, JSON.stringify(project));
+
+  const writes = await Promise.all([project.name, 'Overlapping write'].map(async (name) => {
+    const response = await request(`/api/projects/${project.id}`, 'PUT', { ...project, name, updatedAt: null });
+    assert.equal(response.status, 200);
+    return (await response.json()).updatedAt;
   }));
-  assert.ok(writes.every((stamp) => stamp > future));
+  assert.ok(writes.every((stamp) => stamp > project.updatedAt));
   assert.notEqual(...writes);
+  assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).updatedAt, writes.sort().at(-1));
+});
 
-  const saved = await request('/api/projects', 'POST', second);
-  assert.equal(saved.status, 201);
-  assert.ok((await saved.json()).projects.find(({ id }) => id === second.id).updatedAt < future);
+test('pretty-printed projects remain readable and retain disk assets when PUT omits or nulls assets', async () => {
+  const assets = [{ id: 'legacy-image', type: 'image', path: '/assets/images/map.png' }];
+  const project = { ...makeProject('Pretty-printed legacy project'), assets, updatedAt: '+275760-09-13T00:00:00.000Z' };
+  const directory = path.join(dataDir, project.id);
+  const file = path.join(directory, 'project.json');
+  await fs.mkdir(directory);
+  await fs.writeFile(file, JSON.stringify(project, null, 2));
+  assert.deepEqual((await projects()).find(({ id }) => id === project.id), project);
 
-  assert.equal((await request(firstRoute, 'DELETE')).status, 200);
-  const recreated = await request('/api/projects', 'POST', first);
-  assert.equal(recreated.status, 201);
-  assert.ok((await recreated.json()).projects.find(({ id }) => id === first.id).updatedAt < future);
+  const { assets: diskAssets, ...withoutAssets } = project;
+  for (const body of [withoutAssets, { ...withoutAssets, assets: null }]) {
+    const response = await request(`/api/projects/${project.id}`, 'PUT', body);
+    assert.equal(response.status, 200);
+    const { updatedAt } = await response.json();
+    assert.ok(Date.parse(updatedAt) <= Date.now() + 1000, updatedAt);
+    assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')), { ...project, assets: diskAssets, updatedAt });
+  }
+});
+
+test('cached names can be reused after API deletion and external directory removal', async () => {
+  const deleted = makeProject('API deleted name');
+  const removed = makeProject('Externally removed name');
+  const renamed = makeProject('Rename after removal');
+  for (const project of [deleted, removed, renamed]) {
+    assert.equal((await request('/api/projects', 'POST', project)).status, 201);
+    // Populate the cache before removing the project.
+    assert.equal((await request('/api/projects', 'POST', makeProject(project.name))).status, 409);
+  }
+
+  assert.equal((await request(`/api/projects/${deleted.id}`, 'DELETE')).status, 200);
+  assert.equal((await request('/api/projects', 'POST', makeProject(deleted.name))).status, 201);
+
+  await fs.rm(path.join(dataDir, removed.id), { recursive: true });
+  assert.equal((await request(`/api/projects/${renamed.id}`, 'PUT', { ...renamed, name: removed.name, assets: [] })).status, 200);
+  assert.equal((await projects()).find(({ id }) => id === renamed.id).name, removed.name);
+});
+
+test('create, map imports, and board delete return project lists with the saved state', async () => {
+  const project = makeProject('Save response shapes');
+  const route = `/api/projects/${project.id}`;
+  const created = await request('/api/projects', 'POST', project);
+  assert.equal(created.status, 201);
+  const createdBody = await created.json();
+  assert.deepEqual(Object.keys(createdBody).sort(), ['openProjectId', 'projects']);
+  assert.equal(createdBody.openProjectId, project.id);
+  const saved = createdBody.projects.find(({ id }) => id === project.id);
+  assert.deepEqual(saved, { ...project, assets: [], updatedAt: new Date(saved.updatedAt).toISOString() });
+
+  const initialBoard = project.state.boards[0];
+  for (const source of ['dungeon-scrawl', 'inkarnate']) {
+    const form = new FormData();
+    form.append('file', new Blob([png], { type: 'image/png' }), 'map.png');
+    form.append('projectId', project.id);
+    form.append('board', JSON.stringify({
+      name: `Imported ${source}`, rows: 8, columns: 8, importMetadata: { source },
+      lighting: { walls: [], lights: [] }, doors: [],
+    }));
+    const imported = await fetch(`${host}/api/${source}/import`, { method: 'POST', body: form });
+    const body = await imported.json();
+    assert.equal(imported.status, 201, JSON.stringify(body));
+    assert.deepEqual(Object.keys(body).sort(), ['assets', 'importedBoardId', 'importedProjectId', 'openProjectId', 'projects']);
+    assert.equal(body.importedProjectId, project.id);
+    assert.equal(body.openProjectId, project.id);
+    const updated = body.projects.find(({ id }) => id === project.id);
+    assert.equal(updated.state.activeBoardId, body.importedBoardId);
+    assert.equal(updated.state.playerBoardId, initialBoard.id);
+    assert.deepEqual(updated.assets, body.assets);
+    const board = updated.state.boards.find(({ id }) => id === body.importedBoardId);
+    assert.equal(board.importMetadata.source, source);
+    assert.ok(body.assets.some((asset) => asset.path === board.background.src));
+
+    const deleted = await request(`${route}/boards/${board.id}`, 'DELETE');
+    assert.equal(deleted.status, 200);
+    const deletedBody = await deleted.json();
+    assert.deepEqual(Object.keys(deletedBody).sort(), ['openProjectId', 'projects']);
+    assert.equal(deletedBody.openProjectId, project.id);
+    const remaining = deletedBody.projects.find(({ id }) => id === project.id);
+    assert.deepEqual(remaining.state.boards.map(({ id }) => id), [initialBoard.id]);
+    assert.equal(remaining.state.activeBoardId, initialBoard.id);
+    assert.equal(remaining.state.playerBoardId, initialBoard.id);
+    assert.deepEqual(remaining.assets, []);
+    assert.equal(Date.parse(remaining.updatedAt) > Date.parse(updated.updatedAt), true);
+  }
 });
