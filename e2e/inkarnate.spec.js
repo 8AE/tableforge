@@ -36,30 +36,8 @@ test('imports the real forest backup with pixel-faithful artwork, grid and tree 
   const background = await request.get(board.background.src);
   expect(background.headers()['content-type']).toBe('image/png');
   const artwork = await background.body();
-  const { dimensions, psnr } = await page.locator('.board-background').evaluate(async (image, sourceUrl) => {
-    const source = new Image();
-    source.src = sourceUrl;
-    await Promise.all([source.decode(), image.decode()]);
-    const canvas = document.createElement('canvas');
-    canvas.width = image.naturalWidth;
-    canvas.height = image.naturalHeight;
-    const context = canvas.getContext('2d', { willReadFrequently: true });
-    context.drawImage(source, 0, 0, canvas.width, canvas.height);
-    const reference = context.getImageData(0, 0, canvas.width, canvas.height).data;
-    context.clearRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(image, 0, 0);
-    const imported = context.getImageData(0, 0, canvas.width, canvas.height).data;
-    let squaredError = 0;
-    for (let i = 0; i < reference.length; i += 4) {
-      for (let channel = 0; channel < 3; channel += 1) {
-        squaredError += (reference[i + channel] - imported[i + channel]) ** 2;
-      }
-    }
-    const meanSquaredError = squaredError / (canvas.width * canvas.height * 3);
-    return { dimensions: [canvas.width, canvas.height], psnr: 10 * Math.log10(255 ** 2 / meanSquaredError) };
-  }, source.preview);
-  expect(dimensions).toEqual([2048, 1536]);
-  expect(psnr).toBeGreaterThan(35);
+  // An opaque-alpha PNG that already fills the board is stored as-is.
+  expect(artwork.equals(Buffer.from(source.preview.slice('data:image/png;base64,'.length), 'base64'))).toBe(true);
   fs.writeFileSync(testInfo.outputPath('inkarnate-board.png'), artwork);
   await page.reload();
   await page.getByRole('button', { name: project.name, exact: true }).click();
@@ -87,6 +65,54 @@ test('imports the real forest backup with pixel-faithful artwork, grid and tree 
   await player.screenshot({ path: testInfo.outputPath('inkarnate-player-vision.png') });
   await player.close();
   expect(errors).toEqual([]);
+});
+
+test('a re-encoded Inkarnate map stays lossless where the artwork lands', async ({ page, request }) => {
+  // 30 columns leave a half-cell strip below the artwork, so the import must
+  // re-encode onto a padded canvas instead of storing the original PNG.
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Import Inkarnate (.ink)', exact: true }).click();
+  await page.getByLabel('Choose an .ink file or drop it here').setInputFiles(referencePath);
+  await expect(page.getByText(/17 estimated blockers/)).toBeVisible({ timeout: previewTimeout });
+  await page.getByLabel('Grid columns (optional)').fill('30');
+  await expect(page.getByText(/30 × 23 cells/)).toBeVisible();
+  await page.getByLabel('Board name', { exact: true }).fill('Padded forest');
+  await page.getByLabel('Campaign name', { exact: true }).fill('Inkarnate padded campaign');
+  await page.getByRole('button', { name: 'Create campaign with this map', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const project = (await loadProjects(request)).projects.find((p) => p.name === 'Inkarnate padded campaign');
+  const board = project.state.boards[0];
+  const background = await request.get(board.background.src);
+  expect(background.headers()['content-type']).toBe('image/png');
+  expect((await background.body()).equals(Buffer.from(source.preview.slice('data:image/png;base64,'.length), 'base64'))).toBe(false);
+  const { dimensions, psnr, paddingAlpha } = await page.locator('.board-background').evaluate(async (image, sourceUrl) => {
+    const original = new Image();
+    original.src = sourceUrl;
+    await Promise.all([original.decode(), image.decode()]);
+    const canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    context.drawImage(image, 0, 0);
+    const imported = context.getImageData(0, 0, original.naturalWidth, original.naturalHeight).data;
+    const padding = context.getImageData(0, canvas.height - 1, canvas.width, 1).data;
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(original, 0, 0);
+    const reference = context.getImageData(0, 0, original.naturalWidth, original.naturalHeight).data;
+    let squaredError = 0;
+    for (let i = 0; i < reference.length; i += 4) {
+      for (let channel = 0; channel < 3; channel += 1) squaredError += (reference[i + channel] - imported[i + channel]) ** 2;
+    }
+    const meanSquaredError = squaredError / (reference.length / 4 * 3);
+    let maxPaddingAlpha = 0;
+    for (let i = 3; i < padding.length; i += 4) maxPaddingAlpha = Math.max(maxPaddingAlpha, padding[i]);
+    return { dimensions: [canvas.width, canvas.height], psnr: meanSquaredError ? 10 * Math.log10(255 ** 2 / meanSquaredError) : Infinity, paddingAlpha: maxPaddingAlpha };
+  }, source.preview);
+  expect(dimensions[0]).toBe(2048);
+  expect(dimensions[1]).toBeGreaterThan(1536);
+  expect(paddingAlpha).toBe(0);
+  expect(psnr).toBeGreaterThan(35);
+  await request.delete(`/api/projects/${project.id}`);
 });
 
 test('imports room geometry and estimated light sources into an existing campaign without changing the player board', async ({ page, request }, testInfo) => {
