@@ -199,7 +199,10 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
     setState((current) => ({ ...current, fiveEToolsBaseUrl: baseUrl }), { skipHistory: true });
   };
   const updateLiveMeasurement = (measurement) => {
-    setState((current) => updateActiveBoard(current, (active) => ({ ...active, liveMeasurement: measurement })), { skipHistory: true });
+    setState((current) => ({
+      ...current,
+      boards: current.boards.map((item) => item.id === board.id ? { ...item, liveMeasurement: measurement } : item),
+    }), { skipHistory: true });
   };
   const toolLayer = {
     token: 'token',
@@ -956,7 +959,7 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
             onMoveDoor={moveDoor}
             onMoveDrawing={(id, dx, dy) => updateDrawing(id, offsetDrawing(board.drawings.find((drawing) => drawing.id === id), dx, dy))}
             onAddDrawing={addDrawing}
-            onMoveBackground={(patch) => updateBackground(patch)}
+            onMoveBackground={updateBackground}
             onAddLightReveal={addLightReveal}
             onAddLightWall={addLightWall}
             onMoveLightWall={moveLightWall}

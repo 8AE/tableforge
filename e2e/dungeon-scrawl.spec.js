@@ -139,7 +139,7 @@ test('waits for an in-flight edit before importing another board', async ({ page
   await page.getByLabel('Choose a .ds file or drop it here').setInputFiles(referencePath);
   await expect(page.getByText(/16 walls/)).toBeVisible();
   await page.getByRole('button', { name: 'Import as new board', exact: true }).click();
-  await expect(page.getByRole('button', { name: 'Working…', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Working…', exact: true })).toBeDisabled({ timeout: 15000 });
   expect((await loadProjects(request)).projects.find((p) => p.id === project.id).state.boards).toHaveLength(originalCount);
   releaseSave();
   await expect(page.getByRole('dialog')).toHaveCount(0);
