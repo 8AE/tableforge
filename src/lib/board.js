@@ -830,21 +830,151 @@ export function isPointNearWall(point, wall) {
   return Math.hypot(point.x - closest.x, point.y - closest.y) <= 0.28;
 }
 
+// Keep a few closed-door combinations for the current board and base walls.
+const visionWallCache = new Map();
+const layoutLimit = 6;
+const minimumOriginLimit = 32;
+const maximumOriginLimit = 96;
+const originMargin = 8;
+const polygonCharacterBudget = 16 * 1024 * 1024;
+let visionBoardId;
+let visionBaseWallKey;
+
+function remember(cache, key, value) {
+  cache.delete(key);
+  cache.set(key, value);
+}
+
+const geometryKey = (numbers) => numbers.map((value) => Object.is(value, -0) ? '-0' : String(value)).join(',');
+
+const makeVisionLayout = (segments) => ({
+  segments,
+  origins: new Map(),
+  originLimit: minimumOriginLimit,
+  characters: 0,
+});
+
+const unblockedLayout = makeVisionLayout(new Float64Array());
+// x1, y1, x2, y2, dx, dy, minX, maxX, minY, maxY
+const segmentStride = 10;
+
+function getVisionLayout(walls, tile, board) {
+  const endpoints = walls.map((wall) => wallEndpoints(wall, tile));
+  const keys = endpoints.map(({ x1, y1, x2, y2 }) => geometryKey([x1, y1, x2, y2]));
+  // Lighting scenes append closed doors to the base walls. Keep their layouts
+  // across door toggles, but release them on a board switch or a wall edit.
+  const baseWalls = board.lighting?.walls;
+  const hasBasePrefix = baseWalls?.every((wall, index) => wall === walls[index])
+    ?? walls.every((wall) => wall.sourceType === 'door');
+  const baseCount = hasBasePrefix ? (baseWalls?.length ?? 0) : walls.length;
+  const key = keys.join(',');
+  const baseKey = baseCount === keys.length ? key : keys.slice(0, baseCount).join(',');
+  if (visionBoardId !== board.id || visionBaseWallKey !== baseKey) {
+    visionWallCache.clear();
+    unblockedLayout.origins.clear();
+    unblockedLayout.originLimit = minimumOriginLimit;
+    unblockedLayout.characters = 0;
+    visionBoardId = board.id;
+    visionBaseWallKey = baseKey;
+  }
+  if (!walls.length) return unblockedLayout;
+
+  let layout = visionWallCache.get(key);
+  if (!layout) {
+    const segments = new Float64Array(endpoints.length * segmentStride);
+    endpoints.forEach(({ x1, y1, x2, y2 }, index) => {
+      segments.set([
+        x1, y1, x2, y2, x2 - x1, y2 - y1,
+        Math.min(x1, x2), Math.max(x1, x2), Math.min(y1, y2), Math.max(y1, y2),
+      ], index * segmentStride);
+    });
+    layout = makeVisionLayout(segments);
+  }
+  remember(visionWallCache, key, layout);
+  if (visionWallCache.size > layoutLimit) visionWallCache.delete(visionWallCache.keys().next().value);
+  return layout;
+}
+
+function trimVisionCache(layout) {
+  let characters = unblockedLayout.characters;
+  let current = layout === unblockedLayout;
+  for (const item of visionWallCache.values()) {
+    characters += item.characters;
+    if (item === layout) current = true;
+  }
+  if (current) {
+    for (const [key, oldest] of visionWallCache) {
+      if (characters <= polygonCharacterBudget || visionWallCache.size <= 1) break;
+      if (oldest === layout) continue;
+      characters -= oldest.characters;
+      visionWallCache.delete(key);
+    }
+  } else {
+    // A held caster may outlive its layout's membership in the cache.
+    characters = layout.characters;
+  }
+  const { origins, originLimit } = layout;
+  while (origins.size > originLimit || (origins.size && characters > polygonCharacterBudget)) {
+    const [key, oldest] = origins.entries().next().value;
+    origins.delete(key);
+    for (const points of oldest.values()) {
+      layout.characters -= points.length;
+      characters -= points.length;
+    }
+  }
+}
+
+export function createVisionPolygonCaster(walls, tile, board = {}, { unblocked = false } = {}) {
+  const layout = unblocked ? unblockedLayout : getVisionLayout(walls || [], tile, board);
+  const requestedOrigins = new Set();
+  const feetPerCell = boardFeetPerCell(board);
+  return (token, radiusFeet, cone = null) => {
+    const radius = (Number(radiusFeet) / feetPerCell) * tile;
+    if (!radius) return '';
+    const center = tokenCenter(token, board);
+    const origin = { x: center.x * tile, y: center.y * tile };
+    const originKey = geometryKey([origin.x, origin.y]);
+    // Grow before the current scene can evict the first origins in its own
+    // traversal. Keep the higher limit for the next traversal of this layout.
+    if (requestedOrigins.size < maximumOriginLimit) requestedOrigins.add(originKey);
+    layout.originLimit = Math.max(layout.originLimit, Math.min(maximumOriginLimit, requestedOrigins.size + originMargin));
+
+    const polygons = layout.origins.get(originKey) || new Map();
+    remember(layout.origins, originKey, polygons);
+    const polygonKey = geometryKey([radius, cone?.facing, cone?.width]);
+    let points = polygons.get(polygonKey);
+    if (points !== undefined) {
+      remember(polygons, polygonKey, points);
+      return points;
+    }
+    points = castVisionPolygon(origin, radius, cone, layout.segments);
+    polygons.set(polygonKey, points);
+    layout.characters += points.length;
+    // A viewer can have six sight polygons plus two carried-light radii.
+    if (polygons.size > 8) {
+      const [key, oldest] = polygons.entries().next().value;
+      polygons.delete(key);
+      layout.characters -= oldest.length;
+    }
+    trimVisionCache(layout);
+    return points;
+  };
+}
+
 /**
  * Ray-cast polygon around a token (or a light placed like one), clipped by
  * walls. `cone` ({ facing, width } in radians, facing measured like
  * Math.atan2 on screen) limits it to a wedge with its tip at the origin.
  */
 export function visionPolygonPoints(token, walls, tile, radiusFeet = token.visionFeet, board = {}, cone = null) {
-  const radius = (Number(radiusFeet) / boardFeetPerCell(board)) * tile;
-  if (!radius) return '';
+  return createVisionPolygonCaster(walls, tile, board)(token, radiusFeet, cone);
+}
 
-  const center = tokenCenter(token, board);
-  const origin = { x: center.x * tile, y: center.y * tile };
-  const wallSegments = (walls || []).map((wall) => wallEndpoints(wall, tile)).filter((wall) => (
-    Math.max(wall.x1, wall.x2) >= origin.x - radius && Math.min(wall.x1, wall.x2) <= origin.x + radius
-    && Math.max(wall.y1, wall.y2) >= origin.y - radius && Math.min(wall.y1, wall.y2) <= origin.y + radius
-  ));
+function castVisionPolygon(origin, radius, cone, segments) {
+  // Scratch data for this radius only. Retain the finished polygon and
+  // discard the origin-dependent intersection terms when the cast ends.
+  const wallTerms = new Float64Array(segments.length / segmentStride * 5);
+  let termCount = 0;
   const angles = [];
   const baseRayCount = 112;
 
@@ -854,20 +984,51 @@ export function visionPolygonPoints(token, walls, tile, radiusFeet = token.visio
   const isCone = cone && cone.width > 0 && cone.width < Math.PI * 2;
   const coneStart = isCone ? normalizeAngle(cone.facing - cone.width / 2) : 0;
   const coneOffset = (angle) => normalizeAngle(angle - coneStart);
+  const addEndpointRays = (x, y) => {
+    const angle = normalizeAngle(Math.atan2(y, x));
+    angles.push(angle - 0.0008, angle, angle + 0.0008);
+  };
+  const left = origin.x - radius;
+  const right = origin.x + radius;
+  const top = origin.y - radius;
+  const bottom = origin.y + radius;
+  for (let index = 0; index < segments.length; index += segmentStride) {
+    if (!(segments[index + 7] >= left && segments[index + 6] <= right
+      && segments[index + 9] >= top && segments[index + 8] <= bottom)) continue;
+    const ox = segments[index] - origin.x;
+    const oy = segments[index + 1] - origin.y;
+    const dx = segments[index + 4];
+    const dy = segments[index + 5];
+    wallTerms[termCount++] = dx;
+    wallTerms[termCount++] = dy;
+    wallTerms[termCount++] = ox;
+    wallTerms[termCount++] = oy;
+    wallTerms[termCount++] = ox * dy - oy * dx;
+    addEndpointRays(ox, oy);
+    addEndpointRays(segments[index + 2] - origin.x, segments[index + 3] - origin.y);
+  }
 
-  wallSegments.forEach((wall) => {
-    [
-      { x: wall.x1, y: wall.y1 },
-      { x: wall.x2, y: wall.y2 },
-    ].forEach((point) => {
-      const angle = normalizeAngle(Math.atan2(point.y - origin.y, point.x - origin.x));
-      angles.push(angle - 0.0008, angle, angle + 0.0008);
-    });
-  });
-
+  let previousAngle;
+  let previousPoint;
   const ray = (angle) => {
-    const distance = nearestWallDistance(origin, angle, radius, wallSegments);
-    return `${origin.x + Math.cos(angle) * distance},${origin.y + Math.sin(angle) * distance}`;
+    // Sorted angles can repeat where walls share ends. Preserve every output
+    // point while doing the intersection work just once for consecutive rays.
+    if (Object.is(angle, previousAngle)) return previousPoint;
+    const x = Math.cos(angle);
+    const y = Math.sin(angle);
+    let distance = radius;
+    for (let index = 0; index < termCount; index += 5) {
+      const denominator = x * wallTerms[index + 1] - y * wallTerms[index];
+      if (Math.abs(denominator) < 0.000001) continue;
+      const hit = wallTerms[index + 4] / denominator;
+      if (hit < 0 || hit > distance) continue;
+      const ratio = (wallTerms[index + 2] * y - wallTerms[index + 3] * x) / denominator;
+      if (ratio < 0 || ratio > 1) continue;
+      distance = Math.min(distance, hit);
+    }
+    previousAngle = angle;
+    previousPoint = `${origin.x + x * distance},${origin.y + y * distance}`;
+    return previousPoint;
   };
   if (isCone) {
     const offsets = [0, cone.width, ...angles.map(coneOffset).filter((offset) => offset < cone.width)];
@@ -900,13 +1061,16 @@ export function normalizePointLight(light = {}) {
 }
 
 export function pointLightPolygons(lights, walls, tile, board = {}) {
-  return (lights || []).map(normalizePointLight).filter((light) => light.kind !== 'darkness' && light.visible && light.intensity > 0 && light.radiusFeet > 0).flatMap((light) => {
-    // visionPolygonPoints accepts a token's top-left cell; source lights are
+  const sources = (lights || []).map(normalizePointLight).filter((light) => light.kind !== 'darkness' && light.visible && light.intensity > 0 && light.radiusFeet > 0);
+  if (!sources.length) return [];
+  const cast = createVisionPolygonCaster(walls, tile, board);
+  return sources.flatMap((light) => {
+    // The caster accepts a token's top-left cell; source lights are
     // stored at their actual centre, including fractional-cell coordinates.
     const origin = { x: light.x - 0.5, y: light.y - 0.5, size: 1 };
     return [
-      { id: `source-dim-${light.id}`, tone: 'dim', color: light.color, intensity: light.intensity, points: visionPolygonPoints(origin, walls, tile, light.radiusFeet, board) },
-      ...(light.brightFeet > 0 ? [{ id: `source-bright-${light.id}`, tone: 'bright', color: light.color, intensity: light.intensity, points: visionPolygonPoints(origin, walls, tile, light.brightFeet, board) }] : []),
+      { id: `source-dim-${light.id}`, tone: 'dim', color: light.color, intensity: light.intensity, points: cast(origin, light.radiusFeet) },
+      ...(light.brightFeet > 0 ? [{ id: `source-bright-${light.id}`, tone: 'bright', color: light.color, intensity: light.intensity, points: cast(origin, light.brightFeet) }] : []),
     ];
   });
 }
@@ -914,31 +1078,6 @@ export function pointLightPolygons(lights, walls, tile, board = {}) {
 function normalizeAngle(angle) {
   const turn = Math.PI * 2;
   return ((angle % turn) + turn) % turn;
-}
-
-function nearestWallDistance(origin, angle, radius, wallSegments) {
-  const ray = { x: Math.cos(angle), y: Math.sin(angle) };
-  return wallSegments.reduce((nearest, wall) => {
-    const hit = raySegmentDistance(origin, ray, wall);
-    return hit === null ? nearest : Math.min(nearest, hit);
-  }, radius);
-}
-
-function raySegmentDistance(origin, ray, wall) {
-  const segment = { x: wall.x2 - wall.x1, y: wall.y2 - wall.y1 };
-  const denominator = cross(ray, segment);
-  if (Math.abs(denominator) < 0.000001) return null;
-
-  const offset = { x: wall.x1 - origin.x, y: wall.y1 - origin.y };
-  const rayDistance = cross(offset, segment) / denominator;
-  const segmentRatio = cross(offset, ray) / denominator;
-
-  if (rayDistance < 0 || segmentRatio < 0 || segmentRatio > 1) return null;
-  return rayDistance;
-}
-
-function cross(a, b) {
-  return a.x * b.y - a.y * b.x;
 }
 
 export function isPointInDrawing(point, drawing) {
