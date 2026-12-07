@@ -836,26 +836,26 @@ export function BoardCanvas({
     ? [{ id: 'live-draw', type: 'path', points: drag.points, color: drawColor, strokeWidth: 4, layer: drawLayer }]
     : [];
   const liveShape = drag && ['square', 'circle', 'cone', 'shape', 'ruler', 'light', 'light-hide', 'wall'].includes(drag.type) ? drag : null;
-  const displayTokens = visibleTokens.map((token) => (
+  const displayTokens = useMemo(() => !drag ? visibleTokens : visibleTokens.map((token) => (
     drag?.type === 'token' ? token : isGroupEntityDrag(drag) && drag.group?.some((item) => item.type === 'token' && item.id === token.id)
       ? { ...token, x: token.x + (drag.dx || 0), y: token.y + (drag.dy || 0) }
       : token
-  ));
-  const displayDrawings = visibleDrawings.map((drawing) => (
+  )), [drag, visibleTokens]);
+  const displayDrawings = useMemo(() => !drag ? visibleDrawings : visibleDrawings.map((drawing) => (
     drag?.type === 'token' ? drawing : isGroupEntityDrag(drag) && drag.group?.some((item) => item.type === 'drawing' && item.id === drawing.id)
       ? { ...drawing, ...offsetDrawing(drawing, drag.dx || 0, drag.dy || 0) }
       : drag?.type === 'drawing' && drag.id === drawing.id ? { ...drawing, ...offsetDrawing(drawing, drag.dx, drag.dy) } : drawing
-  ));
+  )), [drag, visibleDrawings]);
   const displayWalls = lighting.walls.map((wall) => (
     drag?.type === 'token' ? wall : isGroupEntityDrag(drag) && drag.group?.some((item) => item.type === 'wall' && item.id === wall.id)
       ? offsetEntity(wall, 'wall', drag.dx || 0, drag.dy || 0)
       : drag?.type === 'wall-move' && drag.id === wall.id ? drag.preview : wall
   ));
-  const displayDoors = visibleDoors.map((door) => (
+  const displayDoors = useMemo(() => !drag ? visibleDoors : visibleDoors.map((door) => (
     drag?.type === 'token' ? door : isGroupEntityDrag(drag) && drag.group?.some((item) => item.type === 'door' && item.id === door.id)
       ? offsetEntity(door, 'door', drag.dx || 0, drag.dy || 0)
       : drag?.type === 'door' && drag.id === door.id ? drag.preview : door
-  ));
+  )), [drag, visibleDoors]);
   const tokenDragDelta = drag?.type === 'token' && drag.moved ? drag.placement?.pixelDelta : null;
   const followsTokenDrag = (type, id) => Boolean(tokenDragDelta && ((type === 'token' && drag.id === id) || drag.group?.some((item) => item.type === type && item.id === id)));
   const renderDraggedGroupItem = (type, item, rendered) => followsTokenDrag(type, item.id)
@@ -865,7 +865,7 @@ export function BoardCanvas({
     tokens: displayTokens,
     drawings: displayDrawings,
     doors: displayDoors,
-  }, tile, board);
+  }, tile, grid.mode);
   const liveMarquee = drag?.type === 'marquee' ? marqueeBounds(drag) : null;
 
   return (
@@ -1388,7 +1388,7 @@ function visibleTokensForLayer(tokens, activeLayer) {
   return [];
 }
 
-function useBoardObjectMotion(enabled, collections, tile, board) {
+function useBoardObjectMotion(enabled, { tokens, drawings, doors }, tile, gridMode) {
   const previousRef = useRef(null);
   const clearTimerRef = useRef(null);
   const [motion, setMotion] = useState(emptyMotionState);
@@ -1405,7 +1405,7 @@ function useBoardObjectMotion(enabled, collections, tile, board) {
       return undefined;
     }
 
-    const current = snapshotBoardObjects(collections, tile, board);
+    const current = snapshotBoardObjects({ tokens, drawings, doors }, tile, { tileSize: tile, gridMode });
     const previous = previousRef.current;
     previousRef.current = current;
 
@@ -1421,7 +1421,7 @@ function useBoardObjectMotion(enabled, collections, tile, board) {
       setMotion(emptyMotionState());
     }, 360);
     return undefined;
-  }, [enabled, collections.tokens, collections.drawings, collections.doors, tile, board]);
+  }, [enabled, tokens, drawings, doors, tile, gridMode]);
 
   return motion;
 }
@@ -1450,22 +1450,23 @@ function hasMotionState(state) {
   );
 }
 
+// Board edits replace items, so exiting animations can retain their old references.
 function snapshotBoardObjects(collections, tile, board) {
   return {
     tokens: snapshotById(collections.tokens, (token) => ({
       center: tokenCenterPixels(token, board),
-      item: cloneBoardObject(token),
+      item: token,
     })),
     drawings: snapshotById(collections.drawings, (drawing) => ({
       center: boundsCenter(selectableBounds(drawing, 'drawing'), tile),
-      item: cloneBoardObject(drawing),
+      item: drawing,
     })),
     doors: snapshotById(collections.doors, (door) => ({
       center: {
         x: door.position.x * tile,
         y: door.position.y * tile,
       },
-      item: cloneBoardObject(door),
+      item: door,
     })),
   };
 }
@@ -1520,11 +1521,6 @@ function boundsCenter(bounds, tile) {
     x: (bounds.x + bounds.w / 2) * tile,
     y: (bounds.y + bounds.h / 2) * tile,
   };
-}
-
-function cloneBoardObject(item) {
-  if (typeof structuredClone === 'function') return structuredClone(item);
-  return JSON.parse(JSON.stringify(item));
 }
 
 // Mask colours: white = seen. The paint operations come from the rules
