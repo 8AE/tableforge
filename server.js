@@ -282,12 +282,13 @@ async function readProject(projectId) {
   };
 }
 
-let lastProjectWriteMs = 0;
+const lastProjectWriteMs = new Map();
 
-function nextProjectUpdatedAt(existing) {
+function nextProjectUpdatedAt(projectId, existing) {
   // Distinguish writes within the same millisecond, including overlapping requests.
-  lastProjectWriteMs = Math.max(Date.now(), lastProjectWriteMs + 1, (Date.parse(existing?.updatedAt) || 0) + 1);
-  return new Date(lastProjectWriteMs).toISOString();
+  const next = Math.max(Date.now(), (lastProjectWriteMs.get(projectId) || 0) + 1, (Date.parse(existing?.updatedAt) || 0) + 1);
+  lastProjectWriteMs.set(projectId, next);
+  return new Date(next).toISOString();
 }
 
 async function writeProject(project) {
@@ -295,10 +296,10 @@ async function writeProject(project) {
   const existing = Array.isArray(project.assets) ? null : await readProject(project.id);
   const nextProject = {
     ...project,
-    // The process-wide floor covers every version this server has assigned.
+    // The per-project floor covers versions this server has assigned to this project.
     // The submitted timestamp also provides a floor for versions the client
     // has seen on disk, including versions from before this process started.
-    updatedAt: nextProjectUpdatedAt(existing || project),
+    updatedAt: nextProjectUpdatedAt(project.id, existing || project),
     assets: Array.isArray(project.assets) ? project.assets : existing?.assets || [],
   };
   await ensureProjectFolders(project.id);
@@ -542,6 +543,7 @@ app.get('/api/projects', async (request, response) => {
   // again on the next poll.
   const etag = await projectsETag();
   response.set('ETag', etag);
+  response.set('Cache-Control', 'no-cache');
   const validators = request.get('If-None-Match')?.split(',') || [];
   if (validators.some((value) => value.trim() === '*' || value.trim().replace(/^W\//, '') === etag.slice(2))) {
     response.status(304).end();
@@ -641,6 +643,7 @@ app.delete('/api/projects/:id', async (request, response) => {
     return;
   }
   await fs.rm(projectDir(request.params.id), { recursive: true, force: true });
+  lastProjectWriteMs.delete(request.params.id);
   const openProjectId = data.openProjectId === request.params.id ? null : data.openProjectId;
   await writeOpenProjectId(openProjectId);
   response.json({
@@ -735,7 +738,7 @@ app.post('/api/projects/import', importUpload.single('file'), async (request, re
     }
 
     await extractProjectArchive(archive, projectDir(project.id), {
-      ...project, updatedAt: nextProjectUpdatedAt(existingProject),
+      ...project, updatedAt: nextProjectUpdatedAt(project.id, existingProject),
     });
     await ensureProjectFolders(project.id);
     await writeOpenProjectId(project.id);

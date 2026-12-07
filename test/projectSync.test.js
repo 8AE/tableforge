@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeProject } from '../src/lib/board.js';
-import { mergeProjects } from '../src/lib/projectSync.js';
+import { mergeProjects, pollRequestEtag } from '../src/lib/projectSync.js';
 
 test('an unchanged payload preserves the projects array and skips migrating its contents', () => {
   const first = makeProject('First');
@@ -32,4 +32,24 @@ test('merge preserves a newer pending local save', () => {
   const older = { ...local, updatedAt: '2020-01-01T00:00:00.000Z' };
   assert.equal(mergeProjects(current, [older], local.id), current);
   assert.notEqual(mergeProjects(current, [older], null), current);
+});
+
+test('merge refreshes projects without timestamps', () => {
+  const local = makeProject('Before');
+  delete local.updatedAt;
+  const [merged] = mergeProjects([local], [{ ...local, name: 'After', state: {} }], null);
+  assert.equal(merged.name, 'After');
+  assert.ok(merged.state.boards.length);
+});
+
+test('polls reuse the validator only for the same pending save', () => {
+  const etag = 'W/"projects"';
+  const settled = { etag, pendingProjectId: null };
+  const pending = { etag, pendingProjectId: 'a' };
+  assert.equal(pollRequestEtag(null, null), null);
+  assert.equal(pollRequestEtag(settled, null), etag);
+  assert.equal(pollRequestEtag(pending, 'a'), etag);
+  assert.equal(pollRequestEtag(settled, 'a'), null);
+  assert.equal(pollRequestEtag(pending, 'b'), null);
+  assert.equal(pollRequestEtag(pending, null), null);
 });
