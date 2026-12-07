@@ -169,6 +169,7 @@ test('projects GET revalidates after writes and skips the body when unchanged', 
   const changed = async () => {
     const response = await poll();
     assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-cache');
     const next = response.headers.get('etag');
     assert.ok(next);
     assert.notEqual(next, etag);
@@ -178,6 +179,7 @@ test('projects GET revalidates after writes and skips the body when unchanged', 
   const unchanged = async () => {
     const response = await poll();
     assert.equal(response.status, 304);
+    assert.equal(response.headers.get('cache-control'), 'no-cache');
     assert.equal(response.headers.get('etag'), etag);
     assert.equal(await response.text(), '');
   };
@@ -227,4 +229,30 @@ test('projects GET revalidates after writes and skips the body when unchanged', 
   assert.equal(deleted.openProjectId, null);
   assert.ok(!deleted.projects.some(({ id }) => id === first.id));
   await unchanged();
+});
+
+test('project write timestamps are isolated by id and distinct across overlapping writes', async () => {
+  const first = makeProject('Future timestamp');
+  const second = makeProject('Independent timestamp');
+  const future = new Date(Date.now() + 86400000).toISOString();
+  const firstRoute = `/api/projects/${first.id}`;
+  assert.equal((await request('/api/projects', 'POST', first)).status, 201);
+  await fs.writeFile(path.join(dataDir, first.id, 'project.json'), JSON.stringify({ ...first, updatedAt: future }));
+
+  const writes = await Promise.all([first.name, 'Overlapping write'].map(async (name) => {
+    const response = await request(firstRoute, 'PUT', { ...first, name });
+    assert.equal(response.status, 200);
+    return (await response.json()).projects.find(({ id }) => id === first.id).updatedAt;
+  }));
+  assert.ok(writes.every((stamp) => stamp > future));
+  assert.notEqual(...writes);
+
+  const saved = await request('/api/projects', 'POST', second);
+  assert.equal(saved.status, 201);
+  assert.ok((await saved.json()).projects.find(({ id }) => id === second.id).updatedAt < future);
+
+  assert.equal((await request(firstRoute, 'DELETE')).status, 200);
+  const recreated = await request('/api/projects', 'POST', first);
+  assert.equal(recreated.status, 201);
+  assert.ok((await recreated.json()).projects.find(({ id }) => id === first.id).updatedAt < future);
 });

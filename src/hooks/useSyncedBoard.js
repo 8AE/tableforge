@@ -6,7 +6,7 @@ import { renderDungeonScrawlPng } from '../lib/dungeonScrawlImage';
 import { ImportError, requestImportJson } from '../lib/importErrors';
 import { makeInkarnateBoard } from '../lib/inkarnate';
 import { renderInkarnatePng } from '../lib/inkarnateImage';
-import { mergeProjects } from '../lib/projectSync';
+import { mergeProjects, pollRequestEtag } from '../lib/projectSync';
 
 function editedAt(project) {
   return new Date(Math.max(Date.now(), (Date.parse(project.updatedAt) || 0) + 1)).toISOString();
@@ -69,13 +69,12 @@ export function useSyncedBoard() {
     if (pollInFlightRef.current) return;
     pollInFlightRef.current = true;
     const revision = payloadRevisionRef.current;
-    const validator = pollValidatorRef.current;
-    // A pending save can mask server data. Recheck when that save settles.
-    const etag = validator?.pendingProjectId === pendingSaveRef.current ? validator.etag : null;
+    const etag = pollRequestEtag(pollValidatorRef.current, pendingSaveRef.current);
     try {
       const response = await fetch('/api/projects', {
         cache: 'no-store',
         headers: etag ? { 'If-None-Match': etag } : {},
+        signal: AbortSignal.timeout(10000),
       });
       if (response.status === 304 || revision !== payloadRevisionRef.current) return;
       if (!response.ok) throw new Error('Unable to fetch projects.');
