@@ -1,0 +1,55 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { makeProject } from '../src/lib/board.js';
+import { mergeProjects, pollRequestEtag } from '../src/lib/projectSync.js';
+
+test('an unchanged payload preserves the projects array and skips migrating its contents', () => {
+  const first = makeProject('First');
+  const second = makeProject('Second');
+  const current = [first, second];
+  const incoming = [first, second].map(({ id, updatedAt }) => ({
+    id,
+    updatedAt,
+    get state() { throw new Error('Unchanged project state was accessed'); },
+  }));
+  assert.equal(mergeProjects(current, incoming, null), current);
+});
+
+test('merge migrates changed projects and reuses unchanged ones in server order', () => {
+  const first = makeProject('First');
+  const second = makeProject('Second');
+  const changed = { ...first, updatedAt: '2020-01-01T00:00:00.000Z', state: {} };
+  const merged = mergeProjects([first, second], [{ ...second }, changed], null);
+  assert.equal(merged[0], second);
+  assert.equal(merged[1].updatedAt, changed.updatedAt);
+  assert.ok(merged[1].state.boards.length);
+  assert.deepEqual(mergeProjects(merged, [{ ...second }], null), [second]);
+});
+
+test('merge preserves a newer pending local save', () => {
+  const local = makeProject('Pending');
+  const current = [local];
+  const older = { ...local, updatedAt: '2020-01-01T00:00:00.000Z' };
+  assert.equal(mergeProjects(current, [older], local.id), current);
+  assert.notEqual(mergeProjects(current, [older], null), current);
+});
+
+test('merge refreshes projects without timestamps', () => {
+  const local = makeProject('Before');
+  delete local.updatedAt;
+  const [merged] = mergeProjects([local], [{ ...local, name: 'After', state: {} }], null);
+  assert.equal(merged.name, 'After');
+  assert.ok(merged.state.boards.length);
+});
+
+test('polls reuse the validator only for the same pending save', () => {
+  const etag = 'W/"projects"';
+  const settled = { etag, pendingProjectId: null };
+  const pending = { etag, pendingProjectId: 'a' };
+  assert.equal(pollRequestEtag(null, null), null);
+  assert.equal(pollRequestEtag(settled, null), etag);
+  assert.equal(pollRequestEtag(pending, 'a'), etag);
+  assert.equal(pollRequestEtag(settled, 'a'), null);
+  assert.equal(pollRequestEtag(pending, 'b'), null);
+  assert.equal(pollRequestEtag(pending, null), null);
+});
