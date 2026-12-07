@@ -8,11 +8,13 @@ import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { fitImageSize } from '../src/lib/imageSize.js';
 
-test('image dimensions fit the long edge without upscaling or rounding an edge to zero', () => {
-  assert.deepEqual(fitImageSize(8192, 5461, 4096), { width: 4096, height: 2731 });
-  assert.deepEqual(fitImageSize(1000, 5000, 4096), { width: 819, height: 4096 });
-  assert.deepEqual(fitImageSize(1, 10000, 4096), { width: 1, height: 4096 });
-  assert.deepEqual(fitImageSize(4096, 1200, 4096), { width: 4096, height: 1200 });
+test('image dimensions fit the pixel budget and long edge without upscaling', () => {
+  assert.deepEqual(fitImageSize(8000, 8000), { width: 4000, height: 4000 });
+  assert.deepEqual(fitImageSize(1000, 5000), { width: 1000, height: 5000 });
+  assert.deepEqual(fitImageSize(1000, 10000), { width: 819, height: 8192 });
+  assert.deepEqual(fitImageSize(1, 10000), { width: 1, height: 8192 });
+  const rounded = fitImageSize(8192, 5461);
+  assert.ok(rounded.width * rounded.height <= 16_000_000);
   assert.deepEqual(fitImageSize(64, 128, 192), { width: 64, height: 128 });
   assert.deepEqual(fitImageSize(768, 384, 192), { width: 192, height: 96 });
 });

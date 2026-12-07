@@ -27,6 +27,18 @@ const videoExtensions = new Set(['.mp4', '.webm', '.mov']);
 const immutableCacheControl = 'public, max-age=31536000, immutable';
 const assetHashPattern = /^sha256-([0-9a-f]{64})-/;
 
+// Keep the read and atomic write together for autosaves and asset uploads.
+const projectWrites = new Map();
+async function withProjectWrite(projectId, write) {
+  const pending = (projectWrites.get(projectId) || Promise.resolve()).catch(() => {}).then(write);
+  projectWrites.set(projectId, pending);
+  try {
+    return await pending;
+  } finally {
+    if (projectWrites.get(projectId) === pending) projectWrites.delete(projectId);
+  }
+}
+
 async function hashFile(filename) {
   const hash = createHash('sha256');
   for await (const chunk of createReadStream(filename)) hash.update(chunk);
@@ -172,7 +184,7 @@ function remoteAssetOriginalName(displayName, remotePathname, extension) {
   return sanitizeFilename(`${rawName}${extension && !supportedAssetExtension(rawName) ? extension : ''}`);
 }
 
-async function saveProjectAsset(project, file, fields = {}, { persist = true } = {}) {
+async function saveProjectAsset(project, file, fields = {}) {
   const bucket = getAssetBucket(file, fields.assetType);
   if (!bucket || !isAllowedAsset(file, bucket)) {
     const error = new ImportError('ASSET_UNSUPPORTED_FORMAT', 'Unsupported asset format. Use PNG, JPEG, WebP, MP3, WAV, MP4, WebM, or MOV.');
@@ -211,7 +223,6 @@ async function saveProjectAsset(project, file, fields = {}, { persist = true } =
     createdAt: new Date().toISOString(),
   };
   const assets = [...(project.assets || []), asset];
-  if (persist) await writeProject({ ...project, assets });
   return { asset, assets };
 }
 
@@ -534,7 +545,7 @@ app.post(['/api/dungeon-scrawl/import', '/api/inkarnate/import'], (request, resp
       project = makeProject(name);
       isNew = true;
     }
-    const media = await saveProjectAsset(project, { ...request.file, originalname: `${board.name}${extension}`, mimetype }, { name: board.name, category: 'map' }, { persist: false });
+    const media = await saveProjectAsset(project, { ...request.file, originalname: `${board.name}${extension}`, mimetype }, { name: board.name, category: 'map' });
     createdAsset = media.asset;
     board.background = { ...board.background, src: media.asset.path, type: 'image', opacity: 1, x: 0, y: 0, scale: 1, fitToBoard: true };
     const saved = await writeProject({
@@ -572,8 +583,7 @@ app.post('/api/projects', async (request, response) => {
 
 app.put('/api/projects/:id', async (request, response) => {
   const data = await readProjects();
-  const existing = await readProject(request.params.id);
-  if (!existing) {
+  if (!await projectExists(request.params.id)) {
     response.status(404).json({ error: 'Project not found.' });
     return;
   }
@@ -582,7 +592,7 @@ app.put('/api/projects/:id', async (request, response) => {
     return;
   }
   // Asset uploads maintain this list independently of board autosaves.
-  const savedProject = await writeProject({ ...request.body, id: request.params.id, assets: undefined });
+  const savedProject = await withProjectWrite(request.params.id, () => writeProject({ ...request.body, id: request.params.id, assets: undefined }));
   response.json({
     projects: data.projects.map((project) => project.id === request.params.id ? savedProject : project),
     openProjectId: data.openProjectId,
@@ -728,7 +738,7 @@ app.get('/api/projects/:projectId/assets', async (request, response) => {
 app.post('/api/projects/:projectId/assets', uploadProjectAssetFile, async (request, response) => {
   const uploadedFile = request.file?.path;
   const uploadedDir = uploadedFile ? path.dirname(uploadedFile) : null;
-  let stagedThumbnail;
+  let stagedAsset;
   let project;
   try {
     project = await readProject(request.params.projectId);
@@ -747,21 +757,23 @@ app.post('/api/projects/:projectId/assets', uploadProjectAssetFile, async (reque
     }
     const data = await saveProjectAsset(project, request.file, original
       ? { category: 'token-thumbnail', assetType: 'image' }
-      : request.body, { persist: !original });
-    if (original) {
-      stagedThumbnail = data.asset;
+      : request.body);
+    stagedAsset = data.asset;
+    data.assets = await withProjectWrite(project.id, async () => {
       const latest = await readProject(project.id);
-      if (!latest?.assets.some((asset) => asset.id === original.id)) {
+      if (!latest) throw new ImportError('CAMPAIGN_NOT_FOUND', 'The campaign was removed during upload.', { status: 404 });
+      if (original && !latest.assets.some((asset) => asset.id === original.id)) {
         throw new ImportError('TOKEN_ASSET_NOT_FOUND', 'The token asset was removed during upload.', { status: 404 });
       }
-      data.assets = latest.assets.map((asset) => asset.id === original.id ? { ...asset, thumbnail: stagedThumbnail.path } : asset);
-      data.assets.push(stagedThumbnail);
-      await writeProject({ ...latest, assets: data.assets });
-      stagedThumbnail = null;
-    }
+      const assets = original
+        ? latest.assets.map((asset) => asset.id === original.id ? { ...asset, thumbnail: stagedAsset.path } : asset)
+        : latest.assets;
+      return (await writeProject({ ...latest, assets: [...assets, stagedAsset] })).assets;
+    });
+    stagedAsset = null;
     response.status(201).json(data);
   } catch (error) {
-    if (stagedThumbnail) await removeImportedAssets(project, [stagedThumbnail]).catch(() => {});
+    if (stagedAsset) await removeImportedAssets(project, [stagedAsset]).catch(() => {});
     response.status(error.status || 400).json(remoteErrorBody(error));
   } finally {
     if (uploadedDir) await fs.rm(uploadedDir, { recursive: true, force: true }).catch(() => {});
@@ -779,7 +791,7 @@ async function downloadProjectImage(project, url, name, category, signal) {
   return saveProjectAsset(project, {
     originalname: remoteAssetOriginalName(name, new URL(image.url).pathname, image.extension),
     mimetype: image.mimeType, size: image.buffer.length, buffer: image.buffer,
-  }, { name, category, assetType: 'image' }, { persist: false });
+  }, { name, category, assetType: 'image' });
 }
 
 async function removeImportedAssets(project, assets) {

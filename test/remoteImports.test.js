@@ -156,6 +156,34 @@ test('tokens save real local artwork, reject corrupt downloads, prevent duplicat
   assert.deepEqual(Buffer.from(await (await request(result.token.image)).arrayBuffer()), png);
 });
 
+test('board autosaves preserve token art and thumbnail uploads', async () => {
+  const project = makeProject('Concurrent asset uploads');
+  assert.equal((await request('/api/projects', 'POST', project)).status, 201);
+  const projectPath = `/api/projects/${project.id}`;
+  const staleSave = { ...project, assets: [] };
+  const upload = (filename, thumbnailFor) => {
+    const form = new FormData();
+    form.append('file', new Blob([png], { type: 'image/png' }), filename);
+    form.append('category', 'token');
+    if (thumbnailFor) form.append('thumbnailFor', thumbnailFor);
+    return fetch(`${host}${projectPath}/assets`, { method: 'POST', body: form });
+  };
+  const [artResponse, firstSave] = await Promise.all([
+    upload('art.png'), request(projectPath, 'PUT', staleSave),
+  ]);
+  assert.equal(artResponse.status, 201);
+  assert.equal(firstSave.status, 200);
+  const { asset: art } = await artResponse.json();
+  const [thumbResponse, secondSave] = await Promise.all([
+    upload('thumb.png', art.id), request(projectPath, 'PUT', staleSave),
+  ]);
+  assert.equal(thumbResponse.status, 201);
+  assert.equal(secondSave.status, 200);
+  const { asset: thumb } = await thumbResponse.json();
+  const { assets } = await (await request(`${projectPath}/assets`)).json();
+  assert.deepEqual(assets, [{ ...art, thumbnail: thumb.path }, thumb]);
+});
+
 test('other project assets still upload and expose actionable errors for unsupported formats', async () => {
   const project = (await projects())[0];
   const form = new FormData(); form.append('file', new Blob([png], { type: 'image/png' }), 'reference.png'); form.append('category', 'image');

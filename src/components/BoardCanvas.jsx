@@ -1010,7 +1010,8 @@ export function BoardCanvas({
               : sourceBox;
             const isVehicle = token.tokenKind === 'vehicle';
             const fullImage = (isVehicle && token.vehicle?.backgroundImage) || token.image;
-            const thumbnail = fullImage === token.image ? token.thumbnail : '';
+            const renderedEdge = Math.max(sourceBox.width, sourceBox.height) * scale * window.devicePixelRatio;
+            const thumbnail = !isVehicle && renderedEdge <= 192 ? token.thumbnail : '';
             const fallBackToFullImage = thumbnail ? (event) => {
               const image = event.currentTarget;
               if (image.getAttribute('src') !== fullImage) image.src = fullImage;

@@ -100,7 +100,7 @@ test('player rotate buttons name the direction they turn', async ({ page, reques
   await expect(board).toHaveAttribute('style', /rotate\(0deg\)/);
 });
 
-test('token artwork uploads a separate thumbnail and renders it on the board', async ({ page, request }) => {
+test('token artwork uses the thumbnail at 1x and full art at high player zoom', async ({ page, request, context }) => {
   const project = makeProject('Token artwork campaign');
   project.state.boards[0].tokens = [
     { id: 'portrait', x: 2, y: 2, label: 'Portrait', layer: 'player', size: 1, visible: true },
@@ -138,4 +138,18 @@ test('token artwork uploads a separate thumbnail and renders it on the board', a
   const full = assets.find((asset) => asset.category === 'token');
   expect(full.thumbnail).toBe(rendered.path);
   expect((await (await request.get(full.path)).body()).equals(Buffer.from(original, 'base64'))).toBe(true);
+
+  const player = await context.newPage();
+  await player.goto('/?view=player');
+  const playerArt = player.locator('.map-token[title="Portrait (player)"] img');
+  await expect(player.getByRole('button', { name: /Zoom 100 percent/ })).toBeVisible();
+  await expect(playerArt).toHaveAttribute('src', full.thumbnail);
+  const zoomIn = player.getByRole('button', { name: 'Zoom in', exact: true });
+  for (let i = 0; i < 9; i += 1) await zoomIn.click();
+  await expect(playerArt).toHaveAttribute('src', full.path);
+  expect(await playerArt.evaluate(async (image) => {
+    await image.decode();
+    return image.naturalWidth;
+  })).toBe(600);
+  await player.close();
 });

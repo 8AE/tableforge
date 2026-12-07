@@ -55,7 +55,7 @@ function tokenVisionText(token) {
 function TokenPreview({ token }) {
   return (
     <span className={`library-token-preview ${token.image ? 'has-image' : ''}`} style={{ backgroundColor: token.image ? 'transparent' : token.color }}>
-      {token.image ? <img decoding="async" src={token.image} alt="" /> : token.label.slice(0, 2)}
+      {token.image ? <img decoding="async" src={token.thumbnail || token.image} onError={(event) => { if (event.currentTarget.getAttribute('src') !== token.image) event.currentTarget.src = token.image; }} alt="" /> : token.label.slice(0, 2)}
     </span>
   );
 }
@@ -81,7 +81,7 @@ function ImagePickerRow({ token, imageAssets, isUploadingAsset, onUploadImage, o
           <div className="asset-picker-grid">
             {imageAssets.map((asset) => (
               <button key={asset.id} title={`Use ${asset.name}`} onClick={() => onApplyImage(asset.path, asset.thumbnail)}>
-                <img decoding="async" src={asset.path} alt="" />
+                <img decoding="async" src={asset.thumbnail || asset.path} onError={(event) => { if (event.currentTarget.getAttribute('src') !== asset.path) event.currentTarget.src = asset.path; }} alt="" />
                 <span>{asset.name}</span>
               </button>
             ))}

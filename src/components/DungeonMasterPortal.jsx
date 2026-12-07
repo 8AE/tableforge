@@ -294,7 +294,7 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
 
     const isImage = /\.(png|jpe?g|webp)$/i.test(file.name);
     const upload = category === 'map' && isImage
-      ? await prepareUploadedImage(file, 4096, { keepOriginal: true })
+      ? await prepareUploadedImage(file, undefined, { keepOriginal: true })
       : file;
     const { asset } = await uploadFile(upload);
     if (category === 'token' && asset.type === 'image') {
@@ -1070,7 +1070,7 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
             {assets.filter((asset) => asset.category !== 'token-thumbnail').map((asset) => (
               <div className="project-asset-card" key={asset.id}>
                 <div className="project-asset-preview">
-                  {asset.type === 'image' && <img decoding="async" src={asset.path} alt="" />}
+                  {asset.type === 'image' && <img decoding="async" src={asset.thumbnail || asset.path} onError={(event) => { if (event.currentTarget.getAttribute('src') !== asset.path) event.currentTarget.src = asset.path; }} alt="" />}
                   {asset.type === 'video' && <video src={asset.path} muted playsInline preload="metadata" />}
                   {asset.type === 'audio' && <Music size={22} />}
                 </div>
@@ -1142,7 +1142,7 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
               <div className="asset-picker-grid">
                 {backgroundAssets.map((asset) => (
                   <button key={asset.id} title={`Use ${asset.name} as the active board background`} onClick={() => useAssetAsMap(asset)}>
-                    {asset.type === 'video' ? <video src={asset.path} muted playsInline preload="metadata" /> : <img decoding="async" src={asset.path} alt="" />}
+                    {asset.type === 'video' ? <video src={asset.path} muted playsInline preload="metadata" /> : <img decoding="async" src={asset.thumbnail || asset.path} onError={(event) => { if (event.currentTarget.getAttribute('src') !== asset.path) event.currentTarget.src = asset.path; }} alt="" />}
                     <span>{asset.name}</span>
                   </button>
                 ))}
@@ -1331,7 +1331,7 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
                 <div className="asset-picker-grid">
                   {imageAssets.map((asset) => (
                     <button key={asset.id} title={`Use ${asset.name} for this token`} onClick={() => useAssetForSelectedToken(asset)}>
-                      <img decoding="async" src={asset.path} alt="" />
+                      <img decoding="async" src={asset.thumbnail || asset.path} onError={(event) => { if (event.currentTarget.getAttribute('src') !== asset.path) event.currentTarget.src = asset.path; }} alt="" />
                       <span>{asset.name}</span>
                     </button>
                   ))}

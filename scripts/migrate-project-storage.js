@@ -35,7 +35,7 @@ async function writeJsonAtomic(file, data) {
 
 async function migrate() {
   if (!await pathExists(legacyFile)) {
-    console.log('No legacy data/projects.json file found. Nothing to migrate.');
+    console.log(`No legacy project file found at ${legacyFile}. Nothing to migrate.`);
     return;
   }
 
@@ -75,7 +75,7 @@ async function migrate() {
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const backupFile = path.join(dataDir, `projects.legacy-${stamp}.json`);
   await fs.rename(legacyFile, backupFile);
-  console.log(`Migrated ${projects.length} project(s). Legacy file moved to ${path.relative(rootDir, backupFile)}.`);
+  console.log(`Migrated ${projects.length} project(s). Legacy file moved to ${backupFile}.`);
 }
 
 migrate().catch((error) => {
