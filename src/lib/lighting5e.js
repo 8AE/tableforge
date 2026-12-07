@@ -211,8 +211,8 @@ const RANGE_EPSILON_FEET = 0.01;
 
 function rangePolygon(id, origin, cast, rangeFeet, extra = {}, cone = null) {
   if (!(rangeFeet > 0)) return null;
-  const points = cast(origin, rangeFeet * CIRCUMSCRIBE + RANGE_EPSILON_FEET, cone);
-  return points ? { id, points, parsed: parsePolygon(points), ...extra } : null;
+  const polygon = cast(origin, rangeFeet * CIRCUMSCRIBE + RANGE_EPSILON_FEET, cone);
+  return polygon ? { id, ...polygon, ...extra } : null;
 }
 
 /**
@@ -330,9 +330,16 @@ const isHiddenCarrier = (token) => !isPartyViewer(token) && (token.layer === 'dm
  * shows are then let in, and the dispels are worked out again if that
  * changes anything.
  */
-export function buildLightingScene({ board, tile, walls = lightBlockingWalls(board), viewerTokens, player = '' }) {
-  const cast = createVisionPolygonCaster(walls, tile, board);
-  const castUnblocked = createVisionPolygonCaster([], tile, board);
+export function buildLightingScene({
+  board, tile, walls = lightBlockingWalls(board), viewerTokens, player = '',
+  createCaster = createVisionPolygonCaster, parsePoints = parsePolygon,
+}) {
+  const withParsedPoints = (cast) => (token, radius, cone) => {
+    const points = cast(token, radius, cone);
+    return points ? { points, parsed: parsePoints(points) } : null;
+  };
+  const cast = withParsedPoints(createCaster(walls, tile, board));
+  const castUnblocked = withParsedPoints(createCaster([], tile, board, { unblocked: true }));
   const base = (dispelled) => assembleScene({ board, tile, cast, castUnblocked, viewerTokens, player, dispelled });
   let dispelled = resolveSpellDispels(board, (token) => !isHiddenCarrier(token));
   let stage = base(dispelled);
@@ -623,8 +630,8 @@ export function lightingSignature(board = {}, tile = Number(board.tileSize) || 4
     normalizePartyVision(lighting.partyVision),
     (lighting.lights || []).map((light) => [light.id, light.kind, light.x, light.y, light.radiusFeet, light.brightFeet, light.visible, light.intensity, light.color, light.coneDegrees, light.facingDegrees, light.spellLevel]),
     lighting.reveals || [], lighting.hiddenReveals || [],
-    // Invisibility changes invalidate the mask key. Awareness still samples
-    // non-participants live, so their positions stay out of the signature.
+    // Track which tokens are invisible. Awareness samples non-participant
+    // positions from the current board, so those positions stay out of the signature.
     tokens.filter((token) => token.invisible).map((token) => token.id),
     participants.map((token) => [
       token.id, token.x, token.y, token.size, token.tokenKind, token.tokenKind === 'vehicle' ? tokenFootprint(token) : null,
@@ -642,18 +649,34 @@ function hashString(text) {
 
 const sceneCache = new Map();
 const SCENE_CACHE_SIZE = 8;
+let sceneBoardId;
+let previousParsed = new Map();
 
 /**
  * The one lighting scene for a board, shared by the canvas and the sidebar.
- * Pure and cached by lightingSignature(); `key` changes only when the
- * geometry does (the canvas uses it for fresh SVG mask ids).
+ * Cached by the lighting signature and applicable player. The canvas uses
+ * a hash of that cache key for its SVG mask ids.
  */
 export function getLightingScene(board = {}, tile = Number(board.tileSize) || 42, player = '') {
+  if (sceneBoardId !== board.id) {
+    sceneCache.clear();
+    previousParsed.clear();
+    sceneBoardId = board.id;
+  }
   const viewerKey = normalizePartyVision(board.lighting?.partyVision) === 'per-player' && typeof player === 'string' ? nameKey(player) : '';
   const signature = `${lightingSignature(board, tile, player)}|${viewerKey}`;
   const cached = sceneCache.get(signature);
   if (cached) return cached;
-  const scene = { ...buildLightingScene({ board, tile, player }), key: hashString(signature) };
+  // During a drag most polygons are unchanged. Share their parsed coordinates
+  // across scene builds and keep the lookup for only the most recent build.
+  const parsed = new Map();
+  const parsePoints = (points) => {
+    const coordinates = parsed.get(points) ?? previousParsed.get(points) ?? parsePolygon(points);
+    parsed.set(points, coordinates);
+    return coordinates;
+  };
+  const scene = { ...buildLightingScene({ board, tile, player, parsePoints }), key: hashString(signature) };
+  previousParsed = parsed;
   sceneCache.set(signature, scene);
   if (sceneCache.size > SCENE_CACHE_SIZE) sceneCache.delete(sceneCache.keys().next().value);
   return scene;
