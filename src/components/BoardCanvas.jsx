@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Minus, Plus, Scan } from 'lucide-react';
 import { shouldKeepStrokePoint, simplifyStroke, STROKE_SIMPLIFICATION_EPSILON } from '../lib/strokes';
 import { getTokenDragPlacement } from '../lib/tokenDrag';
+import { useDevicePixelRatio } from '../hooks/useDevicePixelRatio';
 import { doorPerception, doorWall, getLightingScene, isPartyViewer, lightingMaskRecipe, tokenAwareness } from '../lib/lighting5e';
 import {
   boardPixelSize,
@@ -90,6 +91,7 @@ export function BoardCanvas({
   };
   const [zoom, setZoom] = useState(1);
   const [autoFit, setAutoFit] = useState(fitToViewport);
+  const devicePixelRatio = useDevicePixelRatio();
   const zoomAnchorRef = useRef(null);
   const tile = board.tileSize;
   const boardSize = boardPixelSize(board);
@@ -972,6 +974,7 @@ export function BoardCanvas({
               />
             ) : (
               <img
+                decoding="async"
                 className="board-background"
                 src={background.src}
                 alt=""
@@ -1043,6 +1046,13 @@ export function BoardCanvas({
             const vehiclePreview = drag?.id === token.id ? drag.vehicleImagePatch : null;
             const vehicleImage = token.vehicle?.backgroundImage || token.image;
             const isVehicle = token.tokenKind === 'vehicle';
+            const fullImage = token.image;
+            const renderedEdge = Math.max(tokenBox.width, tokenBox.height) * scale * devicePixelRatio;
+            const thumbnail = !isVehicle && renderedEdge <= 192 ? token.thumbnail : '';
+            const fallBackToFullImage = thumbnail ? (event) => {
+              const image = event.currentTarget;
+              if (image.getAttribute('src') !== fullImage) image.src = fullImage;
+            } : undefined;
             const isHexToken = token.tokenKind === 'hex50';
             const vehicleRotation = token.vehicle?.rotation || 0;
             const vehicleRotatesSideways = vehicleRotation === 90 || vehicleRotation === 270;
@@ -1106,6 +1116,7 @@ export function BoardCanvas({
                     <span className="vehicle-token-surface">
                       {vehicleImage && (
                         <img
+                          decoding="async"
                           className="vehicle-token-image"
                           src={vehicleImage}
                           alt=""
@@ -1117,7 +1128,7 @@ export function BoardCanvas({
                     {view === 'dm' && <span className="vehicle-token-grid" />}
                   </span>
                 </>
-              ) : token.image ? <img src={token.image} alt="" draggable="false" /> : <span className="token-label">{token.label}</span>}
+              ) : fullImage ? <img decoding="async" src={thumbnail || fullImage} onError={fallBackToFullImage} alt="" draggable="false" /> : <span className="token-label">{token.label}</span>}
             </button>
             );
           })}

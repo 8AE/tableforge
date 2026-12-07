@@ -61,3 +61,37 @@ test('polls reuse the validator only for the same pending save', () => {
   assert.equal(pollRequestEtag(pending, 'b'), null);
   assert.equal(pollRequestEtag(pending, null), null);
 });
+
+test('merge returns a new project after an asset upload bumps updatedAt', () => {
+  const local = { id: 'p1', name: 'Campaign', updatedAt: '2026-12-06T10:00:00.000Z', assets: [], state: makeProject('Campaign').state };
+  const current = [local];
+  const uploaded = { ...local, updatedAt: '2026-12-06T10:00:01.000Z', assets: [{ id: 'asset-1', path: '/api/projects/p1/assets/images/a.png' }] };
+  const next = mergeProjects(current, [uploaded], null);
+  assert.notEqual(next, current);
+  assert.notEqual(next[0], local);
+  assert.deepEqual(next[0].assets, uploaded.assets);
+  assert.equal(next[0].updatedAt, uploaded.updatedAt);
+});
+
+test('merge keeps a pending local edit when an upload bumps the server stamp', () => {
+  const base = makeProject('Campaign');
+  const local = {
+    ...base,
+    updatedAt: '2026-12-06T10:00:00.000Z',
+    assets: [],
+    state: { ...base.state, boards: [{ ...base.state.boards[0], name: 'Edited board' }] },
+  };
+  const incoming = {
+    ...base,
+    updatedAt: '2026-12-06T10:00:01.000Z',
+    assets: [{ id: 'asset-1', path: '/api/projects/p1/assets/images/a.png' }],
+  };
+  const [merged] = mergeProjects([local], [incoming], local.id);
+  assert.equal(merged.state, local.state);
+  assert.equal(merged.state.boards[0].name, 'Edited board');
+  assert.deepEqual(merged.assets, incoming.assets);
+  assert.equal(merged.updatedAt, incoming.updatedAt);
+  const [replaced] = mergeProjects([local], [incoming], null);
+  assert.equal(replaced.state.boards[0].name, base.state.boards[0].name);
+  assert.deepEqual(replaced.assets, incoming.assets);
+});

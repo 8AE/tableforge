@@ -200,6 +200,7 @@ function readPage(page, nodes, assets, getGeometry, filename, index) {
   if (walls.length > 4000 || lights.length > 64) fail('This map exceeds the lighting limit (4,000 wall segments or 64 lights). Simplify it before importing.');
   if (page.texture?.enabled || page.backgroundTexture?.enabled) warnings.add('Dungeon Scrawl’s paper texture is approximated by its saved background colour.');
   const map = { id: page.id, name: page.name?.trim() || filename.replace(/\.ds$/i, '') || `Map ${index + 1}`, columns, rows, cell, origin, walls, doors, lights, warnings: [], imageCount: entries.filter((entry) => entry.asset).length };
+  map.opaqueBackground = opacity(page.background?.colour?.alpha) === 1;
   map.svg = renderPage(page, entries, nodes, map, warnings);
   map.warnings = [...warnings];
   return map;
@@ -302,7 +303,7 @@ function renderPage(page, entries, nodes, map, warnings) {
       case 'ASSET': {
         const { asset } = entry;
         const scale = asset.asset.scale || [1, 1];
-        content = `<image href="${escapeXml(asset.data)}" width="${asset.asset.dimensions[0]}" height="${asset.asset.dimensions[1]}" transform="scale(${scale.map(number).join(' ')})"/>`;
+        content = `<image decoding="async" href="${escapeXml(asset.data)}" width="${asset.asset.dimensions[0]}" height="${asset.asset.dimensions[1]}" transform="scale(${scale.map(number).join(' ')})"/>`;
         break;
       }
       case 'TEXT': {

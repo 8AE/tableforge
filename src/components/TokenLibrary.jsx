@@ -55,7 +55,7 @@ function tokenVisionText(token) {
 function TokenPreview({ token }) {
   return (
     <span className={`library-token-preview ${token.image ? 'has-image' : ''}`} style={{ backgroundColor: token.image ? 'transparent' : token.color }}>
-      {token.image ? <img src={token.image} alt="" /> : token.label.slice(0, 2)}
+      {token.image ? <img decoding="async" src={token.thumbnail || token.image} onError={(event) => { if (event.currentTarget.getAttribute('src') !== token.image) event.currentTarget.src = token.image; }} alt="" /> : token.label.slice(0, 2)}
     </span>
   );
 }
@@ -66,22 +66,22 @@ function ImagePickerRow({ token, imageAssets, isUploadingAsset, onUploadImage, o
     <>
       {token.image && (
         <div className="selected-asset-row">
-          <img src={token.image} alt="" />
+          <img decoding="async" src={token.image} alt="" />
           <button className="command" onClick={() => onApplyImage('')}>Clear token image</button>
         </div>
       )}
       <label className="file-button">
         <Image size={16} />
         {isUploadingAsset ? 'Uploading image...' : isVehicle ? 'Vehicle background' : token.tokenKind === 'hex50' ? '50 ft token image' : 'Token image'}
-        <input type="file" accept="image/*" onChange={(event) => onUploadImage(event, (asset) => onApplyImage(asset.path))} />
+        <input type="file" accept="image/*" onChange={(event) => onUploadImage(event, (asset) => onApplyImage(asset.path, asset.thumbnail))} />
       </label>
       {imageAssets.length > 0 && (
         <details className="asset-picker">
           <summary>Pick image from project assets</summary>
           <div className="asset-picker-grid">
             {imageAssets.map((asset) => (
-              <button key={asset.id} title={`Use ${asset.name}`} onClick={() => onApplyImage(asset.path)}>
-                <img src={asset.path} alt="" />
+              <button key={asset.id} title={`Use ${asset.name}`} onClick={() => onApplyImage(asset.path, asset.thumbnail)}>
+                <img decoding="async" src={asset.thumbnail || asset.path} onError={(event) => { if (event.currentTarget.getAttribute('src') !== asset.path) event.currentTarget.src = asset.path; }} alt="" />
                 <span>{asset.name}</span>
               </button>
             ))}
@@ -393,7 +393,7 @@ export function TokenLibraryModal({
                           <td>
                             <div className="token-cell">
                               <span className={`library-token-preview ${result.image && !previewErrors.has(result.key) ? 'has-image' : ''}`} style={{ backgroundColor: result.image ? 'transparent' : monsterTypeColor(result.type) }}>
-                                {result.image && !previewErrors.has(result.key) ? <img src={`/api/5etools/image?url=${encodeURIComponent(result.image)}`} alt="" loading="lazy" onError={() => setPreviewErrors((keys) => new Set([...keys, result.key]))} /> : result.name.slice(0, 2)}
+                                {result.image && !previewErrors.has(result.key) ? <img decoding="async" src={`/api/5etools/image?url=${encodeURIComponent(result.image)}`} alt="" loading="lazy" onError={() => setPreviewErrors((keys) => new Set([...keys, result.key]))} /> : result.name.slice(0, 2)}
                               </span>
                               <div>
                                 <strong>{result.name}</strong>
@@ -506,9 +506,9 @@ function TokenEditModal({ token, imageAssets, isUploadingAsset, onUploadImage, o
             imageAssets={imageAssets}
             isUploadingAsset={isUploadingAsset}
             onUploadImage={onUploadImage}
-            onApplyImage={(path) => onUpdate(token.tokenKind === 'vehicle'
-              ? { image: path, vehicle: { ...(token.vehicle || {}), backgroundImage: path } }
-              : { image: path })}
+            onApplyImage={(path, thumbnail = '') => onUpdate(token.tokenKind === 'vehicle'
+              ? { image: path, thumbnail, vehicle: { ...(token.vehicle || {}), backgroundImage: path } }
+              : { image: path, thumbnail })}
           />
           <div className="split">
             <label>
@@ -540,6 +540,7 @@ export function TokenCreateModal({ board, initialDraft, imageAssets, isUploading
       size: Number(base.size) || 1,
       tokenKind: hexBoard ? 'hex50' : base.tokenKind === 'vehicle' ? 'vehicle' : 'creature',
       image: base.image || '',
+      thumbnail: base.thumbnail || '',
       vehicle: {
         width: Number(base.vehicle?.width) || 4,
         height: Number(base.vehicle?.height) || 3,
@@ -634,7 +635,7 @@ export function TokenCreateModal({ board, initialDraft, imageAssets, isUploading
             imageAssets={imageAssets}
             isUploadingAsset={isUploadingAsset}
             onUploadImage={onUploadImage}
-            onApplyImage={(path) => setDraft({ ...draft, image: path, vehicle: { ...draft.vehicle, backgroundImage: path } })}
+            onApplyImage={(path, thumbnail = '') => setDraft({ ...draft, image: path, thumbnail, vehicle: { ...draft.vehicle, backgroundImage: path } })}
           />
         </div>
         <div className="popup-modal-actions">

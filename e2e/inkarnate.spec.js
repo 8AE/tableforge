@@ -3,17 +3,18 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync, gzipSync, strFromU8, strToU8, unzipSync } from 'fflate';
 
+const previewTimeout = 15_000;
 const referencePath = fileURLToPath(new URL('../test/fixtures/inkarnate-reference.ink', import.meta.url));
 const source = JSON.parse(strFromU8(gunzipSync(fs.readFileSync(referencePath))));
 const loadProjects = async (request) => (await request.get('/api/projects')).json();
 test.describe.configure({ mode: 'serial' });
 
-test('imports the real forest backup with exact artwork, grid and tree blockers; persists and exports it', async ({ page, request, context }, testInfo) => {
+test('imports the real forest backup with pixel-faithful artwork, grid and tree blockers; persists and exports it', async ({ page, request, context }, testInfo) => {
   const errors = []; page.on('pageerror', (error) => errors.push(error.message));
   await page.goto('/');
   await page.getByRole('button', { name: 'Import Inkarnate (.ink)', exact: true }).click();
   await page.getByLabel('Choose an .ink file or drop it here').setInputFiles(referencePath);
-  await expect(page.getByText(/40 × 30 cells · 0 saved wall segments · 17 estimated blockers · 0 estimated lights/)).toBeVisible();
+  await expect(page.getByText(/40 × 30 cells · 0 saved wall segments · 17 estimated blockers · 0 estimated lights/)).toBeVisible({ timeout: previewTimeout });
   await page.locator('.inkarnate-preview').screenshot({ path: testInfo.outputPath('inkarnate-preview.png') });
   await page.getByLabel('Estimate blockers and lights from stamps').uncheck();
   await expect(page.getByText(/0 estimated blockers · 0 estimated lights/)).toBeVisible();
@@ -32,9 +33,12 @@ test('imports the real forest backup with exact artwork, grid and tree blockers;
   expect(board.lighting.lights).toHaveLength(0);
   expect(board.lighting.enabled).toBe(true);
   expect(project.assets).toHaveLength(1);
-  const png = await (await request.get(board.background.src)).body();
-  expect(png.equals(Buffer.from(source.preview.split(',')[1], 'base64'))).toBe(true);
-  fs.writeFileSync(testInfo.outputPath('inkarnate-board.png'), png);
+  const background = await request.get(board.background.src);
+  expect(background.headers()['content-type']).toBe('image/png');
+  const artwork = await background.body();
+  // An opaque-alpha PNG that already fills the board is stored as-is.
+  expect(artwork.equals(Buffer.from(source.preview.slice('data:image/png;base64,'.length), 'base64'))).toBe(true);
+  fs.writeFileSync(testInfo.outputPath('inkarnate-board.png'), artwork);
   await page.reload();
   await page.getByRole('button', { name: project.name, exact: true }).click();
   await expect(page.locator('.board-background')).toHaveAttribute('src', board.background.src);
@@ -42,12 +46,12 @@ test('imports the real forest backup with exact artwork, grid and tree blockers;
   const exported = await request.get(`/api/projects/${project.id}/export`);
   expect(exported.ok()).toBe(true);
   const archive = unzipSync(await exported.body());
-  expect(Object.keys(archive).filter((key) => key.endsWith('.png'))).toHaveLength(1);
+  expect(Object.keys(archive).filter((key) => /^assets\/images\/.+/.test(key))).toHaveLength(1);
   expect(JSON.parse(strFromU8(archive['project.json'])).state.boards[0].lighting.walls).toHaveLength(136);
   await request.delete(`/api/projects/${project.id}`);
   const restored = await request.post('/api/projects/import', { multipart: { file: { name: 'forest.zip', mimeType: 'application/zip', buffer: await exported.body() } } });
   expect(restored.status()).toBe(201);
-  expect((await (await request.get(board.background.src)).body()).equals(png)).toBe(true);
+  expect((await (await request.get(board.background.src)).body()).equals(artwork)).toBe(true);
 
   // A player token sees the forest through real visibility geometry.
   project.state.boards[0].tokens = [{ id: 'forest-hero', x: 12.5, y: 9.5, label: 'Scout', size: 1, layer: 'player', visible: true, visionEnabled: true, visionBrightFeet: 50, visionDimFeet: 50 }];
@@ -63,6 +67,52 @@ test('imports the real forest backup with exact artwork, grid and tree blockers;
   expect(errors).toEqual([]);
 });
 
+test('a re-encoded Inkarnate map stays lossless where the artwork lands', async ({ page, request }) => {
+  // 30 columns leave a half-cell strip below the artwork, so the import must
+  // re-encode onto a padded canvas instead of storing the original PNG.
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Import Inkarnate (.ink)', exact: true }).click();
+  await page.getByLabel('Choose an .ink file or drop it here').setInputFiles(referencePath);
+  await expect(page.getByText(/17 estimated blockers/)).toBeVisible({ timeout: previewTimeout });
+  await page.getByLabel('Grid columns (optional)').fill('30');
+  await expect(page.getByText(/30 × 23 cells/)).toBeVisible();
+  await page.getByLabel('Board name', { exact: true }).fill('Padded forest');
+  await page.getByLabel('Campaign name', { exact: true }).fill('Inkarnate padded campaign');
+  await page.getByRole('button', { name: 'Create campaign with this map', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const project = (await loadProjects(request)).projects.find((p) => p.name === 'Inkarnate padded campaign');
+  const board = project.state.boards[0];
+  const background = await request.get(board.background.src);
+  expect(background.headers()['content-type']).toBe('image/png');
+  expect((await background.body()).equals(Buffer.from(source.preview.slice('data:image/png;base64,'.length), 'base64'))).toBe(false);
+  const { dimensions, mismatches, paddingAlpha } = await page.locator('.board-background').evaluate(async (image, sourceUrl) => {
+    const original = new Image();
+    original.src = sourceUrl;
+    await Promise.all([original.decode(), image.decode()]);
+    const canvas = document.createElement('canvas');
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const context = canvas.getContext('2d', { willReadFrequently: true });
+    context.drawImage(image, 0, 0);
+    // Compare only the artwork, not the transparent padding below it.
+    const imported = context.getImageData(0, 0, original.naturalWidth, original.naturalHeight).data;
+    const padding = context.getImageData(0, canvas.height - 1, canvas.width, 1).data;
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(original, 0, 0);
+    const reference = context.getImageData(0, 0, original.naturalWidth, original.naturalHeight).data;
+    let mismatches = 0;
+    for (let i = 0; i < reference.length; i += 1) if (reference[i] !== imported[i]) mismatches += 1;
+    let maxPaddingAlpha = 0;
+    for (let i = 3; i < padding.length; i += 4) maxPaddingAlpha = Math.max(maxPaddingAlpha, padding[i]);
+    return { dimensions: [canvas.width, canvas.height], mismatches, paddingAlpha: maxPaddingAlpha };
+  }, source.preview);
+  expect(dimensions[0]).toBe(2048);
+  expect(dimensions[1]).toBeGreaterThan(1536);
+  expect(paddingAlpha).toBe(0);
+  expect(mismatches).toBe(0);
+  await request.delete(`/api/projects/${project.id}`);
+});
+
 test('imports room geometry and estimated light sources into an existing campaign without changing the player board', async ({ page, request }, testInfo) => {
   const project = (await loadProjects(request)).projects.find((p) => p.name === 'Inkarnate reference campaign');
   const save = structuredClone(source);
@@ -76,7 +126,7 @@ test('imports room geometry and estimated light sources into an existing campaig
   await page.getByRole('button', { name: /^Boards:/ }).click();
   await page.getByRole('button', { name: 'Import Inkarnate (.ink)', exact: true }).click();
   await page.getByLabel('Choose an .ink file or drop it here').setInputFiles({ name: 'lit.ink', mimeType: 'application/octet-stream', buffer: Buffer.from(gzipSync(strToU8(JSON.stringify(save)))) });
-  await expect(page.getByText(/2 saved wall segments · 17 estimated blockers · 1 estimated lights/)).toBeVisible();
+  await expect(page.getByText(/2 saved wall segments · 17 estimated blockers · 1 estimated lights/)).toBeVisible({ timeout: previewTimeout });
   await page.getByRole('button', { name: 'Import as new board', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const updated = (await loadProjects(request)).projects.find((p) => p.id === project.id);
@@ -103,7 +153,7 @@ test('invalid backups, preview cancellation and invalid uploads leave campaign d
   await expect(page.getByRole('alert')).toContainText('valid Inkarnate');
   await expect(page.getByRole('button', { name: 'Create campaign with this map', exact: true })).toBeDisabled();
   await page.getByLabel('Choose an .ink file or drop it here').setInputFiles(referencePath);
-  await expect(page.getByText(/17 estimated blockers/)).toBeVisible();
+  await expect(page.getByText(/17 estimated blockers/)).toBeVisible({ timeout: previewTimeout });
   await page.getByLabel('Grid columns (optional)').fill('300');
   await expect(page.getByRole('alert')).toContainText('between 4 and 200');
   await expect(page.getByRole('button', { name: 'Create campaign with this map', exact: true })).toBeDisabled();

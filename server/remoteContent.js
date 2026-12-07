@@ -61,12 +61,15 @@ export async function fetchRemoteJson(url, options) {
   catch { throw new ImportError('SOURCE_INVALID_JSON', 'The source returned a web page or invalid JSON instead of data. Use the 5etools site root URL and check its data files.', { status: 502, url: result.url }); }
 }
 
-export async function fetchRemoteImage(url, options) {
-  const result = await fetchRemote(url, options);
-  const bytes = result.buffer;
-  const format = bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) ? ['.png', 'image/png']
+export function detectImageFormat(bytes) {
+  return bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) ? ['.png', 'image/png']
     : bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255 ? ['.jpg', 'image/jpeg']
       : bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP' ? ['.webp', 'image/webp'] : null;
+}
+
+export async function fetchRemoteImage(url, options) {
+  const result = await fetchRemote(url, options);
+  const format = detectImageFormat(result.buffer);
   if (!format) throw new ImportError('SOURCE_NOT_IMAGE', 'The source did not return a supported PNG, JPEG, or WebP image. It may be an error or login page.', { status: 415, url: result.url });
   return { ...result, extension: format[0], mimeType: format[1] };
 }

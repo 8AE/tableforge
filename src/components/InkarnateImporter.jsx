@@ -97,7 +97,7 @@ export function InkarnateImporter({ onImport, onClose, createCampaign = false })
           {map && <>
             <div className="inkarnate-preview">
               <svg width={map.columns * 10} height={map.rows * 10} viewBox={`0 0 ${map.columns} ${map.rows}`} role="img" aria-label={`Preview of ${map.name}`}>
-                <image href={map.image} x={map.imageRect.x} y={map.imageRect.y} width={map.imageRect.width} height={map.imageRect.height} preserveAspectRatio="none" />
+                <image decoding="async" href={map.image} x={map.imageRect.x} y={map.imageRect.y} width={map.imageRect.width} height={map.imageRect.height} preserveAspectRatio="none" />
                 {showGeometry && <g>{map.walls.map((wall, i) => <line key={i} x1={wall.start.x} y1={wall.start.y} x2={wall.end.x} y2={wall.end.y} stroke={wall.estimated ? '#ffcf70' : '#58dcff'} strokeWidth="0.075" />)}
                   {map.lights.map((light, i) => <g key={i}><circle cx={light.x} cy={light.y} r={light.radiusFeet / 5} fill="#ffd36b" fillOpacity="0.15" stroke="#ffd36b" strokeWidth="0.06" strokeDasharray="0.2 0.15" /><circle cx={light.x} cy={light.y} r="0.15" fill="#fff3a4" /></g>)}
                 </g>}

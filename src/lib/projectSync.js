@@ -19,6 +19,15 @@ export function mergeProjects(current, incoming, pendingProjectId) {
     const local = byId.get(project.id);
     if (local && ((local.updatedAt && local.updatedAt === project.updatedAt)
       || (pendingProjectId === project.id && isNewer(local, project)))) return local;
+    if (local && pendingProjectId === project.id) {
+      // An upload can bump the stamp while a local edit is still waiting to be
+      // sent. Keep the unsaved state and take the server's asset list and stamp.
+      return {
+        ...local,
+        updatedAt: project.updatedAt || local.updatedAt,
+        assets: Array.isArray(project.assets) ? project.assets : local.assets,
+      };
+    }
     return { ...project, state: migrateState(project.state) };
   });
   return next.length === current.length && next.every((project, index) => project === current[index])
