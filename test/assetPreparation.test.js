@@ -1,0 +1,37 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { fileURLToPath } from 'node:url';
+import { fitImageSize } from '../src/lib/imageSize.js';
+
+test('image dimensions fit the long edge without upscaling or rounding an edge to zero', () => {
+  assert.deepEqual(fitImageSize(8192, 5461, 4096), { width: 4096, height: 2731 });
+  assert.deepEqual(fitImageSize(1000, 5000, 4096), { width: 819, height: 4096 });
+  assert.deepEqual(fitImageSize(1, 10000, 4096), { width: 1, height: 4096 });
+  assert.deepEqual(fitImageSize(4096, 1200, 4096), { width: 4096, height: 1200 });
+  assert.deepEqual(fitImageSize(64, 128, 192), { width: 64, height: 128 });
+  assert.deepEqual(fitImageSize(768, 384, 192), { width: 192, height: 96 });
+});
+
+test('migration reads and writes under TABLEFORGE_DATA_DIR', async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'tableforge-migrate-test-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const dataDir = path.join(root, 'custom-data');
+  await fs.mkdir(dataDir);
+  const legacy = { projects: [{ id: 'campaign', name: 'Campaign' }], openProjectId: 'campaign' };
+  const legacyFile = path.join(dataDir, 'projects.json');
+  await fs.writeFile(legacyFile, JSON.stringify(legacy));
+  const script = fileURLToPath(new URL('../scripts/migrate-project-storage.js', import.meta.url));
+  await promisify(execFile)(process.execPath, [script], { cwd: root, env: { ...process.env, TABLEFORGE_DATA_DIR: 'custom-data' } });
+  const read = async (file) => JSON.parse(await fs.readFile(path.join(dataDir, file), 'utf8'));
+  assert.deepEqual(await read('campaign/project.json'), { ...legacy.projects[0], assets: [] });
+  assert.deepEqual(await read('open-project.json'), { openProjectId: 'campaign' });
+  await assert.rejects(fs.access(legacyFile), { code: 'ENOENT' });
+  const backup = (await fs.readdir(dataDir)).find((file) => file.startsWith('projects.legacy-'));
+  assert.ok(backup);
+  assert.deepEqual(await read(backup), legacy);
+});

@@ -7,11 +7,11 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
-import { unzipSync, strFromU8 } from 'fflate';
+import { unzipSync, strFromU8, zipSync } from 'fflate';
 import { makeProject } from '../src/lib/board.js';
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
-let upstream, host, child, dataDir, base;
+let upstream, host, child, dataDir, base, root;
 const listen = (server) => new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server.address().port)));
 const request = (route, method = 'GET', body) => fetch(`${host}${route}`, { method, ...body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {} });
 const projects = async () => (await (await request('/api/projects')).json()).projects;
@@ -39,8 +39,19 @@ before(async () => {
   const port = await listen(reservation);
   await new Promise((resolve) => reservation.close(resolve));
   host = `http://127.0.0.1:${port}`;
-  dataDir = await fs.mkdtemp(path.join(os.tmpdir(), 'tableforge-remote-test-'));
-  child = spawn(process.execPath, ['server.js'], { cwd: new URL('..', import.meta.url), env: { ...process.env, TABLEFORGE_DATA_DIR: dataDir, PORT: String(port), HOST: '127.0.0.1', TABLEFORGE_REMOTE_TIMEOUT_MS: '150' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  root = await fs.mkdtemp(path.join(os.tmpdir(), 'tableforge-remote-test-'));
+  dataDir = path.join(root, 'data');
+  const repo = new URL('..', import.meta.url);
+  await fs.mkdir(path.join(root, 'dist/assets'), { recursive: true });
+  await Promise.all([
+    ...['server.js', 'package.json'].map((file) => fs.copyFile(new URL(file, repo), path.join(root, file))),
+    ...['src', 'server', 'node_modules'].map(async (dir) => fs.symlink(await fs.realpath(new URL(dir, repo)), path.join(root, dir), 'junction')),
+    fs.writeFile(path.join(root, 'dist/index.html'), '<html>App shell</html>'),
+    fs.writeFile(path.join(root, 'dist/favicon.svg'), '<svg/>'),
+    fs.writeFile(path.join(root, 'dist/assets/index-Ab1_2-cD.js'), 'export {};'),
+    fs.writeFile(path.join(root, 'dist/assets/plain.js'), 'export {};'),
+  ]);
+  child = spawn(process.execPath, ['server.js'], { cwd: root, env: { ...process.env, TABLEFORGE_DATA_DIR: dataDir, PORT: String(port), HOST: '127.0.0.1', TABLEFORGE_REMOTE_TIMEOUT_MS: '150' }, stdio: ['ignore', 'pipe', 'pipe'] });
   let logs = ''; child.stderr.on('data', (chunk) => { logs += chunk; });
   for (let i = 0; i < 100; i++) {
     if (await fetch(`${host}/api/health`).then((response) => response.ok).catch(() => false)) return;
@@ -59,7 +70,7 @@ after(async () => {
   }
   upstream?.closeAllConnections();
   await new Promise((resolve) => upstream?.close(resolve));
-  await fs.rm(dataDir, { recursive: true, force: true });
+  if (root) await fs.rm(root, { recursive: true, force: true });
 });
 
 test('proxy errors distinguish URL, HTTP, malformed JSON, connection, timeout, and size failures; each attempt has a new ID', async () => {
@@ -156,4 +167,68 @@ test('other project assets still upload and expose actionable errors for unsuppo
   const error = await (await fetch(`${host}/api/projects/${project.id}/assets`, { method: 'POST', body: invalid })).json();
   assert.equal(error.code, 'ASSET_UNSUPPORTED_FORMAT');
   assert.ok(error.requestId);
+});
+
+
+test('static assets cache immutable bundles and revalidate other files', async () => {
+  const hashed = await request('/assets/index-Ab1_2-cD.js');
+  assert.equal(hashed.status, 200);
+  assert.equal(hashed.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+  for (const route of ['/', '/index.html', '/favicon.svg', '/assets/plain.js', '/board/deep-link']) {
+    const response = await request(route);
+    assert.equal(response.status, 200, route);
+    assert.equal(response.headers.get('cache-control'), 'no-cache', route);
+  }
+  const missing = await request('/assets/missing-Ab1_2-cD.js');
+  assert.equal(missing.status, 404);
+  assert.equal(await missing.text(), '');
+});
+
+test('asset URLs survive archive restoration with identical bytes and reject changed bytes', async () => {
+  const project = makeProject('Cache test');
+  assert.equal((await request('/api/projects', 'POST', project)).status, 201);
+  const upload = async (thumbnailFor) => {
+    const form = new FormData();
+    form.append('file', new Blob([png], { type: 'image/png' }), 'token.png');
+    form.append('category', 'token');
+    if (thumbnailFor) form.append('thumbnailFor', thumbnailFor);
+    const response = await fetch(`${host}/api/projects/${project.id}/assets`, { method: 'POST', body: form });
+    assert.equal(response.status, 201);
+    return response.json();
+  };
+  const { asset } = await upload();
+  const { asset: thumbnail } = await upload(asset.id);
+  const token = { id: 'cache-token', image: asset.path, thumbnail: thumbnail.path };
+  project.state.boards[0].tokens.push(token);
+  assert.equal((await request(`/api/projects/${project.id}`, 'PUT', project)).status, 200);
+
+  const cached = await request(asset.path);
+  assert.equal(cached.status, 200);
+  assert.equal(cached.headers.get('cache-control'), 'public, max-age=31536000, immutable');
+  const legacy = path.join(dataDir, project.id, 'assets/images/legacy.png');
+  await fs.writeFile(legacy, png);
+  assert.equal((await request(asset.path.replace(asset.filename, 'legacy.png'))).headers.get('cache-control'), 'no-cache');
+  const missing = await request(asset.path + '-missing');
+  assert.equal(missing.status, 404);
+  assert.equal(missing.headers.get('cache-control'), 'no-cache');
+  assert.deepEqual(await missing.json(), { error: 'Asset not found.' });
+
+  const exported = await request(`/api/projects/${project.id}/export`);
+  const archive = unzipSync(new Uint8Array(await exported.arrayBuffer()));
+  const thumbnailEntry = `assets/images/${thumbnail.filename}`;
+  assert.deepEqual(Buffer.from(archive[thumbnailEntry]), png);
+  const archivedProject = JSON.parse(strFromU8(archive['project.json']));
+  assert.equal(archivedProject.assets.find((entry) => entry.id === asset.id).thumbnail, thumbnail.path);
+  assert.equal(archivedProject.state.boards[0].tokens.find((entry) => entry.id === token.id).thumbnail, thumbnail.path);
+  const restore = (entries) => {
+    const form = new FormData();
+    form.append('file', new Blob([zipSync(entries)], { type: 'application/zip' }), 'project.zip');
+    return fetch(`${host}/api/projects/import?overwrite=true`, { method: 'POST', body: form });
+  };
+  const invalid = await restore({ ...archive, [thumbnailEntry]: Uint8Array.of(1) });
+  assert.equal(invalid.status, 400);
+  assert.match((await invalid.json()).error, /content does not match/);
+  assert.deepEqual(Buffer.from(await (await request(thumbnail.path)).arrayBuffer()), png);
+  assert.equal((await restore(archive)).status, 200);
+  assert.deepEqual(Buffer.from(await (await request(thumbnail.path)).arrayBuffer()), png);
 });

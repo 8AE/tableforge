@@ -1,6 +1,8 @@
-// Persist a PNG in the campaign's existing asset store. The SVG is generated
+import { createImageCanvas, encodeCanvasImage } from './canvasImage.js';
+
+// Persist a raster image in the campaign's existing asset store. The SVG is generated
 // locally from validated geometry and embedded raster images; no remote loads.
-export async function renderDungeonScrawlPng(map) {
+export async function renderDungeonScrawlImage(map) {
   const svg = new DOMParser().parseFromString(map.svg, 'image/svg+xml');
   // Decoding the outer SVG can succeed even when a nested image is broken.
   // Check each asset first so an incomplete map cannot be silently saved.
@@ -14,16 +16,10 @@ export async function renderDungeonScrawlPng(map) {
     const image = new Image();
     image.src = url;
     await image.decode();
-    const scale = Math.min(64, 8192 / Math.max(map.columns, map.rows), Math.sqrt(16_000_000 / (map.columns * map.rows)));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(map.columns * scale);
-    canvas.height = Math.round(map.rows * scale);
-    const context = canvas.getContext('2d');
-    if (!context) throw new Error('This browser could not render the map.');
-    context.drawImage(image, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
-    if (!blob) throw new Error('This browser could not create the map image.');
-    return new File([blob], `${map.name.replace(/[^a-z0-9_-]/gi, '-').slice(0, 80) || 'Dungeon'}.png`, { type: 'image/png' });
+    const scale = Math.min(64, Math.sqrt(16_000_000 / (map.columns * map.rows)));
+    const context = createImageCanvas(map.columns * scale, map.rows * scale, 4096);
+    context.drawImage(image, 0, 0, context.canvas.width, context.canvas.height);
+    return await encodeCanvasImage(context, map.name.replace(/[^a-z0-9_-]/gi, '-').slice(0, 80) || 'Dungeon');
   } finally {
     URL.revokeObjectURL(url);
   }

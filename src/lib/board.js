@@ -160,6 +160,7 @@ export function normalizeLibraryToken(input) {
     label: token.label || 'Token',
     color: token.color || '#df5d52',
     image: token.image || '',
+    thumbnail: token.thumbnail || '',
     layer: token.layer || 'player',
     size: Number(token.size) || 1,
     visible: token.visible ?? true,

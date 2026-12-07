@@ -108,7 +108,7 @@ export function DungeonScrawlImporter({ onImport, onClose, createCampaign = fals
                 {document.maps.map((item) => <option key={item.id} value={item.id} disabled={Boolean(item.error)}>{item.name}{item.error ? ' (unavailable)' : ''}</option>)}
               </select></label>}
               {document.maps.filter((item) => item.error).map((item) => <p className="form-error" key={item.id}>{item.name}: {item.error}</p>)}
-              {preview && <div className="scrawl-preview"><img src={preview} alt={`Preview of ${map.name}`} />
+              {preview && <div className="scrawl-preview"><img decoding="async" src={preview} alt={`Preview of ${map.name}`} />
                 {map.doors.length > 0 && <svg viewBox={`0 0 ${map.columns} ${map.rows}`} aria-hidden="true">{map.doors.map((door, i) => <line key={i} x1={door.lightingSegment[0][0]} y1={door.lightingSegment[0][1]} x2={door.lightingSegment[1][0]} y2={door.lightingSegment[1][1]} stroke="#ad783b" strokeWidth="0.15" />)}</svg>}
               </div>}
               {map && !map.error && <>

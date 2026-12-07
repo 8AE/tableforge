@@ -938,6 +938,7 @@ export function BoardCanvas({
               />
             ) : (
               <img
+                decoding="async"
                 className="board-background"
                 src={background.src}
                 alt=""
@@ -1007,8 +1008,13 @@ export function BoardCanvas({
             const tokenBox = isDragging
               ? { ...sourceBox, left: sourceBox.left + tokenDragDelta.x, top: sourceBox.top + tokenDragDelta.y }
               : sourceBox;
-            const vehicleImage = token.vehicle?.backgroundImage || token.image;
             const isVehicle = token.tokenKind === 'vehicle';
+            const fullImage = (isVehicle && token.vehicle?.backgroundImage) || token.image;
+            const thumbnail = fullImage === token.image ? token.thumbnail : '';
+            const fallBackToFullImage = thumbnail ? (event) => {
+              const image = event.currentTarget;
+              if (image.getAttribute('src') !== fullImage) image.src = fullImage;
+            } : undefined;
             const isHexToken = token.tokenKind === 'hex50';
             const vehicleRotation = token.vehicle?.rotation || 0;
             const vehicleRotatesSideways = vehicleRotation === 90 || vehicleRotation === 270;
@@ -1043,7 +1049,7 @@ export function BoardCanvas({
             return (
             <button
               key={token.exiting ? `exiting-token-${token.id}` : token.id}
-              className={`map-token token-${token.layer} ${token.image && !isVehicle ? 'token-image' : ''} ${isVehicle ? 'vehicle-token' : ''} ${isHexToken ? 'hex50-token' : ''} ${isVehicle && view === 'player' ? 'vehicle-token-player' : ''} ${vehicleImage && isVehicle ? 'has-vehicle-image' : ''} ${!token.visible ? 'token-hidden' : ''} ${isSelected('token', token.id) ? 'selected' : ''} ${isDragging ? 'token-dragging' : ''} ${lightClass} ${invisibleClass} ${motion.className || ''}`}
+              className={`map-token token-${token.layer} ${token.image && !isVehicle ? 'token-image' : ''} ${isVehicle ? 'vehicle-token' : ''} ${isHexToken ? 'hex50-token' : ''} ${isVehicle && view === 'player' ? 'vehicle-token-player' : ''} ${fullImage && isVehicle ? 'has-vehicle-image' : ''} ${!token.visible ? 'token-hidden' : ''} ${isSelected('token', token.id) ? 'selected' : ''} ${isDragging ? 'token-dragging' : ''} ${lightClass} ${invisibleClass} ${motion.className || ''}`}
               data-light={sight?.level}
               style={{
                 left: tokenBox.left,
@@ -1069,10 +1075,12 @@ export function BoardCanvas({
                     }}
                   >
                     <span className="vehicle-token-surface">
-                      {vehicleImage && (
+                      {fullImage && (
                         <img
+                          decoding="async"
                           className="vehicle-token-image"
-                          src={vehicleImage}
+                          src={thumbnail || fullImage}
+                          onError={fallBackToFullImage}
                           alt=""
                           draggable="false"
                           style={{ transform: `translate(${vehicleImageOffsetX}px, ${vehicleImageOffsetY}px) scale(${vehicleImageScale})` }}
@@ -1082,7 +1090,7 @@ export function BoardCanvas({
                     {view === 'dm' && <span className="vehicle-token-grid" />}
                   </span>
                 </>
-              ) : token.image ? <img src={token.image} alt="" draggable="false" /> : <span className="token-label">{token.label}</span>}
+              ) : fullImage ? <img decoding="async" src={thumbnail || fullImage} onError={fallBackToFullImage} alt="" draggable="false" /> : <span className="token-label">{token.label}</span>}
             </button>
             );
           })}

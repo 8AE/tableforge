@@ -2,10 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { CHANNEL_KEY, makeProject, migrateState } from '../lib/board';
 import { importFiveEToolsSelection, normalizeFiveEToolsBaseUrl } from '../lib/fiveETools';
 import { makeDungeonScrawlBoard } from '../lib/dungeonScrawl';
-import { renderDungeonScrawlPng } from '../lib/dungeonScrawlImage';
+import { renderDungeonScrawlImage } from '../lib/dungeonScrawlImage';
 import { ImportError, requestImportJson } from '../lib/importErrors';
 import { makeInkarnateBoard } from '../lib/inkarnate';
-import { renderInkarnatePng } from '../lib/inkarnateImage';
+import { renderInkarnateImage } from '../lib/inkarnateImage';
 
 function isNewer(a, b) {
   return new Date(a?.updatedAt || 0).getTime() > new Date(b?.updatedAt || 0).getTime();
@@ -248,8 +248,8 @@ export function useSyncedBoard() {
     }
   };
 
-  const importDungeonScrawl = (map, options) => importMapFile(map, options, { renderImage: renderDungeonScrawlPng, makeBoard: makeDungeonScrawlBoard, endpoint: '/api/dungeon-scrawl/import' });
-  const importInkarnate = (map, options) => importMapFile(map, options, { renderImage: renderInkarnatePng, makeBoard: makeInkarnateBoard, endpoint: '/api/inkarnate/import' });
+  const importDungeonScrawl = (map, options) => importMapFile(map, options, { renderImage: renderDungeonScrawlImage, makeBoard: makeDungeonScrawlBoard, endpoint: '/api/dungeon-scrawl/import' });
+  const importInkarnate = (map, options) => importMapFile(map, options, { renderImage: renderInkarnateImage, makeBoard: makeInkarnateBoard, endpoint: '/api/inkarnate/import' });
 
   const openProject = async (id) => {
     setSelectedProjectId(id);

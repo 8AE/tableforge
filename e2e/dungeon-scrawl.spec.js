@@ -35,8 +35,8 @@ test('imports the actual reference through the browser, persists it, publishes a
   expect(project.assets).toHaveLength(1);
   const background = await request.get(board.background.src);
   expect(background.ok()).toBe(true);
-  expect(background.headers()['content-type']).toContain('image/png');
-  fs.writeFileSync(testInfo.outputPath('reference-board.png'), await background.body());
+  expect(background.headers()['content-type']).toMatch(/^image\/(png|webp|jpeg)/);
+  fs.writeFileSync(testInfo.outputPath(project.assets[0].originalName), await background.body());
   await page.reload();
   await page.getByRole('button', { name: 'Scrawl reference campaign', exact: true }).click();
   await expect(page.locator('.board-background')).toHaveAttribute('src', board.background.src);
@@ -47,7 +47,7 @@ test('imports the actual reference through the browser, persists it, publishes a
   const archive = unzipSync(await exported.body());
   const saved = JSON.parse(strFromU8(archive['project.json']));
   expect(saved.state.boards[0].lighting.walls).toHaveLength(16);
-  expect(Object.keys(archive).filter((name) => name.endsWith('.png'))).toHaveLength(1);
+  expect(Object.keys(archive)).toContain(`assets/images/${project.assets[0].filename}`);
   await request.delete(`/api/projects/${project.id}`);
   const restored = await request.post('/api/projects/import', { multipart: { file: { name: 'campaign.zip', mimeType: 'application/zip', buffer: await exported.body() } } });
   expect(restored.status()).toBe(201);

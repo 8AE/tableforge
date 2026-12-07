@@ -302,7 +302,7 @@ function renderPage(page, entries, nodes, map, warnings) {
       case 'ASSET': {
         const { asset } = entry;
         const scale = asset.asset.scale || [1, 1];
-        content = `<image href="${escapeXml(asset.data)}" width="${asset.asset.dimensions[0]}" height="${asset.asset.dimensions[1]}" transform="scale(${scale.map(number).join(' ')})"/>`;
+        content = `<image decoding="async" href="${escapeXml(asset.data)}" width="${asset.asset.dimensions[0]}" height="${asset.asset.dimensions[1]}" transform="scale(${scale.map(number).join(' ')})"/>`;
         break;
       }
       case 'TEXT': {

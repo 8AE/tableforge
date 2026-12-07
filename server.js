@@ -1,9 +1,10 @@
 import express from 'express';
 import fs from 'node:fs/promises';
-import { createWriteStream } from 'node:fs';
+import { constants, createReadStream, createWriteStream } from 'node:fs';
 import os from 'node:os';
+import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { ZipArchive } from 'archiver';
 import multer from 'multer';
@@ -11,7 +12,7 @@ import unzipper from 'unzipper';
 import { makeProject, normalizeBoard, normalizeLibraryToken } from './src/lib/board.js';
 import { makeFiveEToolsMapBoard, normalizeFiveEToolsBaseUrl } from './src/lib/fiveETools.js';
 import { ImportError } from './src/lib/importErrors.js';
-import { fetchRemoteJson, fetchRemoteImage, remoteErrorBody } from './server/remoteContent.js';
+import { detectImageFormat, fetchRemoteJson, fetchRemoteImage, remoteErrorBody } from './server/remoteContent.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -23,6 +24,15 @@ const openProjectFile = path.join(dataDir, 'open-project.json');
 const imageExtensions = new Set(['.png', '.jpg', '.jpeg', '.webp']);
 const audioExtensions = new Set(['.mp3', '.wav']);
 const videoExtensions = new Set(['.mp4', '.webm', '.mov']);
+const immutableCacheControl = 'public, max-age=31536000, immutable';
+const assetHashPattern = /^sha256-([0-9a-f]{64})-/;
+
+async function hashFile(filename) {
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(filename)) hash.update(chunk);
+  return hash.digest('hex');
+}
+
 const maxProjectAssetUploadBytes = 1024 * 1024 * 1024;
 const upload = multer({
   storage: multer.diskStorage({
@@ -126,7 +136,7 @@ function getAssetBucket(file, requestedType = '') {
 
 function getAssetCategory(file, fallback = '') {
   const normalized = String(fallback || '').trim().toLowerCase();
-  if (['map', 'token', 'music', 'audio', 'image', 'video'].includes(normalized)) return normalized;
+  if (['map', 'token', 'token-thumbnail', 'music', 'audio', 'image', 'video'].includes(normalized)) return normalized;
   if (file.mimetype?.startsWith('video/')) return 'video';
   return file.mimetype?.startsWith('audio/') ? 'audio' : 'image';
 }
@@ -176,14 +186,15 @@ async function saveProjectAsset(project, file, fields = {}, { persist = true } =
   const mimeType = file.mimetype?.startsWith(mimePrefix)
     ? file.mimetype
     : mimeTypeForExtension(extension);
-  const storedName = `${Date.now()}-${randomUUID().slice(0, 8)}-${safeName}`;
+  const digest = file.path ? await hashFile(file.path) : createHash('sha256').update(file.buffer).digest('hex');
+  const storedName = `sha256-${digest}-${Date.now()}-${randomUUID().slice(0, 8)}-${safeName}`;
   const targetDir = projectAssetDir(project.id, bucket);
   const targetFile = path.join(targetDir, storedName);
   await fs.mkdir(targetDir, { recursive: true });
   if (file.path) {
-    await fs.copyFile(file.path, targetFile);
+    await fs.copyFile(file.path, targetFile, constants.COPYFILE_EXCL);
   } else {
-    await fs.writeFile(targetFile, file.buffer);
+    await fs.writeFile(targetFile, file.buffer, { flag: 'wx' });
   }
 
   const asset = {
@@ -300,7 +311,11 @@ function boardAssetReferences(board) {
     if (typeof value === 'string' && (value.includes('/assets/images/') || value.includes('/assets/videos/'))) references.add(value);
   };
   add(board?.background?.src);
-  for (const token of board?.tokens || []) add(token.image);
+  for (const token of board?.tokens || []) {
+    add(token.image);
+    add(token.thumbnail);
+    add(token.vehicle?.backgroundImage);
+  }
   return references;
 }
 
@@ -310,6 +325,14 @@ async function pruneBoardAssets(project, removedBoard) {
   const remainingRefs = new Set();
   for (const board of project.state?.boards || []) {
     for (const reference of boardAssetReferences(board)) remainingRefs.add(reference);
+  }
+  for (const token of project.state?.tokenLibrary || []) {
+    remainingRefs.add(token.image);
+    remainingRefs.add(token.thumbnail);
+    remainingRefs.add(token.vehicle?.backgroundImage);
+  }
+  for (const asset of project.assets || []) {
+    if (asset.thumbnail && remainingRefs.has(asset.path)) remainingRefs.add(asset.thumbnail);
   }
   const nextAssets = [];
   for (const asset of project.assets || []) {
@@ -446,13 +469,10 @@ async function extractProjectArchive(archive, targetDirectory) {
         continue;
       }
       await fs.mkdir(path.dirname(targetFile), { recursive: true });
-      await new Promise((resolve, reject) => {
-        entry
-          .stream()
-          .pipe(createWriteStream(targetFile))
-          .on('finish', resolve)
-          .on('error', reject);
-      });
+      await pipeline(entry.stream(), createWriteStream(targetFile, { flags: 'wx' }));
+      // Restoring over an existing project must preserve bytes at cached URLs.
+      const digest = path.basename(targetFile).match(assetHashPattern)?.[1];
+      if (digest && await hashFile(targetFile) !== digest) throw new Error(`Asset content does not match its filename: ${entry.path}`);
     }
     await fs.rm(targetDirectory, { recursive: true, force: true });
     await fs.rename(stagingDirectory, targetDirectory);
@@ -474,7 +494,7 @@ app.get('/api/projects', async (_request, response) => {
   response.json(await readProjects());
 });
 
-// The client decodes a map backup and prepares a PNG before this request. Commit the
+// The client decodes a map backup and prepares an image before this request. Commit the
 // background and complete board together, preserving the current player board.
 const scrawlUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 25 * 1024 * 1024, fieldSize: 4 * 1024 * 1024, files: 1, fields: 3 } });
 app.post(['/api/dungeon-scrawl/import', '/api/inkarnate/import'], (request, response, next) => {
@@ -488,7 +508,9 @@ app.post(['/api/dungeon-scrawl/import', '/api/inkarnate/import'], (request, resp
   let isNew = false;
   let committed = false;
   try {
-    if (!request.file?.buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) throw new Error('The rendered map must be a PNG image.');
+    const format = request.file && detectImageFormat(request.file.buffer);
+    if (!format) throw new Error('The rendered map must be a PNG, JPEG, or WebP image.');
+    const [extension, mimetype] = format;
     let raw;
     try { raw = JSON.parse(request.body.board); } catch { throw new Error('Invalid imported board.'); }
     const validPoint = (p) => p && Number.isFinite(p.x) && Number.isFinite(p.y) && Math.abs(p.x) <= 1000 && Math.abs(p.y) <= 1000;
@@ -512,7 +534,7 @@ app.post(['/api/dungeon-scrawl/import', '/api/inkarnate/import'], (request, resp
       project = makeProject(name);
       isNew = true;
     }
-    const media = await saveProjectAsset(project, { ...request.file, originalname: `${board.name}.png`, mimetype: 'image/png' }, { name: board.name, category: 'map' }, { persist: false });
+    const media = await saveProjectAsset(project, { ...request.file, originalname: `${board.name}${extension}`, mimetype }, { name: board.name, category: 'map' }, { persist: false });
     createdAsset = media.asset;
     board.background = { ...board.background, src: media.asset.path, type: 'image', opacity: 1, x: 0, y: 0, scale: 1, fitToBoard: true };
     const saved = await writeProject({
@@ -550,7 +572,8 @@ app.post('/api/projects', async (request, response) => {
 
 app.put('/api/projects/:id', async (request, response) => {
   const data = await readProjects();
-  if (!await projectExists(request.params.id)) {
+  const existing = await readProject(request.params.id);
+  if (!existing) {
     response.status(404).json({ error: 'Project not found.' });
     return;
   }
@@ -558,7 +581,8 @@ app.put('/api/projects/:id', async (request, response) => {
     response.status(409).json({ error: 'A project with that name already exists.' });
     return;
   }
-  const savedProject = await writeProject({ ...request.body, id: request.params.id });
+  // Asset uploads maintain this list independently of board autosaves.
+  const savedProject = await writeProject({ ...request.body, id: request.params.id, assets: undefined });
   response.json({
     projects: data.projects.map((project) => project.id === request.params.id ? savedProject : project),
     openProjectId: data.openProjectId,
@@ -704,8 +728,10 @@ app.get('/api/projects/:projectId/assets', async (request, response) => {
 app.post('/api/projects/:projectId/assets', uploadProjectAssetFile, async (request, response) => {
   const uploadedFile = request.file?.path;
   const uploadedDir = uploadedFile ? path.dirname(uploadedFile) : null;
+  let stagedThumbnail;
+  let project;
   try {
-    const project = await readProject(request.params.projectId);
+    project = await readProject(request.params.projectId);
     if (!project) {
       response.status(404).json({ error: 'Project not found.' });
       return;
@@ -714,9 +740,28 @@ app.post('/api/projects/:projectId/assets', uploadProjectAssetFile, async (reque
       response.status(400).json({ error: 'No file uploaded.' });
       return;
     }
-    const data = await saveProjectAsset(project, request.file, request.body);
+    const original = project.assets?.find((asset) => asset.id === request.body.thumbnailFor && asset.category === 'token' && asset.type === 'image');
+    if (request.body.thumbnailFor && (!original || !isAllowedAsset(request.file, 'images'))) {
+      response.status(400).json({ error: 'A token thumbnail must be an image for an existing token asset.' });
+      return;
+    }
+    const data = await saveProjectAsset(project, request.file, original
+      ? { category: 'token-thumbnail', assetType: 'image' }
+      : request.body, { persist: !original });
+    if (original) {
+      stagedThumbnail = data.asset;
+      const latest = await readProject(project.id);
+      if (!latest?.assets.some((asset) => asset.id === original.id)) {
+        throw new ImportError('TOKEN_ASSET_NOT_FOUND', 'The token asset was removed during upload.', { status: 404 });
+      }
+      data.assets = latest.assets.map((asset) => asset.id === original.id ? { ...asset, thumbnail: stagedThumbnail.path } : asset);
+      data.assets.push(stagedThumbnail);
+      await writeProject({ ...latest, assets: data.assets });
+      stagedThumbnail = null;
+    }
     response.status(201).json(data);
   } catch (error) {
+    if (stagedThumbnail) await removeImportedAssets(project, [stagedThumbnail]).catch(() => {});
     response.status(error.status || 400).json(remoteErrorBody(error));
   } finally {
     if (uploadedDir) await fs.rm(uploadedDir, { recursive: true, force: true }).catch(() => {});
@@ -825,7 +870,7 @@ app.post('/api/projects/:projectId/tokens/remote', async (request, response) => 
     project = await readProject(request.params.projectId);
     if (!project) throw new ImportError('CAMPAIGN_NOT_FOUND', 'Open the campaign again before saving this token.', { status: 404 });
     if (typeof request.body.token?.label !== 'string' || !request.body.token.label.trim()) throw new ImportError('INVALID_TOKEN', 'Choose a monster before saving a token.', { status: 400 });
-    const token = normalizeLibraryToken(request.body.token);
+    const token = normalizeLibraryToken({ ...request.body.token, thumbnail: '' });
     const signal = remoteRequestSignal(response);
     if (token.image) {
       const media = await downloadProjectImage(project, token.image, token.label, 'token', signal);
@@ -845,7 +890,7 @@ app.post('/api/projects/:projectId/tokens/remote', async (request, response) => 
   }
 });
 
-app.get('/api/projects/:projectId/assets/:bucket/:filename', async (request, response) => {
+app.get('/api/projects/:projectId/assets/:bucket/:filename', async (request, response, next) => {
   const { projectId, bucket, filename } = request.params;
   if (!isProjectId(projectId) || !['images', 'audio', 'videos'].includes(bucket) || filename !== path.basename(filename)) {
     response.status(400).json({ error: 'Invalid asset path.' });
@@ -855,7 +900,17 @@ app.get('/api/projects/:projectId/assets/:bucket/:filename', async (request, res
     response.status(404).json({ error: 'Project not found.' });
     return;
   }
-  response.sendFile(path.join(projectAssetDir(projectId, bucket), filename));
+  response.sendFile(filename, {
+    root: path.resolve(projectAssetDir(projectId, bucket)),
+    headers: { 'Cache-Control': assetHashPattern.test(filename) ? immutableCacheControl : 'no-cache' },
+  }, (error) => {
+    if (!error) return;
+    if (!response.headersSent && (error.code === 'ENOENT' || error.status === 404 || error.code === 'EISDIR')) {
+      response.set('Cache-Control', 'no-cache').status(404).json({ error: 'Asset not found.' });
+    } else {
+      next(error);
+    }
+  });
 });
 
 app.get('/api/5etools', async (request, response) => {
@@ -878,9 +933,17 @@ app.get('/api/5etools/image', async (request, response) => {
 });
 
 app.use('/api', (_request, response) => response.status(404).json({ error: 'API route not found.' }));
-app.use(express.static(path.join(__dirname, 'dist')));
+const distDir = path.join(__dirname, 'dist');
+app.use(express.static(distDir, {
+  setHeaders(response, filename) {
+    const relative = path.relative(distDir, filename).split(path.sep).join('/');
+    const hashed = /^assets\/[^/]+-[a-zA-Z0-9_-]{8}\.[^/]+$/.test(relative);
+    response.setHeader('Cache-Control', hashed ? immutableCacheControl : 'no-cache');
+  },
+}));
+app.use('/assets', (_request, response) => response.status(404).end());
 app.use((_request, response) => {
-  response.sendFile(path.join(__dirname, 'dist', 'index.html'));
+  response.set('Cache-Control', 'no-cache').sendFile(path.join(distDir, 'index.html'));
 });
 
 app.listen(port, host, () => {
