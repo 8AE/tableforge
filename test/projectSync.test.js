@@ -72,3 +72,26 @@ test('merge returns a new project after an asset upload bumps updatedAt', () => 
   assert.deepEqual(next[0].assets, uploaded.assets);
   assert.equal(next[0].updatedAt, uploaded.updatedAt);
 });
+
+test('merge keeps a pending local edit when an upload bumps the server stamp', () => {
+  const base = makeProject('Campaign');
+  const local = {
+    ...base,
+    updatedAt: '2026-12-06T10:00:00.000Z',
+    assets: [],
+    state: { ...base.state, boards: [{ ...base.state.boards[0], name: 'Edited board' }] },
+  };
+  const incoming = {
+    ...base,
+    updatedAt: '2026-12-06T10:00:01.000Z',
+    assets: [{ id: 'asset-1', path: '/api/projects/p1/assets/images/a.png' }],
+  };
+  const [merged] = mergeProjects([local], [incoming], local.id);
+  assert.equal(merged.state, local.state);
+  assert.equal(merged.state.boards[0].name, 'Edited board');
+  assert.deepEqual(merged.assets, incoming.assets);
+  assert.equal(merged.updatedAt, incoming.updatedAt);
+  const [replaced] = mergeProjects([local], [incoming], null);
+  assert.equal(replaced.state.boards[0].name, base.state.boards[0].name);
+  assert.deepEqual(replaced.assets, incoming.assets);
+});

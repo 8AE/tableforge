@@ -126,3 +126,41 @@ test('idle player polls return 304 without committing a React update', async ({ 
     await request.delete(`/api/projects/${project.id}`);
   }
 });
+
+test('a pending board edit survives an asset upload that bumps the project stamp', async ({ page, request }) => {
+  const project = makeProject('Pending edit campaign');
+  expect((await request.post('/api/projects', { data: project })).status()).toBe(201);
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
+  try {
+    await page.goto('/');
+    await page.getByRole('button', { name: project.name, exact: true }).click();
+    await page.getByRole('button', { name: 'Board Setup', exact: true }).click();
+    let releaseSave;
+    const paused = new Promise((resolve) => { releaseSave = resolve; });
+    await page.route(`**/api/projects/${project.id}`, async (route) => {
+      if (route.request().method() === 'PUT') await paused;
+      await route.continue();
+    });
+    await page.getByLabel('Name', { exact: true }).fill('Edited before upload');
+    await page.getByRole('button', { name: 'Assets', exact: true }).click();
+    await page.locator('.asset-dropzone input[type="file"]').setInputFiles({ name: 'dot.png', mimeType: 'image/png', buffer: png });
+    await expect(page.getByText('dot.png')).toBeVisible();
+    const refresh = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/projects' && response.request().method() === 'GET');
+    await page.evaluate(() => {
+      const channel = new BroadcastChannel('tableforge-board-sync');
+      channel.postMessage({ type: 'refresh' });
+      channel.close();
+    });
+    expect((await refresh).ok()).toBe(true);
+    await page.getByRole('button', { name: 'Board Setup', exact: true }).click();
+    await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Edited before upload');
+    releaseSave();
+    await expect.poll(async () => {
+      const saved = (await (await request.get('/api/projects')).json()).projects.find((item) => item.id === project.id);
+      return saved?.state.boards[0].name;
+    }).toBe('Edited before upload');
+    expect((await (await request.get(`/api/projects/${project.id}/assets`)).json()).assets.length).toBeGreaterThan(0);
+  } finally {
+    await request.delete(`/api/projects/${project.id}`);
+  }
+});
