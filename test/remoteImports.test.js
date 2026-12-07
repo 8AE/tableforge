@@ -184,6 +184,55 @@ test('board autosaves preserve token art and thumbnail uploads', async () => {
   assert.deepEqual(assets, [{ ...art, thumbnail: thumb.path }, thumb]);
 });
 
+const uploadAsset = (projectId, filename, { signal } = {}) => {
+  const form = new FormData();
+  form.append('file', new Blob([png], { type: 'image/png' }), filename);
+  form.append('category', 'image');
+  return fetch(`${host}/api/projects/${projectId}/assets`, { method: 'POST', body: form, signal });
+};
+
+test('an asset upload followed by a PUT does not deadlock the project write queue', async () => {
+  const project = makeProject('Upload then save');
+  assert.equal((await request('/api/projects', 'POST', project)).status, 201);
+  // A queued write that re-enters the queue never settles, so fail fast instead of hanging.
+  const signal = AbortSignal.timeout(5000);
+  const uploaded = await uploadAsset(project.id, 'upload-then-put.png', { signal });
+  assert.equal(uploaded.status, 201);
+  const { asset } = await uploaded.json();
+  const saved = await fetch(`${host}/api/projects/${project.id}`, {
+    method: 'PUT', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...project, assets: [] }),
+  });
+  assert.equal(saved.status, 200);
+  const body = await saved.json();
+  assert.deepEqual(Object.keys(body).sort(), ['ok', 'updatedAt']);
+  assert.equal(body.ok, true);
+  assert.ok(Number.isFinite(Date.parse(body.updatedAt)));
+  const { assets } = await (await request(`/api/projects/${project.id}/assets`, 'GET')).json();
+  assert.deepEqual(assets.map((entry) => entry.id), [asset.id]);
+});
+
+test('concurrent uploads and a stale PUT keep every asset record', async () => {
+  const project = makeProject('Concurrent uploads and stale save');
+  assert.equal((await request('/api/projects', 'POST', project)).status, 201);
+  const signal = AbortSignal.timeout(10000);
+  const staleSave = () => fetch(`${host}/api/projects/${project.id}`, {
+    method: 'PUT', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...project, assets: [] }),
+  });
+  const [first, remote, second, put] = await Promise.all([
+    uploadAsset(project.id, 'first.png', { signal }),
+    fetch(`${host}/api/projects/${project.id}/assets/remote`, {
+      method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: `${base}/image.png`, name: 'Remote map', category: 'map' }),
+    }),
+    uploadAsset(project.id, 'second.png', { signal }),
+    staleSave(),
+  ]);
+  assert.deepEqual([first.status, remote.status, second.status, put.status], [201, 201, 201, 200]);
+  const ids = [(await first.json()).asset.id, (await remote.json()).asset.id, (await second.json()).asset.id];
+  assert.equal((await staleSave()).status, 200);
+  const { assets } = await (await request(`/api/projects/${project.id}/assets`, 'GET')).json();
+  assert.deepEqual(assets.map((entry) => entry.id).sort(), [...ids].sort());
+});
+
 test('other project assets still upload and expose actionable errors for unsupported formats', async () => {
   const project = (await projects())[0];
   const form = new FormData(); form.append('file', new Blob([png], { type: 'image/png' }), 'reference.png'); form.append('category', 'image');
