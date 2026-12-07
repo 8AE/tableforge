@@ -829,21 +829,72 @@ export function isPointNearWall(point, wall) {
   return Math.hypot(point.x - closest.x, point.y - closest.y) <= 0.28;
 }
 
+// Key by ordered pixel geometry. Keep the full key so a hash collision can
+// never reuse another wall layout's rays.
+const visionWallCache = new Map();
+
+function remember(cache, key, value, limit) {
+  cache.delete(key);
+  cache.set(key, value);
+  if (cache.size > limit) cache.delete(cache.keys().next().value);
+  return value;
+}
+
+const geometryKey = (numbers) => numbers.map((value) => Object.is(value, -0) ? '-0' : String(value)).join(',');
+
+export function createVisionPolygonCaster(walls, tile, board = {}) {
+  // Tile size scales the wall endpoints, origin, and radius. Grid mode
+  // affects the origin and radius. Casting does not clip to board dimensions.
+  const segments = (walls || []).map((wall) => wallEndpoints(wall, tile));
+  const wallKey = geometryKey(segments.flatMap(({ x1, y1, x2, y2 }) => [x1, y1, x2, y2]));
+  const origins = remember(visionWallCache, wallKey, visionWallCache.get(wallKey) || new Map(), 3);
+  const feetPerCell = boardFeetPerCell(board);
+  return (token, radiusFeet, cone = null) => {
+    const radius = (Number(radiusFeet) / feetPerCell) * tile;
+    if (!radius) return '';
+    const center = tokenCenter(token, board);
+    const origin = { x: center.x * tile, y: center.y * tile };
+    const originKey = geometryKey([origin.x, origin.y]);
+    let cached = origins.get(originKey);
+    if (!cached) {
+      const walls = segments.map((wall) => {
+        const dx = wall.x2 - wall.x1;
+        const dy = wall.y2 - wall.y1;
+        const ox = wall.x1 - origin.x;
+        const oy = wall.y1 - origin.y;
+        return {
+          x1: wall.x1, y1: wall.y1, x2: wall.x2, y2: wall.y2,
+          dx, dy, ox, oy, numerator: ox * dy - oy * dx,
+          minX: Math.min(wall.x1, wall.x2), maxX: Math.max(wall.x1, wall.x2),
+          minY: Math.min(wall.y1, wall.y2), maxY: Math.max(wall.y1, wall.y2),
+        };
+      });
+      cached = { walls, rays: new Map(), polygons: new Map() };
+    }
+    remember(origins, originKey, cached, 32);
+    const polygonKey = geometryKey([radius, cone?.facing, cone?.width]);
+    const points = cached.polygons.get(polygonKey) ?? castVisionPolygon(origin, radius, cone, cached);
+    return remember(cached.polygons, polygonKey, points, 12);
+  };
+}
+
 /**
  * Ray-cast polygon around a token (or a light placed like one), clipped by
  * walls. `cone` ({ facing, width } in radians, facing measured like
  * Math.atan2 on screen) limits it to a wedge with its tip at the origin.
  */
 export function visionPolygonPoints(token, walls, tile, radiusFeet = token.visionFeet, board = {}, cone = null) {
-  const radius = (Number(radiusFeet) / boardFeetPerCell(board)) * tile;
-  if (!radius) return '';
+  return createVisionPolygonCaster(walls, tile, board)(token, radiusFeet, cone);
+}
 
-  const center = tokenCenter(token, board);
-  const origin = { x: center.x * tile, y: center.y * tile };
-  const wallSegments = (walls || []).map((wall) => wallEndpoints(wall, tile)).filter((wall) => (
-    Math.max(wall.x1, wall.x2) >= origin.x - radius && Math.min(wall.x1, wall.x2) <= origin.x + radius
-    && Math.max(wall.y1, wall.y2) >= origin.y - radius && Math.min(wall.y1, wall.y2) <= origin.y + radius
-  ));
+function castVisionPolygon(origin, radius, cone, { walls, rays }) {
+  const inRange = (wall) => (
+    wall.maxX >= origin.x - radius && wall.minX <= origin.x + radius
+    && wall.maxY >= origin.y - radius && wall.minY <= origin.y + radius
+  );
+  const wallSegments = walls.filter(inRange);
+  // Keep the original radius-dependent angle list, including duplicate
+  // angles. Smaller radii omit rays from endpoints outside their bounds.
   const angles = [];
   const baseRayCount = 112;
 
@@ -865,8 +916,26 @@ export function visionPolygonPoints(token, walls, tile, radiusFeet = token.visio
   });
 
   const ray = (angle) => {
-    const distance = nearestWallDistance(origin, angle, radius, wallSegments);
-    return `${origin.x + Math.cos(angle) * distance},${origin.y + Math.sin(angle) * distance}`;
+    const x = Math.cos(angle);
+    const y = Math.sin(angle);
+    let distance = radius;
+    if (wallSegments.length && radius > 0) {
+      let hit = rays.get(angle);
+      if (!hit) {
+        hit = nearestWallHit(x, y, Infinity, walls);
+        if (rays.size < 16384) rays.set(angle, hit);
+      }
+      // Respect the radius filter even at floating-point boundaries where an
+      // intersection can round inside the radius but its wall is outside.
+      if (Number.isNaN(hit.distance) || (hit.wall && hit.distance <= radius && !inRange(hit.wall))) {
+        distance = nearestWallHit(x, y, radius, wallSegments).distance;
+      } else {
+        distance = Math.min(radius, hit.distance);
+      }
+    } else if (wallSegments.length) {
+      distance = nearestWallHit(x, y, radius, wallSegments).distance;
+    }
+    return `${origin.x + x * distance},${origin.y + y * distance}`;
   };
   if (isCone) {
     const offsets = [0, cone.width, ...angles.map(coneOffset).filter((offset) => offset < cone.width)];
@@ -915,29 +984,22 @@ function normalizeAngle(angle) {
   return ((angle % turn) + turn) % turn;
 }
 
-function nearestWallDistance(origin, angle, radius, wallSegments) {
-  const ray = { x: Math.cos(angle), y: Math.sin(angle) };
-  return wallSegments.reduce((nearest, wall) => {
-    const hit = raySegmentDistance(origin, ray, wall);
-    return hit === null ? nearest : Math.min(nearest, hit);
-  }, radius);
-}
-
-function raySegmentDistance(origin, ray, wall) {
-  const segment = { x: wall.x2 - wall.x1, y: wall.y2 - wall.y1 };
-  const denominator = cross(ray, segment);
-  if (Math.abs(denominator) < 0.000001) return null;
-
-  const offset = { x: wall.x1 - origin.x, y: wall.y1 - origin.y };
-  const rayDistance = cross(offset, segment) / denominator;
-  const segmentRatio = cross(offset, ray) / denominator;
-
-  if (rayDistance < 0 || segmentRatio < 0 || segmentRatio > 1) return null;
-  return rayDistance;
-}
-
-function cross(a, b) {
-  return a.x * b.y - a.y * b.x;
+function nearestWallHit(x, y, distance, walls) {
+  let nearest;
+  for (const wall of walls) {
+    const denominator = x * wall.dy - y * wall.dx;
+    if (Math.abs(denominator) < 0.000001) continue;
+    const hit = wall.numerator / denominator;
+    if (hit < 0 || hit > distance) continue;
+    const ratio = (wall.ox * y - wall.oy * x) / denominator;
+    if (ratio < 0 || ratio > 1) continue;
+    const closer = Math.min(distance, hit);
+    if (!Object.is(closer, distance)) {
+      distance = closer;
+      nearest = wall;
+    }
+  }
+  return { distance, wall: nearest };
 }
 
 export function isPointInDrawing(point, drawing) {

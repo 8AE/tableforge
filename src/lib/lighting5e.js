@@ -14,7 +14,7 @@
 // blindsight and tremorsense still detect where they are.
 // Light and darkness spells that overlap: the higher level one dispels the
 // other (Daylight, 3rd, dispels Darkness, 2nd; Darkness dispels Light).
-import { boardFeetPerCell, normalizePointLight, tokenCenter, tokenFootprint, visionPolygonPoints } from './board.js';
+import { boardFeetPerCell, normalizeGrid, normalizePointLight, tokenCenter, tokenFootprint, createVisionPolygonCaster } from './board.js';
 
 export const LIGHT_LEVELS = ['dark', 'dim', 'bright'];
 export const AMBIENT_OPTIONS = [
@@ -209,9 +209,9 @@ const BASE_RAYS = 112;
 const CIRCUMSCRIBE = 1 / Math.cos(Math.PI / BASE_RAYS);
 const RANGE_EPSILON_FEET = 0.01;
 
-function rangePolygon(id, origin, walls, tile, rangeFeet, board, extra = {}, cone = null) {
+function rangePolygon(id, origin, cast, rangeFeet, extra = {}, cone = null) {
   if (!(rangeFeet > 0)) return null;
-  const points = visionPolygonPoints(origin, walls, tile, rangeFeet * CIRCUMSCRIBE + RANGE_EPSILON_FEET, board, cone);
+  const points = cast(origin, rangeFeet * CIRCUMSCRIBE + RANGE_EPSILON_FEET, cone);
   return points ? { id, points, parsed: parsePolygon(points), ...extra } : null;
 }
 
@@ -240,13 +240,13 @@ export function lightCone(coneDegrees, facingDegrees) {
   return { width: (width * Math.PI) / 180, facing: ((normalizeFacing(facingDegrees) - 90) * Math.PI) / 180 };
 }
 
-function tokenLightPolygons(token, walls, tile, board) {
+function tokenLightPolygons(token, cast, board) {
   const bright = feet(token.lightBrightFeet);
   const dim = feet(token.lightDimFeet);
   const cone = lightCone(token.lightConeDegrees, token.facingDegrees);
   return {
-    bright: rangePolygon(`token-bright-${token.id}`, token, walls, tile, tokenReachFeet(token, bright, board), board, {}, cone),
-    dim: rangePolygon(`token-dim-${token.id}`, token, walls, tile, tokenReachFeet(token, bright + dim, board), board, {}, cone),
+    bright: rangePolygon(`token-bright-${token.id}`, token, cast, tokenReachFeet(token, bright, board), {}, cone),
+    dim: rangePolygon(`token-dim-${token.id}`, token, cast, tokenReachFeet(token, bright + dim, board), {}, cone),
   };
 }
 
@@ -331,7 +331,9 @@ const isHiddenCarrier = (token) => !isPartyViewer(token) && (token.layer === 'dm
  * changes anything.
  */
 export function buildLightingScene({ board, tile, walls = lightBlockingWalls(board), viewerTokens, player = '' }) {
-  const base = (dispelled) => assembleScene({ board, tile, walls, viewerTokens, player, dispelled });
+  const cast = createVisionPolygonCaster(walls, tile, board);
+  const castUnblocked = createVisionPolygonCaster([], tile, board);
+  const base = (dispelled) => assembleScene({ board, tile, cast, castUnblocked, viewerTokens, player, dispelled });
   let dispelled = resolveSpellDispels(board, (token) => !isHiddenCarrier(token));
   let stage = base(dispelled);
   const shownIds = new Set(stage.shownHidden.map((token) => token.id));
@@ -350,7 +352,7 @@ export function buildLightingScene({ board, tile, walls = lightBlockingWalls(boa
   };
 }
 
-function assembleScene({ board, tile, walls, viewerTokens, player, dispelled }) {
+function assembleScene({ board, tile, cast, castUnblocked, viewerTokens, player, dispelled }) {
   const lighting = board.lighting || {};
   const ambient = normalizeAmbient(lighting.ambient);
   const feetPerCell = boardFeetPerCell(board);
@@ -362,7 +364,7 @@ function assembleScene({ board, tile, walls, viewerTokens, player, dispelled }) 
   const lightTokens = (board.tokens || []).filter((token) => hasTokenLight(token) && !dispelled.has(`token:${token.id}`));
 
   lightTokens.filter((token) => !isHiddenCarrier(token)).forEach((token) => {
-    const { bright, dim } = tokenLightPolygons(token, walls, tile, board);
+    const { bright, dim } = tokenLightPolygons(token, cast, board);
     if (bright) brightLights.push(bright);
     if (dim) dimLights.push(dim);
   });
@@ -370,29 +372,29 @@ function assembleScene({ board, tile, walls, viewerTokens, player, dispelled }) 
   (lighting.lights || []).map(normalizePointLight).filter((light) => light.visible && light.radiusFeet > 0 && !dispelled.has(`light:${light.id}`)).forEach((light) => {
     if (light.kind === 'darkness') {
       // Magical darkness spreads around corners, so walls don't clip it.
-      const zone = rangePolygon(`darkness-${light.id}`, sourceOrigin(light), [], tile, light.radiusFeet, board);
+      const zone = rangePolygon(`darkness-${light.id}`, sourceOrigin(light), castUnblocked, light.radiusFeet);
       if (zone) darknessZones.push(zone);
       return;
     }
     if (light.intensity <= 0) return;
     const cone = lightCone(light.coneDegrees, light.facingDegrees);
-    const outer = rangePolygon(`source-dim-${light.id}`, sourceOrigin(light), walls, tile, light.radiusFeet, board, { color: light.color, intensity: light.intensity }, cone);
+    const outer = rangePolygon(`source-dim-${light.id}`, sourceOrigin(light), cast, light.radiusFeet, { color: light.color, intensity: light.intensity }, cone);
     if (outer) {
       dimLights.push(outer);
       tints.push(outer);
     }
-    const bright = rangePolygon(`source-bright-${light.id}`, sourceOrigin(light), walls, tile, light.brightFeet, board, {}, cone);
+    const bright = rangePolygon(`source-bright-${light.id}`, sourceOrigin(light), cast, light.brightFeet, {}, cone);
     if (bright) brightLights.push(bright);
   });
 
   const viewers = (viewerTokens || viewerTokensFor(board, player)).filter(isPartyViewer).map((token) => {
     const senses = tokenSenses(token);
-    const ranged = (kind, range) => rangePolygon(`${kind}-${token.id}`, token, walls, tile, tokenReachFeet(token, range, board), board);
+    const ranged = (kind, range) => rangePolygon(`${kind}-${token.id}`, token, cast, tokenReachFeet(token, range, board));
     const center = tokenCenter(token, board);
     return {
       id: token.id,
       origin: { x: center.x * tile, y: center.y * tile },
-      los: rangePolygon(`los-${token.id}`, token, walls, tile, sightFeet, board),
+      los: rangePolygon(`los-${token.id}`, token, cast, sightFeet),
       darkvision: ranged('darkvision', senses.darkvisionFeet),
       blindsight: ranged('blindsight', senses.blindsightFeet),
       // Walls and closed doors are total cover for tremorsense too.
@@ -417,7 +419,7 @@ function assembleScene({ board, tile, walls, viewerTokens, player, dispelled }) 
   // Hidden carriers are judged against the scene without any of them, so one
   // hidden light can't reveal another.
   const shownHidden = lightTokens.filter((token) => isHiddenCarrier(token) && tokenPerception(token, board, tile, scene).level !== 'dark');
-  return { ...scene, shownHidden, hiddenLights: shownHidden.map((token) => tokenLightPolygons(token, walls, tile, board)) };
+  return { ...scene, shownHidden, hiddenLights: shownHidden.map((token) => tokenLightPolygons(token, cast, board)) };
 }
 
 const inAny = (point, polygons) => polygons.some((item) => pointInPolygon(point, item));
@@ -609,17 +611,23 @@ export function tokenIllumination(token, board, tile, scene) {
  * Only what affects light and sight, so renaming a token or editing its HP
  * doesn't rebuild the scene.
  */
-export function lightingSignature(board = {}, tile = Number(board.tileSize) || 42) {
+export function lightingSignature(board = {}, tile = Number(board.tileSize) || 42, player = '') {
   const lighting = board.lighting || {};
+  const { mode, feetPerCell } = normalizeGrid(board.grid || { mode: board.gridMode });
+  const viewers = new Set(viewerTokensFor(board, player));
+  const tokens = board.tokens || [];
+  const participants = tokens.filter((token) => viewers.has(token) || hasTokenLight(token));
   return JSON.stringify([
-    tile, board.columns, board.rows, board.grid?.mode, normalizeAmbient(lighting.ambient),
-    (lighting.walls || []).map((wall) => [wall.start?.x, wall.start?.y, wall.end?.x, wall.end?.y, Boolean(wall.freeform)]),
-    (board.doors || []).map((door) => [door.id, isDoorClosed(door), door.lightingSegment, door.position?.x, door.position?.y]),
+    tile, board.columns, board.rows, mode, feetPerCell, normalizeAmbient(lighting.ambient),
+    lightBlockingWalls(board).map((wall) => [wall.start?.x, wall.start?.y, wall.end?.x, wall.end?.y, Boolean(wall.freeform)]),
     normalizePartyVision(lighting.partyVision),
     (lighting.lights || []).map((light) => [light.id, light.kind, light.x, light.y, light.radiusFeet, light.brightFeet, light.visible, light.intensity, light.color, light.coneDegrees, light.facingDegrees, light.spellLevel]),
     lighting.reveals || [], lighting.hiddenReveals || [],
-    (board.tokens || []).map((token) => [
-      token.id, token.x, token.y, token.size, token.tokenKind, token.tokenKind === 'vehicle' ? [token.vehicle?.width, token.vehicle?.height, token.vehicle?.rotation] : 0,
+    // Invisibility changes invalidate the mask key. Awareness still samples
+    // non-participants live, so their positions stay out of the signature.
+    tokens.filter((token) => token.invisible).map((token) => token.id),
+    participants.map((token) => [
+      token.id, token.x, token.y, token.size, token.tokenKind, token.tokenKind === 'vehicle' ? tokenFootprint(token) : null,
       token.layer, token.visible, token.visionEnabled, token.darkvisionFeet, token.blindsightFeet, token.truesightFeet, Boolean(token.devilsSight), token.lightBrightFeet, token.lightDimFeet,
       token.tremorsenseFeet, Boolean(token.invisible), token.lightConeDegrees, token.facingDegrees, token.lightSpellLevel, tokenController(token),
     ]),
@@ -642,7 +650,7 @@ const SCENE_CACHE_SIZE = 8;
  */
 export function getLightingScene(board = {}, tile = Number(board.tileSize) || 42, player = '') {
   const viewerKey = normalizePartyVision(board.lighting?.partyVision) === 'per-player' && typeof player === 'string' ? nameKey(player) : '';
-  const signature = `${lightingSignature(board, tile)}|${viewerKey}`;
+  const signature = `${lightingSignature(board, tile, player)}|${viewerKey}`;
   const cached = sceneCache.get(signature);
   if (cached) return cached;
   const scene = { ...buildLightingScene({ board, tile, player }), key: hashString(signature) };
