@@ -8,7 +8,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { unzipSync, strFromU8, zipSync } from 'fflate';
-import { makeProject } from '../src/lib/board.js';
+import { makeBoard, makeProject } from '../src/lib/board.js';
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
 let upstream, host, child, dataDir, base, root;
@@ -231,6 +231,31 @@ test('concurrent uploads and a stale PUT keep every asset record', async () => {
   assert.equal((await staleSave()).status, 200);
   const { assets } = await (await request(`/api/projects/${project.id}/assets`, 'GET')).json();
   assert.deepEqual(assets.map((entry) => entry.id).sort(), [...ids].sort());
+});
+
+test('map uploads get picker thumbnails that leave with their board', async () => {
+  const project = makeProject('Map thumbnails');
+  assert.equal((await request('/api/projects', 'POST', project)).status, 201);
+  const send = (filename, fields) => {
+    const form = new FormData();
+    form.append('file', new Blob([png], { type: 'image/png' }), filename);
+    for (const [key, value] of Object.entries(fields)) form.append(key, value);
+    return fetch(`${host}/api/projects/${project.id}/assets`, { method: 'POST', body: form });
+  };
+  const mapResponse = await send('cave.png', { category: 'map' });
+  assert.equal(mapResponse.status, 201);
+  const { asset: map } = await mapResponse.json();
+  const thumbResponse = await send('cave-thumb.png', { category: 'map', thumbnailFor: map.id });
+  assert.equal(thumbResponse.status, 201);
+  const { asset: thumb, assets } = await thumbResponse.json();
+  assert.equal(thumb.category, 'map-thumbnail');
+  assert.deepEqual(assets, [{ ...map, thumbnail: thumb.path }, thumb]);
+  const cave = { ...makeBoard('Cave'), background: { ...makeBoard('Cave').background, src: map.path, type: 'image' } };
+  const saved = await request(`/api/projects/${project.id}`, 'PUT', { ...project, state: { ...project.state, boards: [...project.state.boards, cave] } });
+  assert.equal(saved.status, 200);
+  assert.equal((await request(`/api/projects/${project.id}/boards/${cave.id}`, 'DELETE')).status, 200);
+  assert.deepEqual((await (await request(`/api/projects/${project.id}/assets`)).json()).assets, []);
+  assert.equal((await request(thumb.path)).status, 404);
 });
 
 test('other project assets still upload and expose actionable errors for unsupported formats', async () => {

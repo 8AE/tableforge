@@ -136,7 +136,7 @@ function getAssetBucket(file, requestedType = '') {
 
 function getAssetCategory(file, fallback = '') {
   const normalized = String(fallback || '').trim().toLowerCase();
-  if (['map', 'token', 'token-thumbnail', 'music', 'audio', 'image', 'video'].includes(normalized)) return normalized;
+  if (['map', 'token', 'token-thumbnail', 'map-thumbnail', 'music', 'audio', 'image', 'video'].includes(normalized)) return normalized;
   if (file.mimetype?.startsWith('video/')) return 'video';
   return file.mimetype?.startsWith('audio/') ? 'audio' : 'image';
 }
@@ -412,6 +412,10 @@ async function pruneBoardAssets(project, removedBoard) {
   }
   for (const asset of project.assets || []) {
     if (asset.thumbnail && remainingRefs.has(asset.path)) remainingRefs.add(asset.thumbnail);
+  }
+  // A removed background takes its picker thumbnail with it.
+  for (const asset of project.assets || []) {
+    if (asset.thumbnail && removedRefs.has(asset.path) && !remainingRefs.has(asset.path)) removedRefs.add(asset.thumbnail);
   }
   const nextAssets = [];
   for (const asset of project.assets || []) {
@@ -882,6 +886,9 @@ app.get('/api/projects/:projectId/assets', async (request, response) => {
   response.json({ assets: project.assets || [] });
 });
 
+// Small previews for asset pickers, keyed by the category of the full image.
+const thumbnailCategories = { token: 'token-thumbnail', map: 'map-thumbnail', image: 'map-thumbnail' };
+
 app.post('/api/projects/:projectId/assets', uploadProjectAssetFile, async (request, response) => {
   const uploadedFile = request.file?.path;
   const uploadedDir = uploadedFile ? path.dirname(uploadedFile) : null;
@@ -897,13 +904,13 @@ app.post('/api/projects/:projectId/assets', uploadProjectAssetFile, async (reque
       response.status(400).json({ error: 'No file uploaded.' });
       return;
     }
-    const original = project.assets?.find((asset) => asset.id === request.body.thumbnailFor && asset.category === 'token' && asset.type === 'image');
+    const original = project.assets?.find((asset) => asset.id === request.body.thumbnailFor && thumbnailCategories[asset.category] && asset.type === 'image');
     if (request.body.thumbnailFor && (!original || !isAllowedAsset(request.file, 'images'))) {
-      response.status(400).json({ error: 'A token thumbnail must be an image for an existing token asset.' });
+      response.status(400).json({ error: 'A thumbnail must be an image for an existing token, map or image asset.' });
       return;
     }
     const data = await saveProjectAsset(project, request.file, original
-      ? { category: 'token-thumbnail', assetType: 'image' }
+      ? { category: thumbnailCategories[original.category], assetType: 'image' }
       : request.body);
     stagedAsset = data.asset;
     data.assets = await withProjectWrite(project.id, async () => {

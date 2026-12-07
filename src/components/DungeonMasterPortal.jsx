@@ -84,8 +84,8 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
   const [boardDeleteError, setBoardDeleteError] = useState('');
   const board = getBoard(state, state.activeBoardId);
   const tokenLibrary = state.tokenLibrary || [];
-  const imageAssets = assets.filter((asset) => asset.type === 'image' && asset.category !== 'token-thumbnail');
-  const backgroundAssets = assets.filter((asset) => asset.type === 'video' || (asset.type === 'image' && asset.category !== 'token-thumbnail'));
+  const imageAssets = assets.filter((asset) => asset.type === 'image' && !isThumbnailAsset(asset));
+  const backgroundAssets = assets.filter((asset) => asset.type === 'video' || (asset.type === 'image' && !isThumbnailAsset(asset)));
   const audioAssets = assets.filter((asset) => asset.type === 'audio');
   const sidebarStyle = { '--dm-sidebar-width': `${sidebarWidth}px` };
   const toggleSidebar = () => {
@@ -297,13 +297,14 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
       ? await prepareUploadedImage(file, undefined, { keepOriginal: true })
       : file;
     const { asset } = await uploadFile(upload);
-    if (category === 'token' && asset.type === 'image') {
+    const thumbnailEdge = { token: 192, map: 256, image: 256 }[category];
+    if (thumbnailEdge && asset.type === 'image') {
       try {
-        const thumbnail = await prepareUploadedImage(file, 192);
+        const thumbnail = await prepareUploadedImage(file, thumbnailEdge);
         const { assets: updated } = await uploadFile(thumbnail, asset.id);
         return updated.find((entry) => entry.id === asset.id) || asset;
       } catch {
-        // Full artwork is already saved and remains usable without a thumbnail.
+        // Full artwork is already saved and pickers fall back to it.
       }
     }
     return asset;
@@ -1067,10 +1068,10 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
             <input type="file" multiple accept=".png,.jpg,.jpeg,.webp,.mp4,.webm,.mov,.mp3,.wav,image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime,audio/mpeg,audio/wav" disabled={isUploadingAsset} onChange={(event) => { const files = Array.from(event.target.files || []); event.target.value = ''; uploadProjectAssets(files); }} />
           </label>
           <div className="project-asset-grid">
-            {assets.filter((asset) => asset.category !== 'token-thumbnail').map((asset) => (
+            {assets.filter((asset) => !isThumbnailAsset(asset)).map((asset) => (
               <div className="project-asset-card" key={asset.id}>
                 <div className="project-asset-preview">
-                  {asset.type === 'image' && <img decoding="async" src={asset.thumbnail || asset.path} onError={(event) => { if (event.currentTarget.getAttribute('src') !== asset.path) event.currentTarget.src = asset.path; }} alt="" />}
+                  {asset.type === 'image' && <img decoding="async" loading="lazy" src={asset.thumbnail || asset.path} onError={(event) => { if (event.currentTarget.getAttribute('src') !== asset.path) event.currentTarget.src = asset.path; }} alt="" />}
                   {asset.type === 'video' && <video src={asset.path} muted playsInline preload="metadata" />}
                   {asset.type === 'audio' && <Music size={22} />}
                 </div>
@@ -1142,7 +1143,7 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
               <div className="asset-picker-grid">
                 {backgroundAssets.map((asset) => (
                   <button key={asset.id} title={`Use ${asset.name} as the active board background`} onClick={() => useAssetAsMap(asset)}>
-                    {asset.type === 'video' ? <video src={asset.path} muted playsInline preload="metadata" /> : <img decoding="async" src={asset.thumbnail || asset.path} onError={(event) => { if (event.currentTarget.getAttribute('src') !== asset.path) event.currentTarget.src = asset.path; }} alt="" />}
+                    {asset.type === 'video' ? <video src={asset.path} muted playsInline preload="metadata" /> : <img decoding="async" loading="lazy" src={asset.thumbnail || asset.path} onError={(event) => { if (event.currentTarget.getAttribute('src') !== asset.path) event.currentTarget.src = asset.path; }} alt="" />}
                     <span>{asset.name}</span>
                   </button>
                 ))}
@@ -1331,7 +1332,7 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
                 <div className="asset-picker-grid">
                   {imageAssets.map((asset) => (
                     <button key={asset.id} title={`Use ${asset.name} for this token`} onClick={() => useAssetForSelectedToken(asset)}>
-                      <img decoding="async" src={asset.thumbnail || asset.path} onError={(event) => { if (event.currentTarget.getAttribute('src') !== asset.path) event.currentTarget.src = asset.path; }} alt="" />
+                      <img decoding="async" loading="lazy" src={asset.thumbnail || asset.path} onError={(event) => { if (event.currentTarget.getAttribute('src') !== asset.path) event.currentTarget.src = asset.path; }} alt="" />
                       <span>{asset.name}</span>
                     </button>
                   ))}
@@ -1605,4 +1606,8 @@ function vehiclePassengerIds(tokens, vehicle, excludedIds = new Set()) {
     if (token.x >= bounds.x && token.x < bounds.x + bounds.w && token.y >= bounds.y && token.y < bounds.y + bounds.h) ids.add(token.id);
     return ids;
   }, new Set());
+}
+
+function isThumbnailAsset(asset) {
+  return asset.category === 'token-thumbnail' || asset.category === 'map-thumbnail';
 }
