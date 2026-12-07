@@ -1239,8 +1239,8 @@ function createLiveRuler(start, publish) {
     timer = null;
     if (latest.x === publishedEnd.x && latest.y === publishedEnd.y) return;
     publishedEnd = latest;
-    lastPublishedAt = performance.now();
     publish({ start, end: latest });
+    lastPublishedAt = performance.now();
   };
 
   return {
