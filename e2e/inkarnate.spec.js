@@ -85,7 +85,7 @@ test('a re-encoded Inkarnate map stays lossless where the artwork lands', async 
   const background = await request.get(board.background.src);
   expect(background.headers()['content-type']).toBe('image/png');
   expect((await background.body()).equals(Buffer.from(source.preview.slice('data:image/png;base64,'.length), 'base64'))).toBe(false);
-  const { dimensions, psnr, paddingAlpha } = await page.locator('.board-background').evaluate(async (image, sourceUrl) => {
+  const { dimensions, mismatches, paddingAlpha } = await page.locator('.board-background').evaluate(async (image, sourceUrl) => {
     const original = new Image();
     original.src = sourceUrl;
     await Promise.all([original.decode(), image.decode()]);
@@ -94,24 +94,22 @@ test('a re-encoded Inkarnate map stays lossless where the artwork lands', async 
     canvas.height = image.naturalHeight;
     const context = canvas.getContext('2d', { willReadFrequently: true });
     context.drawImage(image, 0, 0);
+    // Compare only the artwork, not the transparent padding below it.
     const imported = context.getImageData(0, 0, original.naturalWidth, original.naturalHeight).data;
     const padding = context.getImageData(0, canvas.height - 1, canvas.width, 1).data;
     context.clearRect(0, 0, canvas.width, canvas.height);
     context.drawImage(original, 0, 0);
     const reference = context.getImageData(0, 0, original.naturalWidth, original.naturalHeight).data;
-    let squaredError = 0;
-    for (let i = 0; i < reference.length; i += 4) {
-      for (let channel = 0; channel < 3; channel += 1) squaredError += (reference[i + channel] - imported[i + channel]) ** 2;
-    }
-    const meanSquaredError = squaredError / (reference.length / 4 * 3);
+    let mismatches = 0;
+    for (let i = 0; i < reference.length; i += 1) if (reference[i] !== imported[i]) mismatches += 1;
     let maxPaddingAlpha = 0;
     for (let i = 3; i < padding.length; i += 4) maxPaddingAlpha = Math.max(maxPaddingAlpha, padding[i]);
-    return { dimensions: [canvas.width, canvas.height], psnr: meanSquaredError ? 10 * Math.log10(255 ** 2 / meanSquaredError) : Infinity, paddingAlpha: maxPaddingAlpha };
+    return { dimensions: [canvas.width, canvas.height], mismatches, paddingAlpha: maxPaddingAlpha };
   }, source.preview);
   expect(dimensions[0]).toBe(2048);
   expect(dimensions[1]).toBeGreaterThan(1536);
   expect(paddingAlpha).toBe(0);
-  expect(psnr).toBeGreaterThan(35);
+  expect(mismatches).toBe(0);
   await request.delete(`/api/projects/${project.id}`);
 });
 
