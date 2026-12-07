@@ -237,11 +237,29 @@ async function readJson(file, fallback) {
 }
 
 async function writeJsonAtomic(file, data) {
-  await fs.mkdir(path.dirname(file), { recursive: true });
-  const tempFile = path.join(path.dirname(file), `${path.basename(file)}.${randomUUID()}.tmp`);
+  const directory = path.dirname(file);
+  await fs.mkdir(directory, { recursive: true });
+  const tempFile = path.join(directory, `${path.basename(file)}.${randomUUID()}.tmp`);
   try {
-    await fs.writeFile(tempFile, JSON.stringify(data));
+    const handle = await fs.open(tempFile, 'wx');
+    try {
+      await handle.writeFile(JSON.stringify(data));
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
     await fs.rename(tempFile, file);
+    try {
+      const handle = await fs.open(directory, 'r');
+      try {
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+    } catch (error) {
+      // Some platforms and filesystems do not support syncing a directory.
+      if (!['EINVAL', 'EPERM', 'ENOTSUP', 'EISDIR'].includes(error.code)) throw error;
+    }
   } catch (error) {
     await fs.rm(tempFile, { force: true }).catch(() => {});
     throw error;
@@ -272,39 +290,64 @@ async function listProjectIds() {
     .sort();
 }
 
+const lastProjectWriteMs = new Map();
+const projectWrites = new Map();
+const maxProjectClockSkewMs = 5 * 60 * 1000;
+
+function projectStampFloor(ms, now) {
+  return Number.isFinite(ms) && Number.isFinite(new Date(ms).getTime()) && ms <= now + maxProjectClockSkewMs
+    ? ms
+    : -Infinity;
+}
+
 async function readProject(projectId) {
   if (!isProjectId(projectId)) return null;
   const project = await readJson(projectFile(projectId), null);
   if (!project) return null;
+  const now = Date.now();
+  const diskMs = projectStampFloor(typeof project.updatedAt === 'string' ? Date.parse(project.updatedAt) : NaN, now);
+  if (diskMs > projectStampFloor(lastProjectWriteMs.get(projectId), now)) lastProjectWriteMs.set(projectId, diskMs);
   return {
     ...project,
     assets: Array.isArray(project.assets) ? project.assets : [],
   };
 }
 
-const lastProjectWriteMs = new Map();
+function nextProjectUpdatedAt(projectId) {
+  const now = Date.now();
+  const next = new Date(Math.max(now, projectStampFloor(lastProjectWriteMs.get(projectId), now) + 1));
+  return (Number.isFinite(next.getTime()) ? next : new Date(now)).toISOString();
+}
 
-function nextProjectUpdatedAt(projectId, existing) {
-  // Distinguish writes within the same millisecond, including overlapping requests.
-  const next = Math.max(Date.now(), (lastProjectWriteMs.get(projectId) || 0) + 1, (Date.parse(existing?.updatedAt) || 0) + 1);
-  lastProjectWriteMs.set(projectId, next);
-  return new Date(next).toISOString();
+async function withProjectWrite(projectId, write) {
+  // Commit writes for this project in stamp order, even if requests overlap.
+  const previous = projectWrites.get(projectId);
+  const pending = (previous ? previous.catch(() => {}) : Promise.resolve()).then(write);
+  projectWrites.set(projectId, pending);
+  try {
+    return await pending;
+  } finally {
+    if (projectWrites.get(projectId) === pending) projectWrites.delete(projectId);
+  }
 }
 
 async function writeProject(project) {
   if (!isProjectId(project.id)) throw new Error('Invalid project id.');
-  const existing = Array.isArray(project.assets) ? null : await readProject(project.id);
-  const nextProject = {
-    ...project,
-    // The per-project floor covers versions this server has assigned to this project.
-    // The submitted timestamp also provides a floor for versions the client
-    // has seen on disk, including versions from before this process started.
-    updatedAt: nextProjectUpdatedAt(project.id, existing || project),
-    assets: Array.isArray(project.assets) ? project.assets : existing?.assets || [],
-  };
-  await ensureProjectFolders(project.id);
-  await writeJsonAtomic(projectFile(project.id), nextProject);
-  return nextProject;
+  return withProjectWrite(project.id, async () => {
+    const hasAssets = Array.isArray(project.assets);
+    // Read on the first write after startup to recover the disk stamp. Later
+    // writes with an assets array can use the in-memory floor and skip the read.
+    const existing = hasAssets && lastProjectWriteMs.has(project.id) ? null : await readProject(project.id);
+    const nextProject = {
+      ...project,
+      updatedAt: nextProjectUpdatedAt(project.id),
+      assets: hasAssets ? project.assets : existing?.assets || [],
+    };
+    await ensureProjectFolders(project.id);
+    await writeJsonAtomic(projectFile(project.id), nextProject);
+    lastProjectWriteMs.set(project.id, Date.parse(nextProject.updatedAt));
+    return nextProject;
+  });
 }
 
 function boardAssetReferences(board) {
@@ -642,8 +685,11 @@ app.delete('/api/projects/:id', async (request, response) => {
     response.status(400).json({ error: 'Invalid project id.' });
     return;
   }
-  await fs.rm(projectDir(request.params.id), { recursive: true, force: true });
-  lastProjectWriteMs.delete(request.params.id);
+  await withProjectWrite(request.params.id, async () => {
+    await fs.rm(projectDir(request.params.id), { recursive: true, force: true });
+    lastProjectWriteMs.delete(request.params.id);
+    projectNames.delete(request.params.id);
+  });
   const openProjectId = data.openProjectId === request.params.id ? null : data.openProjectId;
   await writeOpenProjectId(openProjectId);
   response.json({
@@ -737,8 +783,10 @@ app.post('/api/projects/import', importUpload.single('file'), async (request, re
       return;
     }
 
-    await extractProjectArchive(archive, projectDir(project.id), {
-      ...project, updatedAt: nextProjectUpdatedAt(project.id, existingProject),
+    await withProjectWrite(project.id, async () => {
+      const updatedAt = nextProjectUpdatedAt(project.id);
+      await extractProjectArchive(archive, projectDir(project.id), { ...project, updatedAt });
+      lastProjectWriteMs.set(project.id, Date.parse(updatedAt));
     });
     await ensureProjectFolders(project.id);
     await writeOpenProjectId(project.id);

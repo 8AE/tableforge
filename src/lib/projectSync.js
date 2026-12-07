@@ -1,5 +1,9 @@
 import { migrateState } from './board.js';
 
+export function isProjectPayload(payload) {
+  return Array.isArray(payload?.projects);
+}
+
 function isNewer(a, b) {
   return new Date(a?.updatedAt || 0).getTime() > new Date(b?.updatedAt || 0).getTime();
 }
