@@ -50,22 +50,29 @@ function webpFormat(buffer) {
   return { lossy: false, alpha: true };
 }
 
-export async function encodeCanvasImage(context, name, { lossy, alpha }) {
+// Encode once per format choice. Opaque lossless images try WebP at quality 1
+// (lossless in Chromium); browsers without a WebP encoder hand back PNG from
+// the same toBlob call. Only a browser that answers with lossy WebP pays for a
+// second (PNG) encode, so the result stays lossless.
+export async function encodeCanvasImage(context, name, { lossy, alpha }, original = null) {
   const encode = (type, quality) => new Promise((resolve) => context.canvas.toBlob(resolve, type, quality));
   let blob;
-  if (!(alpha ?? hasTransparentPixels(context))) {
-    const webp = await encode('image/webp', lossy ? 0.9 : 1);
-    if (webp?.type === 'image/webp') {
-      if (lossy) blob = webp;
-      else if (webpFormat(await webp.arrayBuffer()).lossless) {
-        const png = await encode('image/png');
-        blob = !png || webp.size < png.size ? webp : png;
-      }
-    }
+  if (alpha ?? hasTransparentPixels(context)) {
+    blob = await encode('image/png');
+  } else if (lossy) {
+    // Lossy sources stay lossy: WebP where the browser can encode it, else
+    // JPEG. Safari has no WebP encoder and must not inflate photos into PNG.
+    blob = await encode('image/webp', 0.9);
+    if (blob?.type !== 'image/webp') blob = await encode('image/jpeg', 0.9);
+  } else {
+    blob = await encode('image/webp', 1);
+    if (blob?.type === 'image/webp' && !webpFormat(await blob.arrayBuffer()).lossless) blob = await encode('image/png');
   }
-  blob ||= await encode('image/png');
   if (!blob) throw new Error('This browser could not encode the image.');
-  return new File([blob], `${name}.${blob.type === 'image/webp' ? 'webp' : 'png'}`, { type: blob.type });
+  // A same-size re-encode only replaces the source when it saves bytes.
+  if (original && original.size <= blob.size) return original;
+  const extension = { 'image/webp': 'webp', 'image/jpeg': 'jpg' }[blob.type] || 'png';
+  return new File([blob], `${name}.${extension}`, { type: blob.type });
 }
 
 export async function prepareUploadedImage(file, maxEdge, { keepOriginal = false } = {}) {
@@ -83,7 +90,8 @@ export async function prepareUploadedImage(file, maxEdge, { keepOriginal = false
     if (file.type === 'image/webp') format = webpFormat(await file.arrayBuffer());
     const context = createImageCanvas(width, height, maxEdge);
     context.drawImage(image, 0, 0, context.canvas.width, context.canvas.height);
-    return await encodeCanvasImage(context, file.name.replace(/\.[^.]+$/, ''), format);
+    const sameSize = width === size.width && height === size.height;
+    return await encodeCanvasImage(context, file.name.replace(/\.[^.]+$/, ''), format, sameSize ? file : null);
   } finally {
     URL.revokeObjectURL(url);
   }

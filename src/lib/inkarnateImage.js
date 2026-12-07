@@ -22,7 +22,9 @@ export async function renderInkarnateImage(map) {
   const xScale = context.canvas.width / map.columns;
   const yScale = context.canvas.height / map.rows;
   context.drawImage(image, rect.x * xScale, rect.y * yScale, rect.width * xScale, rect.height * yScale);
-  const file = await encodeCanvasImage(context, name, { lossy: false, alpha: alpha || !fillsBoard });
+  const sameSize = fillsBoard && context.canvas.width === image.naturalWidth && context.canvas.height === image.naturalHeight;
+  const original = sameSize ? new File([bytes], `${name}.png`, { type: 'image/png' }) : null;
+  const file = await encodeCanvasImage(context, name, { lossy: false, alpha: alpha || !fillsBoard }, original);
   if (file.size > 25 * 1024 * 1024) throw new Error('The prepared map exceeds 25 MB. Save a smaller offline backup in Inkarnate.');
   return file;
 }
