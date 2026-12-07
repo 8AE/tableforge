@@ -196,6 +196,8 @@ async function saveProjectAsset(project, file, fields = {}) {
   } else {
     await fs.writeFile(targetFile, file.buffer, { flag: 'wx' });
   }
+  await syncFile(targetFile);
+  await syncDirectory(targetDir);
 
   const asset = {
     id: `asset-${Date.now()}-${randomUUID().slice(0, 8)}`,
@@ -246,6 +248,31 @@ async function readJson(file, fallback) {
   }
 }
 
+async function syncDirectory(directory) {
+  try {
+    const handle = await fs.open(directory, 'r');
+    try {
+      await handle.sync();
+    } finally {
+      await handle.close();
+    }
+  } catch (error) {
+    // Some platforms and filesystems do not support syncing a directory.
+    if (!['EINVAL', 'EPERM', 'ENOTSUP', 'EISDIR'].includes(error.code)) throw error;
+  }
+}
+
+// Flush a new asset file (and its directory entry) before project.json can
+// reference it, so a crash cannot leave the project pointing at a lost file.
+async function syncFile(file) {
+  const handle = await fs.open(file, 'r+');
+  try {
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+}
+
 async function writeJsonAtomic(file, data) {
   const directory = path.dirname(file);
   await fs.mkdir(directory, { recursive: true });
@@ -259,17 +286,7 @@ async function writeJsonAtomic(file, data) {
       await handle.close();
     }
     await fs.rename(tempFile, file);
-    try {
-      const handle = await fs.open(directory, 'r');
-      try {
-        await handle.sync();
-      } finally {
-        await handle.close();
-      }
-    } catch (error) {
-      // Some platforms and filesystems do not support syncing a directory.
-      if (!['EINVAL', 'EPERM', 'ENOTSUP', 'EISDIR'].includes(error.code)) throw error;
-    }
+    await syncDirectory(directory);
   } catch (error) {
     await fs.rm(tempFile, { force: true }).catch(() => {});
     throw error;
@@ -557,6 +574,7 @@ async function extractProjectArchive(archive, targetDirectory, project) {
   const stagingDirectory = path.join(dataDir, `.import-${Date.now()}-${randomUUID()}`);
   try {
     await fs.mkdir(stagingDirectory, { recursive: true });
+    const writtenDirectories = new Set();
     for (const entry of archive.files) {
       const { normalized, targetFile } = validateArchiveEntryPath(entry.path, stagingDirectory);
       validateArchiveShape(entry, normalized);
@@ -570,10 +588,14 @@ async function extractProjectArchive(archive, targetDirectory, project) {
       // Restoring over an existing project must preserve bytes at cached URLs.
       const digest = path.basename(targetFile).match(assetHashPattern)?.[1];
       if (digest && await hashFile(targetFile) !== digest) throw new Error(`Asset content does not match its filename: ${entry.path}`);
+      await syncFile(targetFile);
+      writtenDirectories.add(path.dirname(targetFile));
     }
+    for (const directory of writtenDirectories) await syncDirectory(directory);
     await writeJsonAtomic(path.join(stagingDirectory, 'project.json'), project);
     await fs.rm(targetDirectory, { recursive: true, force: true });
     await fs.rename(stagingDirectory, targetDirectory);
+    await syncDirectory(path.dirname(targetDirectory));
   } catch (error) {
     await fs.rm(stagingDirectory, { recursive: true, force: true }).catch(() => {});
     throw error;
