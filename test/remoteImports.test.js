@@ -477,7 +477,7 @@ test('the first PUT with assets reads the persisted floor and overlapping writes
   assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).updatedAt, writes.sort().at(-1));
 });
 
-test('pretty-printed projects remain readable and retain disk assets when PUT omits or nulls assets', async () => {
+test('pretty-printed projects remain readable and retain disk assets when PUT omits, nulls, or sends a stale empty assets list', async () => {
   const assets = [{ id: 'legacy-image', type: 'image', path: '/assets/images/map.png' }];
   const project = { ...makeProject('Pretty-printed legacy project'), assets, updatedAt: '+275760-09-13T00:00:00.000Z' };
   const directory = path.join(dataDir, project.id);
@@ -487,7 +487,7 @@ test('pretty-printed projects remain readable and retain disk assets when PUT om
   assert.deepEqual((await projects()).find(({ id }) => id === project.id), project);
 
   const { assets: diskAssets, ...withoutAssets } = project;
-  for (const body of [withoutAssets, { ...withoutAssets, assets: null }]) {
+  for (const body of [withoutAssets, { ...withoutAssets, assets: null }, { ...withoutAssets, assets: [] }]) {
     const response = await request(`/api/projects/${project.id}`, 'PUT', body);
     assert.equal(response.status, 200);
     const { updatedAt } = await response.json();
