@@ -1,3 +1,5 @@
+export const STROKE_SIMPLIFICATION_EPSILON = 0.025;
+
 export function shouldKeepStrokePoint(last, point, minimumDistance = 0.1) {
   return !last || Math.hypot(point.x - last.x, point.y - last.y) >= minimumDistance;
 }
@@ -12,7 +14,7 @@ function segmentDistanceSquared(point, start, end) {
   return (point.x - start.x - projection * dx) ** 2 + (point.y - start.y - projection * dy) ** 2;
 }
 
-export function simplifyStroke(points, epsilon = 0.05) {
+export function simplifyStroke(points, epsilon = STROKE_SIMPLIFICATION_EPSILON) {
   if (points.length <= 2) return points.slice();
   const last = points.length - 1;
   const keep = new Set([0, last]);

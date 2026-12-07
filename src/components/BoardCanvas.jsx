@@ -1,7 +1,7 @@
 import React, { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Minus, Plus, Scan } from 'lucide-react';
-import { shouldKeepStrokePoint, simplifyStroke } from '../lib/strokes';
+import { shouldKeepStrokePoint, simplifyStroke, STROKE_SIMPLIFICATION_EPSILON } from '../lib/strokes';
 import { getTokenDragPlacement } from '../lib/tokenDrag';
 import { doorPerception, doorWall, getLightingScene, isPartyViewer, lightingMaskRecipe, tokenAwareness } from '../lib/lighting5e';
 import {
@@ -445,7 +445,12 @@ export function BoardCanvas({
   const isSelected = (type, id) => selectedItems.some((item) => item.type === type && item.id === id);
 
   const onPointerDown = (event) => {
-    if (view !== 'dm' || dragRef.current) return;
+    if (view !== 'dm') return;
+    const activeDrag = dragRef.current;
+    if (activeDrag) {
+      if (event.currentTarget.hasPointerCapture(activeDrag.pointerId)) return;
+      cancelInteraction();
+    }
     event.currentTarget.setPointerCapture(event.pointerId);
     if (event.button !== 0 && !(tool === 'light' && event.button === 2)) return;
     const beginDrag = (next) => updateDrag({ ...next, pointerId: event.pointerId });
@@ -675,8 +680,7 @@ export function BoardCanvas({
   };
 
   const onPointerCancel = (event) => {
-    if (dragRef.current?.pointerId === event.pointerId) flushPointerMove(null, false);
-    else if (panGestureRef.current?.pointerId !== event.pointerId) return;
+    if (dragRef.current?.pointerId !== event.pointerId && panGestureRef.current?.pointerId !== event.pointerId) return;
     cancelInteraction();
   };
 
@@ -805,7 +809,8 @@ export function BoardCanvas({
         layer: drawLayer,
         color: drawColor,
         strokeWidth: 4,
-        points: simplifyStroke(drag.points),
+        points: simplifyStroke(drag.points, Math.min(STROKE_SIMPLIFICATION_EPSILON, 1 / tile))
+          .map(({ x, y }) => ({ x, y })),
         visible: true,
       });
     }
@@ -999,8 +1004,11 @@ export function BoardCanvas({
               {lighting.enabled && <React.Fragment key={lightingKey}>{renderLightingDefs(lightingScene, lightingKey, width, height, tile)}</React.Fragment>}
             </defs>
             {gridVisible && renderBoardGrid(board)}
-            {displayDrawings.map((drawing) => renderDraggedGroupItem('drawing', drawing, <CommittedDrawing key={drawing.id} drawing={drawing} tile={tile} board={board} selected={isSelected('drawing', drawing.id)} motion={boardObjectMotion.drawings[drawing.id]} />))}
-            {boardObjectMotion.exiting.drawings.map((drawing) => renderDrawing(drawing, tile, board, null, false, { className: 'player-object-exit player-svg-motion' }, `exiting-drawing-${drawing.id}`))}
+            {displayDrawings.map((drawing) => renderDraggedGroupItem('drawing', drawing,
+              <CommittedDrawing key={drawing.id} drawing={drawing} tile={tile} gridMode={grid.mode}
+                selected={isSelected('drawing', drawing.id)} motion={boardObjectMotion.drawings[drawing.id]} />
+            ))}
+            {boardObjectMotion.exiting.drawings.map((drawing) => renderDrawing(drawing, tile, board, false, { className: 'player-object-exit player-svg-motion' }, `exiting-drawing-${drawing.id}`))}
             {drag?.type === 'draw' && <LiveStroke ref={liveStrokeRef} tile={tile} color={drawColor} layer={drawLayer} />}
             {view === 'dm' && displayWalls.filter((wall) => !['dungeon-scrawl', 'inkarnate'].includes(wall.source) || activeLayer === 'walls' || isSelected('wall', wall.id)).map((wall) => renderDraggedGroupItem('wall', wall, renderLightingWall(wall, tile, selected, false, isSelected('wall', wall.id))))}
             {displayDoors.map((door) => renderDraggedGroupItem('door', door, renderDoor(door, tile, view, isSelected('door', door.id), boardObjectMotion.doors[door.id])))}
@@ -1290,12 +1298,11 @@ function LiveStroke({ ref, tile, color, layer }) {
 
 const committedPaths = new WeakMap();
 
-const CommittedDrawing = React.memo(function CommittedDrawing({ drawing, tile, board, selected, motion }) {
-  return renderDrawing(drawing, tile, board, null, selected, motion);
+const CommittedDrawing = React.memo(function CommittedDrawing({ drawing, tile, gridMode, selected, motion }) {
+  return renderDrawing(drawing, tile, { tileSize: tile, gridMode }, selected, motion);
 });
 
-function renderDrawing(drawing, tile, board, selected, selectedOverride = false, motion = {}, keyOverride = null) {
-  const isSelected = selectedOverride || (selected?.type === 'drawing' && selected.id === drawing.id);
+function renderDrawing(drawing, tile, board, isSelected, motion = {}, keyOverride = null) {
   const className = `${drawing.layer === 'dm' ? 'drawing-gm' : 'drawing-player'} ${isSelected ? 'selected-drawing' : ''} ${motion.className || ''}`.trim();
   if (drawing.type === 'path') {
     let path = committedPaths.get(drawing);
