@@ -1,7 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeProject } from '../src/lib/board.js';
-import { mergeProjects, pollRequestEtag } from '../src/lib/projectSync.js';
+import { isProjectPayload, mergeProjects, pollRequestEtag } from '../src/lib/projectSync.js';
+
+test('only project lists are accepted as sync payloads', () => {
+  for (const payload of [undefined, null, { ok: true, updatedAt: new Date().toISOString() }, { projects: null }, { projects: {} }]) {
+    assert.equal(isProjectPayload(payload), false);
+  }
+  assert.equal(isProjectPayload({ projects: [], openProjectId: null }), true);
+  assert.equal(isProjectPayload({ projects: [makeProject('Player')], openProjectId: 'player' }), true);
+});
 
 test('an unchanged payload preserves the projects array and skips migrating its contents', () => {
   const first = makeProject('First');
