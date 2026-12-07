@@ -190,10 +190,17 @@ test('projects GET revalidates after writes and skips the body when unchanged', 
   await unchanged();
 
   // Reusing a submitted timestamp still produces a new project version.
-  assert.equal((await request(`/api/projects/${first.id}`, 'PUT', { ...created, name: 'Conditional rename' })).status, 200);
+  const update = { ...created, name: 'Conditional rename' };
+  const saved = await request(`/api/projects/${first.id}`, 'PUT', update);
+  assert.equal(saved.status, 200);
+  const body = await saved.json();
+  assert.deepEqual(body, { ok: true, updatedAt: new Date(body.updatedAt).toISOString() });
+  assert.ok(body.updatedAt > created.updatedAt);
   const renamed = (await changed()).projects.find(({ id }) => id === first.id);
-  assert.equal(renamed.name, 'Conditional rename');
-  assert.notEqual(renamed.updatedAt, created.updatedAt);
+  assert.deepEqual(renamed, { ...update, updatedAt: body.updatedAt });
+  const projectPath = path.join(dataDir, first.id, 'project.json');
+  assert.equal(await fs.readFile(projectPath, 'utf8'), JSON.stringify(renamed));
+  await unchanged();
 
   assert.equal((await request('/api/projects', 'POST', second)).status, 201);
   assert.equal((await changed()).openProjectId, second.id);
@@ -209,7 +216,6 @@ test('projects GET revalidates after writes and skips the body when unchanged', 
   const archived = await request(`/api/projects/${first.id}/export`);
   assert.ok(archived.ok);
   const archive = await archived.blob();
-  const projectPath = path.join(dataDir, first.id, 'project.json');
   const edited = { ...withAsset, name: 'External edit', updatedAt: new Date(Date.parse(withAsset.updatedAt) + 1).toISOString() };
   await fs.writeFile(projectPath, JSON.stringify(edited));
   assert.equal((await changed()).projects.find(({ id }) => id === first.id).name, edited.name);
@@ -227,4 +233,27 @@ test('projects GET revalidates after writes and skips the body when unchanged', 
   assert.equal(deleted.openProjectId, null);
   assert.ok(!deleted.projects.some(({ id }) => id === first.id));
   await unchanged();
+});
+
+test('PUT duplicate names reflect edits to another project on disk', async () => {
+  const first = makeProject('Save name check');
+  const second = makeProject('Original duplicate target');
+  assert.equal((await request('/api/projects', 'POST', first)).status, 201);
+  assert.equal((await request('/api/projects', 'POST', second)).status, 201);
+  const saveAs = (name) => request(`/api/projects/${first.id}`, 'PUT', { ...first, name, assets: [] });
+  const expectDuplicate = async (name) => {
+    const response = await saveAs(name);
+    assert.equal(response.status, 409);
+    assert.deepEqual(await response.json(), { error: 'A project with that name already exists.' });
+  };
+  await expectDuplicate(' original DUPLICATE target ');
+
+  const file = path.join(dataDir, second.id, 'project.json');
+  const edited = { ...JSON.parse(await fs.readFile(file, 'utf8')), name: 'External duplicate target' };
+  await fs.writeFile(file, JSON.stringify(edited, null, 2));
+  await expectDuplicate('external duplicate target');
+  assert.equal((await saveAs(second.name)).status, 200);
+  const saved = await projects();
+  assert.equal(saved.find(({ id }) => id === first.id).name, second.name);
+  assert.equal(saved.find(({ id }) => id === second.id).name, edited.name);
 });

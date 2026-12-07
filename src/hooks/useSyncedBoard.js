@@ -59,11 +59,15 @@ export function useSyncedBoard() {
     finishLoading();
   }, [finishLoading]);
 
-  const acceptProjectPayload = useCallback((payload) => {
+  const invalidateProjectPoll = useCallback(() => {
     payloadRevisionRef.current += 1;
     pollValidatorRef.current = null;
+  }, []);
+
+  const acceptProjectPayload = useCallback((payload) => {
+    invalidateProjectPoll();
     applyProjectPayload(payload);
-  }, [applyProjectPayload]);
+  }, [applyProjectPayload, invalidateProjectPoll]);
 
   const fetchProjects = useCallback(async () => {
     if (pollInFlightRef.current) return;
@@ -94,6 +98,10 @@ export function useSyncedBoard() {
     channelRef.current = channel;
     channel.onmessage = (event) => {
       if (event.data?.type === 'projects') acceptProjectPayload(event.data.payload);
+      if (event.data?.type === 'refresh') {
+        invalidateProjectPoll();
+        fetchProjects().catch(() => {});
+      }
     };
     fetchProjects().catch(finishLoading);
     const poll = window.setInterval(() => {
@@ -104,7 +112,7 @@ export function useSyncedBoard() {
       window.clearInterval(poll);
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     };
-  }, [acceptProjectPayload, fetchProjects, finishLoading]);
+  }, [acceptProjectPayload, fetchProjects, finishLoading, invalidateProjectPoll]);
 
   const commitPayload = (payload) => {
     acceptProjectPayload(payload);
@@ -114,6 +122,7 @@ export function useSyncedBoard() {
   const saveProject = (project) => {
     const save = async () => {
       pendingSaveRef.current = project.id;
+      const localAtStart = projectsRef.current.find((item) => item.id === project.id);
       const response = await fetch(`/api/projects/${project.id}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -124,9 +133,17 @@ export function useSyncedBoard() {
         setError(body.error || 'Unable to save project.');
         return { ok: false, error: body.error || 'Unable to save project.' };
       }
-      const payload = await response.json();
-      pendingSaveRef.current = null;
-      commitPayload(payload);
+      const { updatedAt } = await response.json();
+      invalidateProjectPoll();
+      // A save can finish while a newer local edit is waiting to be sent.
+      const current = projectsRef.current.find((item) => item.id === project.id);
+      if (current === localAtStart && current?.state === project.state) {
+        const saved = { ...current, name: project.name, updatedAt };
+        projectsRef.current = projectsRef.current.map((item) => item === current ? saved : item);
+        setProjects(projectsRef.current);
+      }
+      if (!saveTimerRef.current && saveInFlightRef.current === promise) pendingSaveRef.current = null;
+      channelRef.current?.postMessage({ type: 'refresh' });
       return { ok: true };
     };
     const promise = saveInFlightRef.current.then(save).catch((saveError) => {

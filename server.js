@@ -240,7 +240,7 @@ async function writeJsonAtomic(file, data) {
   await fs.mkdir(path.dirname(file), { recursive: true });
   const tempFile = path.join(path.dirname(file), `${path.basename(file)}.${randomUUID()}.tmp`);
   try {
-    await fs.writeFile(tempFile, JSON.stringify(data, null, 2));
+    await fs.writeFile(tempFile, JSON.stringify(data));
     await fs.rename(tempFile, file);
   } catch (error) {
     await fs.rm(tempFile, { force: true }).catch(() => {});
@@ -292,10 +292,13 @@ function nextProjectUpdatedAt(existing) {
 
 async function writeProject(project) {
   if (!isProjectId(project.id)) throw new Error('Invalid project id.');
-  const existing = await readProject(project.id);
+  const existing = Array.isArray(project.assets) ? null : await readProject(project.id);
   const nextProject = {
     ...project,
-    updatedAt: nextProjectUpdatedAt(existing),
+    // The process-wide floor covers every version this server has assigned.
+    // The submitted timestamp also provides a floor for versions the client
+    // has seen on disk, including versions from before this process started.
+    updatedAt: nextProjectUpdatedAt(existing || project),
     assets: Array.isArray(project.assets) ? project.assets : existing?.assets || [],
   };
   await ensureProjectFolders(project.id);
@@ -334,7 +337,38 @@ async function pruneBoardAssets(project, removedBoard) {
   return nextAssets;
 }
 
-async function readProjects() {
+const projectNames = new Map();
+
+async function projectNameExists(name, { excludeId, trim = true } = {}) {
+  const normalize = (value) => (trim ? value.trim() : value).toLowerCase();
+  const target = normalize(name);
+  const ids = await listProjectIds();
+  const activeFiles = new Set(ids);
+  for (const id of projectNames.keys()) {
+    if (!activeFiles.has(id)) projectNames.delete(id);
+  }
+  if (!ids.length) {
+    const legacy = await readJson(legacyDataFile, { projects: [] });
+    return (legacy.projects || []).some((project) => project.id !== excludeId && normalize(project.name) === target);
+  }
+  const names = await Promise.all(ids.filter((id) => id !== excludeId).map(async (id) => {
+    const version = await projectFileVersion(projectFile(id));
+    if (!version) {
+      projectNames.delete(id);
+      return null;
+    }
+    const cached = projectNames.get(id);
+    if (cached?.version === version) return cached.name;
+    // Capture metadata before reading so a racing edit is rechecked next time.
+    const project = await readProject(id);
+    if (!project) return null;
+    projectNames.set(id, { version, name: project.name });
+    return project.name;
+  }));
+  return names.some((value) => value != null && normalize(value) === target);
+}
+
+async function readProjects(savedProject, { appendSaved = false } = {}) {
   const ids = await listProjectIds();
   if (!ids.length && await pathExists(legacyDataFile)) {
     const legacy = await readJson(legacyDataFile, { projects: [], openProjectId: null });
@@ -343,7 +377,10 @@ async function readProjects() {
       openProjectId: legacy.openProjectId || null,
     };
   }
-  const projects = (await Promise.all(ids.map((id) => readProject(id)))).filter(Boolean);
+  const projects = (await Promise.all(ids.map((id) => id === savedProject?.id
+    ? (appendSaved ? null : savedProject)
+    : readProject(id)))).filter(Boolean);
+  if (appendSaved) projects.push(savedProject);
   const openProjectId = await readOpenProjectId();
   return {
     projects,
@@ -481,19 +518,21 @@ app.get('/api/health', (_request, response) => {
   });
 });
 
+async function projectFileVersion(file) {
+  const stat = await fs.stat(file, { bigint: true }).catch((error) => {
+    if (error.code !== 'ENOENT') throw error;
+    return null;
+  });
+  return stat && [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':');
+}
+
 async function projectsETag() {
   const ids = await listProjectIds();
   const files = ids.length ? [...ids.map(projectFile), openProjectFile] : [legacyDataFile];
   // All response data comes from these files. Metadata detects atomic replacements
   // and ordinary in-place writes by other processes. External content edits must
   // also advance each changed project's updatedAt for client identity reuse.
-  const versions = await Promise.all(files.map(async (file) => {
-    const stat = await fs.stat(file, { bigint: true }).catch((error) => {
-      if (error.code !== 'ENOENT') throw error;
-      return null;
-    });
-    return stat && [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':');
-  }));
+  const versions = await Promise.all(files.map(projectFileVersion));
   const signature = createHash('sha256').update(JSON.stringify([ids, versions])).digest('hex');
   return `W/"${signature}"`;
 }
@@ -539,13 +578,12 @@ app.post(['/api/dungeon-scrawl/import', '/api/inkarnate/import'], (request, resp
       || !Array.isArray(raw.doors) || raw.doors.length > 1000
       || raw.doors.some((door) => !validPoint(door.position) || !Array.isArray(door.lightingSegment) || door.lightingSegment.length !== 2 || door.lightingSegment.some((p) => !Array.isArray(p) || p.length !== 2 || !validPoint({ x: p[0], y: p[1] })))) throw new Error('The imported board contains invalid geometry.');
     const board = normalizeBoard({ ...raw, id: `board-${randomUUID()}`, name: raw.name.trim().slice(0, 120), tileSize: 42, tokens: [], drawings: [] });
-    const data = await readProjects();
     if (request.body.projectId) {
       project = await readProject(request.body.projectId);
       if (!project) { response.status(404).json({ error: 'Campaign not found. Open it again before importing.' }); return; }
     } else {
       const name = String(request.body.campaignName || board.name).trim().slice(0, 120);
-      if (data.projects.some((item) => item.name.trim().toLowerCase() === name.toLowerCase())) { response.status(409).json({ error: 'A campaign with that name already exists. Choose another name or import from inside that campaign.' }); return; }
+      if (await projectNameExists(name)) { response.status(409).json({ error: 'A campaign with that name already exists. Choose another name or import from inside that campaign.' }); return; }
       project = makeProject(name);
       isNew = true;
     }
@@ -558,7 +596,7 @@ app.post(['/api/dungeon-scrawl/import', '/api/inkarnate/import'], (request, resp
       state: { ...project.state, boards: isNew ? [board] : [...project.state.boards, board], activeBoardId: board.id, playerBoardId: isNew ? board.id : project.state.playerBoardId },
     });
     committed = true;
-    response.status(201).json({ projects: isNew ? [...data.projects, saved] : data.projects.map((item) => item.id === saved.id ? saved : item), openProjectId: data.openProjectId, importedProjectId: saved.id, importedBoardId: board.id, assets: media.assets });
+    response.status(201).json({ ...await readProjects(saved, { appendSaved: isNew }), importedProjectId: saved.id, importedBoardId: board.id, assets: media.assets });
   } catch (error) {
     if (!committed && project) {
       if (isNew) await fs.rm(projectDir(project.id), { recursive: true, force: true }).catch(() => {});
@@ -569,36 +607,31 @@ app.post(['/api/dungeon-scrawl/import', '/api/inkarnate/import'], (request, resp
 });
 
 app.post('/api/projects', async (request, response) => {
-  const data = await readProjects();
   const project = request.body;
   if (!isProjectId(project.id)) {
     response.status(400).json({ error: 'Invalid project id.' });
     return;
   }
-  if (data.projects.some((item) => item.name.trim().toLowerCase() === project.name.trim().toLowerCase())) {
+  if (await projectNameExists(project.name)) {
     response.status(409).json({ error: 'A project with that name already exists.' });
     return;
   }
   const savedProject = await writeProject({ ...project, assets: Array.isArray(project.assets) ? project.assets : [] });
   await writeOpenProjectId(savedProject.id);
-  response.status(201).json({ projects: [...data.projects, savedProject], openProjectId: savedProject.id });
+  response.status(201).json(await readProjects(savedProject, { appendSaved: true }));
 });
 
 app.put('/api/projects/:id', async (request, response) => {
-  const data = await readProjects();
   if (!await projectExists(request.params.id)) {
     response.status(404).json({ error: 'Project not found.' });
     return;
   }
-  if (data.projects.some((project) => project.id !== request.params.id && project.name.trim().toLowerCase() === request.body.name.trim().toLowerCase())) {
+  if (await projectNameExists(request.body.name, { excludeId: request.params.id })) {
     response.status(409).json({ error: 'A project with that name already exists.' });
     return;
   }
   const savedProject = await writeProject({ ...request.body, id: request.params.id });
-  response.json({
-    projects: data.projects.map((project) => project.id === request.params.id ? savedProject : project),
-    openProjectId: data.openProjectId,
-  });
+  response.json({ ok: true, updatedAt: savedProject.updatedAt });
 });
 
 app.delete('/api/projects/:id', async (request, response) => {
@@ -646,11 +679,7 @@ app.delete('/api/projects/:projectId/boards/:boardId', async (request, response)
   };
   nextProject.assets = await pruneBoardAssets(nextProject, removedBoard);
   const savedProject = await writeProject(nextProject);
-  const data = await readProjects();
-  response.json({
-    projects: data.projects.map((item) => item.id === savedProject.id ? savedProject : item),
-    openProjectId: data.openProjectId,
-  });
+  response.json(await readProjects(savedProject));
 });
 
 app.get('/api/projects/:projectId/export', async (request, response, next) => {
@@ -815,7 +844,7 @@ app.post('/api/5etools/import', async (request, response) => {
       if (!project) throw new ImportError('CAMPAIGN_NOT_FOUND', 'Open the campaign again before importing.', { status: 404 });
     } else {
       const name = String(request.body.campaignName || 'Imported Campaign').trim().slice(0, 120) || 'Imported Campaign';
-      if ((await readProjects()).projects.some((entry) => entry.name.toLowerCase() === name.toLowerCase())) throw new ImportError('CAMPAIGN_NAME_EXISTS', 'A campaign with this name already exists. Choose another name or import from inside that campaign.', { status: 409 });
+      if (await projectNameExists(name, { trim: false })) throw new ImportError('CAMPAIGN_NAME_EXISTS', 'A campaign with this name already exists. Choose another name or import from inside that campaign.', { status: 409 });
       project = makeProject(name);
       isNew = true;
     }
@@ -833,14 +862,14 @@ app.post('/api/5etools/import', async (request, response) => {
     signal.throwIfAborted();
     const latest = isNew ? project : await readProject(project.id);
     if (!latest) throw new ImportError('CAMPAIGN_NOT_FOUND', 'The campaign was removed during the import. No maps were saved.', { status: 404 });
-    if (isNew && (await readProjects()).projects.some((entry) => entry.name.toLowerCase() === project.name.toLowerCase())) throw new ImportError('CAMPAIGN_NAME_EXISTS', 'A campaign with this name was created during the import. Choose another name.', { status: 409 });
+    if (isNew && await projectNameExists(project.name, { trim: false })) throw new ImportError('CAMPAIGN_NAME_EXISTS', 'A campaign with this name was created during the import. Choose another name.', { status: 409 });
     const saved = await writeProject({
       ...latest, assets: [...(latest.assets || []), ...createdAssets],
       state: { ...latest.state, fiveEToolsBaseUrl: baseUrl, boards: isNew ? boards : [...latest.state.boards, ...boards], activeBoardId: boards[0].id, playerBoardId: isNew ? boards[0].id : latest.state.playerBoardId },
     });
     if (isNew) await writeOpenProjectId(saved.id);
     committed = true;
-    emit({ type: 'complete', payload: await readProjects(), projectId: saved.id, assets: saved.assets, importedBoards: boards });
+    emit({ type: 'complete', payload: await readProjects(saved), projectId: saved.id, assets: saved.assets, importedBoards: boards });
     response.end();
   } catch (error) {
     if (!committed && project) {
@@ -875,7 +904,7 @@ app.post('/api/projects/:projectId/tokens/remote', async (request, response) => 
     if (token.meta?.importKey && latest.state.tokenLibrary?.some((entry) => entry.meta?.importKey === token.meta.importKey || (entry.label === token.label && entry.meta?.source === token.meta.source && entry.meta?.origin === token.meta.origin))) throw new ImportError('TOKEN_ALREADY_SAVED', 'This monster is already in the token library. Open Saved Tokens to use it.', { status: 409 });
     const saved = await writeProject({ ...latest, assets: [...latest.assets, ...(asset ? [asset] : [])], state: { ...latest.state, tokenLibrary: [...(latest.state.tokenLibrary || []), token] } });
     committed = true;
-    response.status(201).json({ payload: await readProjects(), assets: saved.assets, token });
+    response.status(201).json({ payload: await readProjects(saved), assets: saved.assets, token });
   } catch (error) {
     if (asset && !committed) await removeImportedAssets(project, [asset]).catch(() => {});
     if (!response.destroyed) response.status(error.status || 500).json(remoteErrorBody(error));
