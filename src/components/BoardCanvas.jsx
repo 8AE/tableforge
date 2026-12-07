@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { createPortal } from 'react-dom';
 import { Minus, Plus, Scan } from 'lucide-react';
 import { getTokenDragPlacement } from '../lib/tokenDrag';
+import { useDevicePixelRatio } from '../hooks/useDevicePixelRatio';
 import { doorPerception, doorWall, getLightingScene, isPartyViewer, lightingMaskRecipe, tokenAwareness } from '../lib/lighting5e';
 import {
   boardPixelSize,
@@ -84,6 +85,7 @@ export function BoardCanvas({
   dragRef.current = drag;
   const [zoom, setZoom] = useState(1);
   const [autoFit, setAutoFit] = useState(fitToViewport);
+  const devicePixelRatio = useDevicePixelRatio();
   const zoomAnchorRef = useRef(null);
   const tile = board.tileSize;
   const boardSize = boardPixelSize(board);
@@ -1010,7 +1012,7 @@ export function BoardCanvas({
               : sourceBox;
             const isVehicle = token.tokenKind === 'vehicle';
             const fullImage = (isVehicle && token.vehicle?.backgroundImage) || token.image;
-            const renderedEdge = Math.max(sourceBox.width, sourceBox.height) * scale * window.devicePixelRatio;
+            const renderedEdge = Math.max(sourceBox.width, sourceBox.height) * scale * devicePixelRatio;
             const thumbnail = !isVehicle && renderedEdge <= 192 ? token.thumbnail : '';
             const fallBackToFullImage = thumbnail ? (event) => {
               const image = event.currentTarget;
