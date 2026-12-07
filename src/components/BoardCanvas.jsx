@@ -1,6 +1,7 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Minus, Plus, Scan } from 'lucide-react';
+import { shouldKeepStrokePoint, simplifyStroke, STROKE_SIMPLIFICATION_EPSILON } from '../lib/strokes';
 import { getTokenDragPlacement } from '../lib/tokenDrag';
 import { useDevicePixelRatio } from '../hooks/useDevicePixelRatio';
 import { doorPerception, doorWall, getLightingScene, isPartyViewer, lightingMaskRecipe, tokenAwareness } from '../lib/lighting5e';
@@ -79,10 +80,15 @@ export function BoardCanvas({
   const panGestureRef = useRef(null);
   const suppressContextMenuRef = useRef(false);
   const dragRef = useRef(null);
+  const pointerFrameRef = useRef({ id: null, latest: null, strokeSamples: [] });
+  const liveStrokeRef = useRef(null);
   const renderedZoomRef = useRef(1);
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
-  dragRef.current = drag;
+  const updateDrag = (next) => {
+    dragRef.current = next;
+    setDrag(next);
+  };
   const [zoom, setZoom] = useState(1);
   const [autoFit, setAutoFit] = useState(fitToViewport);
   const devicePixelRatio = useDevicePixelRatio();
@@ -105,7 +111,7 @@ export function BoardCanvas({
   const stageWidth = (isRotatedSideways ? height : width) * scale;
   const stageHeight = (isRotatedSideways ? width : height) * scale;
   const rotationOffset = getRotationOffset(normalizedRotation, width, height, scale);
-  const background = normalizeBackground(board.background);
+  const background = { ...normalizeBackground(board.background), ...drag?.backgroundPatch };
   const lighting = { enabled: false, darkness: 0.86, ambient: 'dark', reveals: [], hiddenReveals: [], walls: [], lights: [], ...board.lighting };
   const doors = board.doors || [];
   const selectedItems = selected?.type === 'multi' ? selected.items : selected ? [selected] : [];
@@ -237,7 +243,10 @@ export function BoardCanvas({
     setAutoFit(fitToViewport);
     if (fitToViewport) applyFit();
     else setZoom(1);
-    setDrag(null);
+    clearPointerFrame(pointerFrameRef.current);
+    clearTokenPreview(dragRef.current);
+    dragRef.current?.liveRuler?.clear();
+    updateDrag(null);
     setContextMenu(null);
     setTokenPrompt(null);
     setSpaceHeld(false);
@@ -251,10 +260,19 @@ export function BoardCanvas({
     }
   }, [board.id, view, fitToViewport]);
 
+  useLayoutEffect(() => {
+    const frame = pointerFrameRef.current;
+    return () => {
+      clearPointerFrame(frame);
+      dragRef.current?.liveRuler?.clear();
+    };
+  }, []);
+
   const cancelInteraction = () => {
-    if (dragRef.current?.type === 'ruler') onLiveMeasurement?.(null);
-    dragRef.current = null;
-    setDrag(null);
+    clearPointerFrame(pointerFrameRef.current);
+    clearTokenPreview(dragRef.current);
+    dragRef.current?.liveRuler?.clear();
+    updateDrag(null);
     setIsPanning(false);
     const gesture = panGestureRef.current;
     panGestureRef.current = null;
@@ -277,7 +295,7 @@ export function BoardCanvas({
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [onLiveMeasurement]);
+  }, []);
 
   const onViewportKeyDown = (event) => {
     if (isEditableTarget(event.target) || event.target.closest('[role="menu"], [role="dialog"]') || document.querySelector('[aria-modal="true"], dialog[open]')) return;
@@ -336,7 +354,7 @@ export function BoardCanvas({
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [drag, contextMenu, tokenPrompt, isPanning, onLiveMeasurement]);
+  }, [drag, contextMenu, tokenPrompt, isPanning]);
 
   useEffect(() => {
     if (background.type !== 'video' || !background.src) return undefined;
@@ -384,8 +402,7 @@ export function BoardCanvas({
     };
   }, [background.src, background.type]);
 
-  const pointFromEvent = (event, element = event.currentTarget) => {
-    const rect = element.getBoundingClientRect();
+  const pointFromEvent = (event, rect = event.currentTarget.getBoundingClientRect()) => {
     const hexMetrics = hexBoard ? hexCellMetrics(board) : null;
     const unitWidth = hexMetrics?.width || tile;
     const screenX = (event.clientX - rect.left) / scale;
@@ -431,8 +448,14 @@ export function BoardCanvas({
 
   const onPointerDown = (event) => {
     if (view !== 'dm') return;
+    const activeDrag = dragRef.current;
+    if (activeDrag) {
+      if (event.currentTarget.hasPointerCapture(activeDrag.pointerId)) return;
+      cancelInteraction();
+    }
     event.currentTarget.setPointerCapture(event.pointerId);
     if (event.button !== 0 && !(tool === 'light' && event.button === 2)) return;
+    const beginDrag = (next) => updateDrag({ ...next, pointerId: event.pointerId });
     const point = pointFromEvent(event);
     const snapped = snapToTile(point, board);
     const wallPoint = lighting.snapWallsToGrid ? snapped : clampPoint(point, board);
@@ -450,7 +473,7 @@ export function BoardCanvas({
       const bgWidth = width * background.scale;
       const bgHeight = height * background.scale;
       const nearResize = point.px > background.x + bgWidth - 32 && point.py > background.y + bgHeight - 32;
-      setDrag({ type: nearResize ? 'background-resize' : 'background', start: { x: point.px, y: point.py }, original: background });
+      beginDrag({ type: nearResize ? 'background-resize' : 'background', start: { x: point.px, y: point.py }, original: background });
       setSelected(null);
       return;
     }
@@ -473,7 +496,7 @@ export function BoardCanvas({
     if (tool === 'select' && token) {
       if (token.tokenKind === 'vehicle' && vehicleImageAdjustTokenId === token.id) {
         setSelected({ type: 'token', id: token.id });
-        setDrag({
+        beginDrag({
           type: 'vehicle-image',
           id: token.id,
           start: { x: point.px, y: point.py },
@@ -497,15 +520,18 @@ export function BoardCanvas({
         placement: null,
         group: isGroupDrag ? selected.items : null,
       };
-      dragRef.current = nextDrag;
-      setDrag(nextDrag);
+      const items = nextDrag.group || [{ type: 'token', id: token.id }];
+      nextDrag.previewElements = items.map(({ type, id }) => (
+        boardRef.current.querySelector(`[data-drag-item="${CSS.escape(`${type}:${id}`)}"]`)
+      )).filter(Boolean);
+      beginDrag(nextDrag);
       return;
     }
 
     if (tool === 'select' && door) {
       const isGroupDrag = isSelected('door', door.id) && selected?.type === 'multi';
       if (!isGroupDrag) setSelected({ type: 'door', id: door.id });
-      setDrag({
+      beginDrag({
         type: 'door',
         id: door.id,
         start: snapped,
@@ -521,19 +547,19 @@ export function BoardCanvas({
     if (tool === 'select' && drawing) {
       const isGroupDrag = isSelected('drawing', drawing.id) && selected?.type === 'multi';
       if (!isGroupDrag) setSelected({ type: 'drawing', id: drawing.id });
-      setDrag({ type: 'drawing', id: drawing.id, start: snapped, dx: 0, dy: 0, group: isGroupDrag ? selected.items : null });
+      beginDrag({ type: 'drawing', id: drawing.id, start: snapped, dx: 0, dy: 0, group: isGroupDrag ? selected.items : null });
       return;
     }
 
     if (tool === 'select' && wall) {
       const isGroupDrag = isSelected('wall', wall.id) && selected?.type === 'multi';
       if (!isGroupDrag) setSelected({ type: 'wall', id: wall.id });
-      setDrag({ type: 'wall-move', id: wall.id, start: wall.freeform ? clampPoint(point, board) : snapped, original: structuredClone(wall), preview: structuredClone(wall), group: isGroupDrag ? selected.items : null, dx: 0, dy: 0 });
+      beginDrag({ type: 'wall-move', id: wall.id, start: wall.freeform ? clampPoint(point, board) : snapped, original: structuredClone(wall), preview: structuredClone(wall), group: isGroupDrag ? selected.items : null, dx: 0, dy: 0 });
       return;
     }
 
     if (tool === 'select') {
-      setDrag({
+      beginDrag({
         type: 'marquee',
         start: point,
         end: point,
@@ -552,105 +578,112 @@ export function BoardCanvas({
 
     if (['ruler', 'square', 'circle', 'cone', 'shape', 'light', 'wall'].includes(tool)) {
       const type = tool === 'light' && event.button === 2 ? 'light-hide' : tool;
-      setDrag({ type, start: type === 'wall' ? wallPoint : snapped, end: type === 'wall' ? wallPoint : snapped, freeform: type === 'wall' && !lighting.snapWallsToGrid });
+      const start = type === 'wall' ? wallPoint : snapped;
+      const liveRuler = type === 'ruler' && onLiveMeasurement
+        ? createLiveRuler(start, onLiveMeasurement)
+        : null;
+      beginDrag({ type, start, end: start, liveRuler, freeform: type === 'wall' && !lighting.snapWallsToGrid });
       return;
     }
 
     if (tool === 'draw' && ['token', 'gm'].includes(activeLayer)) {
-      setDrag({ type: 'draw', points: [point] });
+      beginDrag({ type: 'draw', points: [point] });
     }
   };
 
-  const onPointerMove = (event) => {
-    if (!drag) return;
-    const point = pointFromEvent(event);
-    const snapped = snapToTile(point, board);
-    const wallPoint = lighting.snapWallsToGrid ? snapped : clampPoint(point, board);
+  const applyPointerMove = (event, rect, renderPreview) => {
+    const drag = dragRef.current;
+    const point = pointFromEvent(event, rect);
+    let next;
 
     if (drag.type === 'background') {
-      onMoveBackground({
+      next = { ...drag, backgroundPatch: {
         x: drag.original.x + point.px - drag.start.x,
         y: drag.original.y + point.py - drag.start.y,
-      });
-      return;
-    }
-
-    if (drag.type === 'background-resize') {
-      const nextWidth = Math.max(tile, point.px - drag.original.x);
-      onMoveBackground({ scale: nextWidth / width });
-      return;
-    }
-
-    if (drag.type === 'vehicle-image') {
-      const dx = point.px - drag.start.x;
-      const dy = point.py - drag.start.y;
-      const local = rotateDelta(dx, dy, -(drag.rotation || 0));
-      onAdjustVehicleImage?.(drag.id, {
+      } };
+    } else if (drag.type === 'background-resize') {
+      const nextWidth = Math.max(tile, width * drag.original.scale + point.px - drag.start.x);
+      next = { ...drag, backgroundPatch: { scale: nextWidth / width } };
+    } else if (drag.type === 'vehicle-image') {
+      const local = rotateDelta(point.px - drag.start.x, point.py - drag.start.y, -drag.rotation);
+      next = { ...drag, vehicleImagePatch: {
         imageOffsetX: Math.round(drag.original.imageOffsetX + local.x),
         imageOffsetY: Math.round(drag.original.imageOffsetY + local.y),
-      });
+      } };
+    } else if (drag.type === 'token') {
+      if (!drag.moved && Math.hypot(event.clientX - drag.startClient.x, event.clientY - drag.startClient.y) < 4) return;
+      const placement = getTokenDragPlacement(drag.token, board, point);
+      dragRef.current = { ...drag, moved: true, placement };
+      if (renderPreview) {
+        const { x, y } = placement.pixelDelta;
+        for (const element of drag.previewElements) {
+          element.style.translate = `${x}px ${y}px`;
+          if (element.classList.contains('map-token')) element.classList.add('token-dragging');
+        }
+      }
       return;
-    }
-
-    if (drag.type === 'token') {
-      const current = dragRef.current;
-      if (current?.type !== 'token') return;
-      if (!current.moved && Math.hypot(event.clientX - current.startClient.x, event.clientY - current.startClient.y) < 4) return;
-      const placement = getTokenDragPlacement(current.token, board, point);
-      const nextDrag = { ...current, moved: true, placement };
-      dragRef.current = nextDrag;
-      setDrag(nextDrag);
-      return;
-    }
-
-    if (drag.type === 'marquee') {
-      setDrag({ ...drag, end: point });
-      return;
-    }
-
-    if (drag.type === 'door') {
-      const dx = snapped.x - drag.start.x;
-      const dy = snapped.y - drag.start.y;
-      setDrag({
-        ...drag,
-        dx,
-        dy,
-        preview: offsetEntity(drag.original, 'door', dx, dy),
-      });
-      return;
-    }
-
-    if (drag.type === 'drawing') {
-      setDrag({ ...drag, dx: snapped.x - drag.start.x, dy: snapped.y - drag.start.y });
-      return;
-    }
-
-    if (drag.type === 'wall-move') {
-      const current = drag.original.freeform ? clampPoint(point, board) : snapped;
+    } else if (drag.type === 'marquee') {
+      next = { ...drag, end: point };
+    } else if (drag.type === 'door' || drag.type === 'drawing' || drag.type === 'wall-move') {
+      const current = drag.type === 'wall-move' && drag.original.freeform ? clampPoint(point, board) : snapToTile(point, board);
       const dx = current.x - drag.start.x;
       const dy = current.y - drag.start.y;
-      setDrag({
-        ...drag,
-        dx,
-        dy,
-        preview: {
-          ...drag.original,
-          start: { x: drag.original.start.x + dx, y: drag.original.start.y + dy },
-          end: { x: drag.original.end.x + dx, y: drag.original.end.y + dy },
-        },
-      });
-      return;
+      if (dx === drag.dx && dy === drag.dy) return;
+      next = { ...drag, dx, dy };
+      if (drag.type === 'door') next.preview = offsetEntity(drag.original, 'door', dx, dy);
+      if (drag.type === 'wall-move') next.preview = offsetEntity(drag.original, 'wall', dx, dy);
+    } else {
+      const end = drag.type === 'wall' && drag.freeform ? clampPoint(point, board) : snapToTile(point, board);
+      if (end.x === drag.end.x && end.y === drag.end.y) return;
+      next = { ...drag, end };
     }
+
+    if (renderPreview) {
+      updateDrag(next);
+      next.liveRuler?.update(next.end);
+    } else dragRef.current = next;
+  };
+
+  const flushPointerMove = (finalPosition = null, renderPreview = true) => {
+    const frame = pointerFrameRef.current;
+    const { latest, strokeSamples } = frame;
+    clearPointerFrame(frame);
+    const drag = dragRef.current;
+    if (!drag || (!latest && !finalPosition)) return;
+    const rect = boardRef.current.getBoundingClientRect();
 
     if (drag.type === 'draw') {
-      setDrag({ ...drag, points: [...drag.points, point] });
+      let changed = false;
+      for (const sample of strokeSamples) {
+        const point = pointFromEvent(sample, rect);
+        if (!shouldKeepStrokePoint(drag.points.at(-1), point)) continue;
+        drag.points.push(point);
+        changed = true;
+      }
+      if (finalPosition) {
+        const end = pointFromEvent(finalPosition, rect);
+        const last = drag.points.at(-1);
+        if (end.x !== last.x || end.y !== last.y) drag.points.push(end);
+      }
+      if (changed && renderPreview) liveStrokeRef.current?.show(drag.points);
       return;
     }
 
-    const nextEnd = drag.type === 'wall' && drag.freeform ? wallPoint : snapped;
-    const nextDrag = { ...drag, end: nextEnd };
-    setDrag(nextDrag);
-    if (drag.type === 'ruler') onLiveMeasurement?.({ start: drag.start, end: snapped });
+    applyPointerMove(finalPosition || latest, rect, renderPreview);
+  };
+
+  const onPointerMove = (event) => {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    const frame = pointerFrameRef.current;
+    frame.latest = { clientX: event.clientX, clientY: event.clientY };
+    if (drag.type === 'draw') frame.strokeSamples.push(frame.latest);
+    if (frame.id === null) frame.id = requestAnimationFrame(() => flushPointerMove());
+  };
+
+  const onPointerCancel = (event) => {
+    if (dragRef.current?.pointerId !== event.pointerId && panGestureRef.current?.pointerId !== event.pointerId) return;
+    cancelInteraction();
   };
 
   const onViewportPointerDown = (event) => {
@@ -666,7 +699,7 @@ export function BoardCanvas({
     setTokenPrompt(null);
     const shell = shellRef.current;
     const point = view === 'player' && event.button === 0 && !spaceHeld && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
-      ? pointFromEvent(event, boardRef.current) : null;
+      ? pointFromEvent(event, boardRef.current.getBoundingClientRect()) : null;
     shell.setPointerCapture(event.pointerId);
     panGestureRef.current = {
       pointerId: event.pointerId,
@@ -725,7 +758,7 @@ export function BoardCanvas({
       setContextMenu({ x: event.clientX, y: event.clientY, target: null });
       return;
     }
-    const point = pointFromEvent(event, boardRef.current);
+    const point = pointFromEvent(event, boardRef.current.getBoundingClientRect());
     const token = tokenAt(point) || crossLayerTokenAt(point);
     const drawing = drawingAt(point) || crossLayerDrawingAt(point);
     const wall = wallAt(point);
@@ -738,23 +771,27 @@ export function BoardCanvas({
   };
 
   const onPointerUp = (event) => {
-    const current = dragRef.current;
-    if (current?.type === 'token') {
-      const moved = current.moved || Math.hypot(event.clientX - current.startClient.x, event.clientY - current.startClient.y) >= 4;
-      if (moved) {
-        const { drop } = getTokenDragPlacement(current.token, board, pointFromEvent(event, boardRef.current));
-        const dx = drop.x - current.original.x;
-        const dy = drop.y - current.original.y;
-        if (dx || dy) {
-          if (current.group?.length) onMoveSelection(current.group, dx, dy);
-          else onMoveToken(current.id, { x: drop.x, y: drop.y });
-        }
+    if (dragRef.current?.pointerId !== event.pointerId) return;
+    flushPointerMove(event, false);
+    const drag = dragRef.current;
+    clearTokenPreview(drag);
+    updateDrag(null);
+
+    if (drag.type === 'token' && drag.moved) {
+      const { drop } = drag.placement;
+      const dx = drop.x - drag.original.x;
+      const dy = drop.y - drag.original.y;
+      if (dx || dy) {
+        if (drag.group?.length) onMoveSelection(drag.group, dx, dy);
+        else onMoveToken(drag.id, { x: drop.x, y: drop.y });
       }
-      dragRef.current = null;
-      setDrag(null);
-      return;
     }
-    if (!drag) return;
+    if (drag.backgroundPatch && Object.entries(drag.backgroundPatch).some(([key, value]) => value !== drag.original[key])) {
+      onMoveBackground(drag.backgroundPatch);
+    }
+    if (drag.vehicleImagePatch && Object.entries(drag.vehicleImagePatch).some(([key, value]) => value !== drag.original[key])) {
+      onAdjustVehicleImage?.(drag.id, drag.vehicleImagePatch);
+    }
     if (drag.type === 'drawing' && (drag.dx || drag.dy)) {
       if (drag.group?.length) onMoveSelection(drag.group, drag.dx, drag.dy);
       else onMoveDrawing(drag.id, drag.dx, drag.dy);
@@ -763,8 +800,8 @@ export function BoardCanvas({
       if (drag.group?.length) onMoveSelection(drag.group, drag.dx, drag.dy);
       else onMoveDoor(drag.id, drag.preview);
     }
-    if (drag.type === 'wall-move') {
-      if (drag.group?.length && (drag.dx || drag.dy)) onMoveSelection(drag.group, drag.dx, drag.dy);
+    if (drag.type === 'wall-move' && (drag.dx || drag.dy)) {
+      if (drag.group?.length) onMoveSelection(drag.group, drag.dx, drag.dy);
       else onMoveLightWall(drag.id, drag.preview);
     }
     if (drag.type === 'draw' && drag.points.length > 1) {
@@ -774,7 +811,8 @@ export function BoardCanvas({
         layer: drawLayer,
         color: drawColor,
         strokeWidth: 4,
-        points: drag.points,
+        points: simplifyStroke(drag.points, Math.min(STROKE_SIMPLIFICATION_EPSILON, 1 / tile))
+          .map(({ x, y }) => ({ x, y })),
         visible: true,
       });
     }
@@ -817,6 +855,9 @@ export function BoardCanvas({
       });
     }
     if (drag.type === 'ruler') {
+      // The committed drawing carries the pointerup position, including any
+      // endpoint still queued for the next live update.
+      drag.liveRuler?.clear();
       if (feetBetween(drag.start, drag.end, board) > 0) {
         onAddDrawing({
           id: uid('measure'),
@@ -829,39 +870,33 @@ export function BoardCanvas({
           visible: true,
         });
       }
-      onLiveMeasurement?.(null);
     }
-    setDrag(null);
   };
 
-  const liveDrawing = drag?.type === 'draw'
-    ? [{ id: 'live-draw', type: 'path', points: drag.points, color: drawColor, strokeWidth: 4, layer: drawLayer }]
-    : [];
   const liveShape = drag && ['square', 'circle', 'cone', 'shape', 'ruler', 'light', 'light-hide', 'wall'].includes(drag.type) ? drag : null;
-  const displayTokens = useMemo(() => !drag ? visibleTokens : visibleTokens.map((token) => (
-    drag?.type === 'token' ? token : isGroupEntityDrag(drag) && drag.group?.some((item) => item.type === 'token' && item.id === token.id)
-      ? { ...token, x: token.x + (drag.dx || 0), y: token.y + (drag.dy || 0) }
+  const entityDrag = ['drawing', 'wall-move', 'door'].includes(drag?.type) ? drag : null;
+  const displayTokens = useMemo(() => !entityDrag ? visibleTokens : visibleTokens.map((token) => (
+    entityDrag?.group?.some((item) => item.type === 'token' && item.id === token.id)
+      ? { ...token, x: token.x + (entityDrag.dx || 0), y: token.y + (entityDrag.dy || 0) }
       : token
-  )), [drag, visibleTokens]);
-  const displayDrawings = useMemo(() => !drag ? visibleDrawings : visibleDrawings.map((drawing) => (
-    drag?.type === 'token' ? drawing : isGroupEntityDrag(drag) && drag.group?.some((item) => item.type === 'drawing' && item.id === drawing.id)
-      ? { ...drawing, ...offsetDrawing(drawing, drag.dx || 0, drag.dy || 0) }
-      : drag?.type === 'drawing' && drag.id === drawing.id ? { ...drawing, ...offsetDrawing(drawing, drag.dx, drag.dy) } : drawing
-  )), [drag, visibleDrawings]);
+  )), [entityDrag, visibleTokens]);
+  const displayDrawings = useMemo(() => !entityDrag ? visibleDrawings : visibleDrawings.map((drawing) => (
+    entityDrag?.group?.some((item) => item.type === 'drawing' && item.id === drawing.id)
+      ? { ...drawing, ...offsetDrawing(drawing, entityDrag.dx || 0, entityDrag.dy || 0) }
+      : entityDrag?.type === 'drawing' && entityDrag.id === drawing.id ? { ...drawing, ...offsetDrawing(drawing, entityDrag.dx, entityDrag.dy) } : drawing
+  )), [entityDrag, visibleDrawings]);
   const displayWalls = lighting.walls.map((wall) => (
-    drag?.type === 'token' ? wall : isGroupEntityDrag(drag) && drag.group?.some((item) => item.type === 'wall' && item.id === wall.id)
-      ? offsetEntity(wall, 'wall', drag.dx || 0, drag.dy || 0)
-      : drag?.type === 'wall-move' && drag.id === wall.id ? drag.preview : wall
+    entityDrag?.group?.some((item) => item.type === 'wall' && item.id === wall.id)
+      ? offsetEntity(wall, 'wall', entityDrag.dx || 0, entityDrag.dy || 0)
+      : entityDrag?.type === 'wall-move' && entityDrag.id === wall.id ? entityDrag.preview : wall
   ));
-  const displayDoors = useMemo(() => !drag ? visibleDoors : visibleDoors.map((door) => (
-    drag?.type === 'token' ? door : isGroupEntityDrag(drag) && drag.group?.some((item) => item.type === 'door' && item.id === door.id)
-      ? offsetEntity(door, 'door', drag.dx || 0, drag.dy || 0)
-      : drag?.type === 'door' && drag.id === door.id ? drag.preview : door
-  )), [drag, visibleDoors]);
-  const tokenDragDelta = drag?.type === 'token' && drag.moved ? drag.placement?.pixelDelta : null;
-  const followsTokenDrag = (type, id) => Boolean(tokenDragDelta && ((type === 'token' && drag.id === id) || drag.group?.some((item) => item.type === type && item.id === id)));
-  const renderDraggedGroupItem = (type, item, rendered) => followsTokenDrag(type, item.id)
-    ? <g key={item.id} transform={`translate(${tokenDragDelta.x} ${tokenDragDelta.y})`}>{rendered}</g>
+  const displayDoors = useMemo(() => !entityDrag ? visibleDoors : visibleDoors.map((door) => (
+    entityDrag?.group?.some((item) => item.type === 'door' && item.id === door.id)
+      ? offsetEntity(door, 'door', entityDrag.dx || 0, entityDrag.dy || 0)
+      : entityDrag?.type === 'door' && entityDrag.id === door.id ? entityDrag.preview : door
+  )), [entityDrag, visibleDoors]);
+  const renderDraggedGroupItem = (type, item, rendered) => view === 'dm'
+    ? <g key={item.id} data-drag-item={`${type}:${item.id}`}>{rendered}</g>
     : rendered;
   const boardObjectMotion = useBoardObjectMotion(view === 'player', {
     tokens: displayTokens,
@@ -891,8 +926,8 @@ export function BoardCanvas({
       onPointerDownCapture={onViewportPointerDown}
       onPointerMoveCapture={onViewportPointerMove}
       onPointerUpCapture={onViewportPointerUp}
-      onPointerCancel={cancelInteraction}
-      onLostPointerCapture={cancelInteraction}
+      onPointerCancel={onPointerCancel}
+      onLostPointerCapture={onPointerCancel}
       onContextMenu={onContextMenu}
     >
       <div className="board-stage" style={{ width: stageWidth, height: stageHeight }}>
@@ -913,7 +948,6 @@ export function BoardCanvas({
           onPointerDown={onBoardPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
-          onPointerCancel={cancelInteraction}
         >
           {background.src && (
             background.type === 'video' ? (
@@ -973,9 +1007,12 @@ export function BoardCanvas({
               {lighting.enabled && <React.Fragment key={lightingKey}>{renderLightingDefs(lightingScene, lightingKey, width, height, tile)}</React.Fragment>}
             </defs>
             {gridVisible && renderBoardGrid(board)}
-            {displayDrawings.map((drawing) => renderDraggedGroupItem('drawing', drawing, renderDrawing(drawing, tile, board, selected, isSelected('drawing', drawing.id), boardObjectMotion.drawings[drawing.id])))}
-            {boardObjectMotion.exiting.drawings.map((drawing) => renderDrawing(drawing, tile, board, null, false, { className: 'player-object-exit player-svg-motion' }, `exiting-drawing-${drawing.id}`))}
-            {liveDrawing.map((drawing) => renderDrawing(drawing, tile, board, selected, isSelected('drawing', drawing.id)))}
+            {displayDrawings.map((drawing) => renderDraggedGroupItem('drawing', drawing,
+              <CommittedDrawing key={drawing.id} drawing={drawing} tile={tile} gridMode={grid.mode}
+                selected={isSelected('drawing', drawing.id)} motion={boardObjectMotion.drawings[drawing.id]} />
+            ))}
+            {boardObjectMotion.exiting.drawings.map((drawing) => renderDrawing(drawing, tile, board, false, { className: 'player-object-exit player-svg-motion' }, `exiting-drawing-${drawing.id}`))}
+            {drag?.type === 'draw' && <LiveStroke ref={liveStrokeRef} tile={tile} color={drawColor} layer={drawLayer} />}
             {view === 'dm' && displayWalls.filter((wall) => !['dungeon-scrawl', 'inkarnate'].includes(wall.source) || activeLayer === 'walls' || isSelected('wall', wall.id)).map((wall) => renderDraggedGroupItem('wall', wall, renderLightingWall(wall, tile, selected, false, isSelected('wall', wall.id))))}
             {displayDoors.map((door) => renderDraggedGroupItem('door', door, renderDoor(door, tile, view, isSelected('door', door.id), boardObjectMotion.doors[door.id])))}
             {boardObjectMotion.exiting.doors.map((door) => renderDoor(door, tile, view, false, { className: 'player-object-exit player-door-motion' }, `exiting-door-${door.id}`))}
@@ -988,7 +1025,7 @@ export function BoardCanvas({
                 height={liveMarquee.h * tile}
               />
             )}
-            {board.liveMeasurement && drag?.type !== 'ruler' && renderLiveShape({ type: 'ruler', ...board.liveMeasurement }, tile, board)}
+            {view === 'player' && board.liveMeasurement && renderLiveShape({ type: 'ruler', ...board.liveMeasurement }, tile, board)}
             {liveShape && renderLiveShape(liveShape, tile, board)}
             {lighting.enabled && <React.Fragment key={lightingKey}>{renderLightingOverlay(lightingScene, lightingKey, width, height, lighting.darkness, view)}</React.Fragment>}
           </svg>
@@ -1005,14 +1042,12 @@ export function BoardCanvas({
               ? { className: 'player-object-exit player-token-motion' }
               : boardObjectMotion.tokens[token.id] || {};
             const footprint = tokenFootprint(token);
-            const sourceBox = tokenPixelBox(token, board);
-            const isDragging = followsTokenDrag('token', token.id);
-            const tokenBox = isDragging
-              ? { ...sourceBox, left: sourceBox.left + tokenDragDelta.x, top: sourceBox.top + tokenDragDelta.y }
-              : sourceBox;
+            const tokenBox = tokenPixelBox(token, board);
+            const vehiclePreview = drag?.id === token.id ? drag.vehicleImagePatch : null;
+            const vehicleImage = token.vehicle?.backgroundImage || token.image;
             const isVehicle = token.tokenKind === 'vehicle';
-            const fullImage = (isVehicle && token.vehicle?.backgroundImage) || token.image;
-            const renderedEdge = Math.max(sourceBox.width, sourceBox.height) * scale * devicePixelRatio;
+            const fullImage = token.image;
+            const renderedEdge = Math.max(tokenBox.width, tokenBox.height) * scale * devicePixelRatio;
             const thumbnail = !isVehicle && renderedEdge <= 192 ? token.thumbnail : '';
             const fallBackToFullImage = thumbnail ? (event) => {
               const image = event.currentTarget;
@@ -1023,8 +1058,8 @@ export function BoardCanvas({
             const vehicleRotatesSideways = vehicleRotation === 90 || vehicleRotation === 270;
             const vehicleSurfaceWidth = (vehicleRotatesSideways ? footprint.height : footprint.width) * tile;
             const vehicleSurfaceHeight = (vehicleRotatesSideways ? footprint.width : footprint.height) * tile;
-            const vehicleImageOffsetX = Number(token.vehicle?.imageOffsetX) || 0;
-            const vehicleImageOffsetY = Number(token.vehicle?.imageOffsetY) || 0;
+            const vehicleImageOffsetX = vehiclePreview?.imageOffsetX ?? (Number(token.vehicle?.imageOffsetX) || 0);
+            const vehicleImageOffsetY = vehiclePreview?.imageOffsetY ?? (Number(token.vehicle?.imageOffsetY) || 0);
             const vehicleImageScale = Math.max(0.25, Math.min(4, Number(token.vehicle?.imageScale) || 1));
             const sight = view === 'player' && lighting.enabled ? tokenSight[token.id] : null;
             const lightClass = !sight || sight.level === 'bright' ? '' : sight.level === 'dark' ? 'token-light-dark' : sight.grayscale ? 'token-light-dim token-light-gray' : 'token-light-dim';
@@ -1052,7 +1087,8 @@ export function BoardCanvas({
             return (
             <button
               key={token.exiting ? `exiting-token-${token.id}` : token.id}
-              className={`map-token token-${token.layer} ${token.image && !isVehicle ? 'token-image' : ''} ${isVehicle ? 'vehicle-token' : ''} ${isHexToken ? 'hex50-token' : ''} ${isVehicle && view === 'player' ? 'vehicle-token-player' : ''} ${fullImage && isVehicle ? 'has-vehicle-image' : ''} ${!token.visible ? 'token-hidden' : ''} ${isSelected('token', token.id) ? 'selected' : ''} ${isDragging ? 'token-dragging' : ''} ${lightClass} ${invisibleClass} ${motion.className || ''}`}
+              className={`map-token token-${token.layer} ${token.image && !isVehicle ? 'token-image' : ''} ${isVehicle ? 'vehicle-token' : ''} ${isHexToken ? 'hex50-token' : ''} ${isVehicle && view === 'player' ? 'vehicle-token-player' : ''} ${vehicleImage && isVehicle ? 'has-vehicle-image' : ''} ${!token.visible ? 'token-hidden' : ''} ${isSelected('token', token.id) ? 'selected' : ''} ${lightClass} ${invisibleClass} ${motion.className || ''}`}
+              data-drag-item={view === 'dm' ? `token:${token.id}` : undefined}
               data-light={sight?.level}
               style={{
                 left: tokenBox.left,
@@ -1078,12 +1114,11 @@ export function BoardCanvas({
                     }}
                   >
                     <span className="vehicle-token-surface">
-                      {fullImage && (
+                      {vehicleImage && (
                         <img
                           decoding="async"
                           className="vehicle-token-image"
-                          src={thumbnail || fullImage}
-                          onError={fallBackToFullImage}
+                          src={vehicleImage}
                           alt=""
                           draggable="false"
                           style={{ transform: `translate(${vehicleImageOffsetX}px, ${vehicleImageOffsetY}px) scale(${vehicleImageScale})` }}
@@ -1209,17 +1244,89 @@ function renderBoardGrid(board) {
   return null;
 }
 
-function renderDrawing(drawing, tile, board, selected, selectedOverride = false, motion = {}, keyOverride = null) {
-  const isSelected = selectedOverride || (selected?.type === 'drawing' && selected.id === drawing.id);
+// Leave room for the 250 ms project save debounce to fire during a drag.
+const LIVE_RULER_INTERVAL_MS = 275;
+
+function createLiveRuler(start, publish) {
+  let latest = start;
+  let publishedEnd = start;
+  let lastPublishedAt = -Infinity;
+  let timer = null;
+  let cleared = false;
+
+  const flush = () => {
+    timer = null;
+    if (latest.x === publishedEnd.x && latest.y === publishedEnd.y) return;
+    publishedEnd = latest;
+    publish({ start, end: latest });
+    lastPublishedAt = performance.now();
+  };
+
+  return {
+    update(end) {
+      if (cleared) return;
+      latest = end;
+      if (timer !== null) return;
+      const remaining = LIVE_RULER_INTERVAL_MS - (performance.now() - lastPublishedAt);
+      if (remaining > 0) timer = window.setTimeout(flush, Math.ceil(remaining));
+      else flush();
+    },
+    clear() {
+      if (cleared) return;
+      cleared = true;
+      window.clearTimeout(timer);
+      publish(null);
+    },
+  };
+}
+
+function clearPointerFrame(frame) {
+  if (frame.id !== null) cancelAnimationFrame(frame.id);
+  frame.id = null;
+  frame.latest = null;
+  frame.strokeSamples = [];
+}
+
+function clearTokenPreview(drag) {
+  for (const element of drag?.previewElements || []) {
+    element.style.translate = '';
+    element.classList.remove('token-dragging');
+  }
+}
+
+function strokePath(points, tile) {
+  return points.map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x * tile} ${point.y * tile}`).join(' ');
+}
+
+function LiveStroke({ ref, tile, color, layer }) {
+  const [path, setPath] = useState('');
+  useImperativeHandle(ref, () => ({
+    show: (points) => setPath(strokePath(points, tile)),
+  }), [tile]);
+  return <path className={layer === 'dm' ? 'drawing-gm' : 'drawing-player'} d={path} fill="none"
+    stroke={color} strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" />;
+}
+
+const committedPaths = new WeakMap();
+
+const CommittedDrawing = React.memo(function CommittedDrawing({ drawing, tile, gridMode, selected, motion }) {
+  return renderDrawing(drawing, tile, { tileSize: tile, gridMode }, selected, motion);
+});
+
+function renderDrawing(drawing, tile, board, isSelected, motion = {}, keyOverride = null) {
   const className = `${drawing.layer === 'dm' ? 'drawing-gm' : 'drawing-player'} ${isSelected ? 'selected-drawing' : ''} ${motion.className || ''}`.trim();
   if (drawing.type === 'path') {
-    const d = drawing.points.map((point, index) => `${index === 0 ? 'M' : 'L'} ${point.x * tile} ${point.y * tile}`).join(' ');
+    let path = committedPaths.get(drawing);
+    if (path?.tile !== tile) {
+      path = { tile, d: strokePath(drawing.points, tile) };
+      committedPaths.set(drawing, path);
+    }
     return (
       <path
         key={keyOverride || drawing.id}
         className={className}
         style={motion.style}
-        d={d}
+        d={path.d}
         fill="none"
         stroke={drawing.color}
         strokeWidth={isSelected ? drawing.strokeWidth + 2 : drawing.strokeWidth}
@@ -1380,9 +1487,6 @@ function boundsOverlap(a, b) {
   return a.x <= b.x + b.w && a.x + a.w >= b.x && a.y <= b.y + b.h && a.y + a.h >= b.y;
 }
 
-function isGroupEntityDrag(drag) {
-  return ['token', 'drawing', 'wall-move', 'door'].includes(drag?.type);
-}
 
 function visibleTokensForLayer(tokens, activeLayer) {
   if (activeLayer === 'gm') return tokens.filter((token) => token.layer === 'dm');
