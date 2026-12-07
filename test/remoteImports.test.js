@@ -157,3 +157,74 @@ test('other project assets still upload and expose actionable errors for unsuppo
   assert.equal(error.code, 'ASSET_UNSUPPORTED_FORMAT');
   assert.ok(error.requestId);
 });
+
+test('projects GET revalidates after writes and skips the body when unchanged', async () => {
+  const first = makeProject('Conditional GET');
+  const second = makeProject('Conditional GET open');
+  let etag;
+  const poll = () => fetch(`${host}/api/projects`, {
+    cache: 'no-store',
+    headers: etag ? { 'If-None-Match': etag } : {},
+  });
+  const changed = async () => {
+    const response = await poll();
+    assert.equal(response.status, 200);
+    const next = response.headers.get('etag');
+    assert.ok(next);
+    assert.notEqual(next, etag);
+    etag = next;
+    return response.json();
+  };
+  const unchanged = async () => {
+    const response = await poll();
+    assert.equal(response.status, 304);
+    assert.equal(response.headers.get('etag'), etag);
+    assert.equal(await response.text(), '');
+  };
+
+  await changed();
+  await unchanged();
+  assert.equal((await request('/api/projects', 'POST', first)).status, 201);
+  const created = (await changed()).projects.find(({ id }) => id === first.id);
+  assert.equal(created.name, first.name);
+  await unchanged();
+
+  // Reusing a submitted timestamp still produces a new project version.
+  assert.equal((await request(`/api/projects/${first.id}`, 'PUT', { ...created, name: 'Conditional rename' })).status, 200);
+  const renamed = (await changed()).projects.find(({ id }) => id === first.id);
+  assert.equal(renamed.name, 'Conditional rename');
+  assert.notEqual(renamed.updatedAt, created.updatedAt);
+
+  assert.equal((await request('/api/projects', 'POST', second)).status, 201);
+  assert.equal((await changed()).openProjectId, second.id);
+  assert.equal((await request(`/api/projects/${first.id}/open`, 'POST')).status, 200);
+  assert.equal((await changed()).openProjectId, first.id);
+
+  const asset = await request(`/api/projects/${first.id}/assets/remote`, 'POST', { url: base + '/image.png' });
+  assert.ok(asset.ok);
+  const withAsset = (await changed()).projects.find(({ id }) => id === first.id);
+  assert.equal(withAsset.assets.length, 1);
+  assert.notEqual(withAsset.updatedAt, renamed.updatedAt);
+
+  const archived = await request(`/api/projects/${first.id}/export`);
+  assert.ok(archived.ok);
+  const archive = await archived.blob();
+  const projectPath = path.join(dataDir, first.id, 'project.json');
+  const edited = { ...withAsset, name: 'External edit', updatedAt: new Date(Date.parse(withAsset.updatedAt) + 1).toISOString() };
+  await fs.writeFile(projectPath, JSON.stringify(edited));
+  assert.equal((await changed()).projects.find(({ id }) => id === first.id).name, edited.name);
+
+  const form = new FormData();
+  form.append('file', archive, 'campaign.zip');
+  const imported = await fetch(`${host}/api/projects/import?overwrite=true`, { method: 'POST', body: form });
+  assert.equal(imported.status, 200);
+  const restored = (await changed()).projects.find(({ id }) => id === first.id);
+  assert.equal(restored.name, withAsset.name);
+  assert.notEqual(restored.updatedAt, edited.updatedAt);
+
+  assert.equal((await request(`/api/projects/${first.id}`, 'DELETE')).status, 200);
+  const deleted = await changed();
+  assert.equal(deleted.openProjectId, null);
+  assert.ok(!deleted.projects.some(({ id }) => id === first.id));
+  await unchanged();
+});

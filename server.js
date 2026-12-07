@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import { createWriteStream } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { ZipArchive } from 'archiver';
 import multer from 'multer';
@@ -238,7 +238,7 @@ async function readJson(file, fallback) {
 
 async function writeJsonAtomic(file, data) {
   await fs.mkdir(path.dirname(file), { recursive: true });
-  const tempFile = path.join(path.dirname(file), `${path.basename(file)}.${process.pid}.${Date.now()}.tmp`);
+  const tempFile = path.join(path.dirname(file), `${path.basename(file)}.${randomUUID()}.tmp`);
   try {
     await fs.writeFile(tempFile, JSON.stringify(data, null, 2));
     await fs.rename(tempFile, file);
@@ -282,11 +282,20 @@ async function readProject(projectId) {
   };
 }
 
+let lastProjectWriteMs = 0;
+
+function nextProjectUpdatedAt(existing) {
+  // Distinguish writes within the same millisecond, including overlapping requests.
+  lastProjectWriteMs = Math.max(Date.now(), lastProjectWriteMs + 1, (Date.parse(existing?.updatedAt) || 0) + 1);
+  return new Date(lastProjectWriteMs).toISOString();
+}
+
 async function writeProject(project) {
   if (!isProjectId(project.id)) throw new Error('Invalid project id.');
   const existing = await readProject(project.id);
   const nextProject = {
     ...project,
+    updatedAt: nextProjectUpdatedAt(existing),
     assets: Array.isArray(project.assets) ? project.assets : existing?.assets || [],
   };
   await ensureProjectFolders(project.id);
@@ -434,13 +443,14 @@ async function inspectProjectArchive(zipFile) {
   return { project, archive };
 }
 
-async function extractProjectArchive(archive, targetDirectory) {
+async function extractProjectArchive(archive, targetDirectory, project) {
   const stagingDirectory = path.join(dataDir, `.import-${Date.now()}-${randomUUID()}`);
   try {
     await fs.mkdir(stagingDirectory, { recursive: true });
     for (const entry of archive.files) {
       const { normalized, targetFile } = validateArchiveEntryPath(entry.path, stagingDirectory);
       validateArchiveShape(entry, normalized);
+      if (normalized === 'project.json') continue;
       if (entry.type === 'Directory') {
         await fs.mkdir(targetFile, { recursive: true });
         continue;
@@ -454,6 +464,7 @@ async function extractProjectArchive(archive, targetDirectory) {
           .on('error', reject);
       });
     }
+    await writeJsonAtomic(path.join(stagingDirectory, 'project.json'), project);
     await fs.rm(targetDirectory, { recursive: true, force: true });
     await fs.rename(stagingDirectory, targetDirectory);
   } catch (error) {
@@ -470,7 +481,33 @@ app.get('/api/health', (_request, response) => {
   });
 });
 
-app.get('/api/projects', async (_request, response) => {
+async function projectsETag() {
+  const ids = await listProjectIds();
+  const files = ids.length ? [...ids.map(projectFile), openProjectFile] : [legacyDataFile];
+  // All response data comes from these files. Metadata detects atomic replacements
+  // and ordinary in-place writes by other processes. External content edits must
+  // also advance each changed project's updatedAt for client identity reuse.
+  const versions = await Promise.all(files.map(async (file) => {
+    const stat = await fs.stat(file, { bigint: true }).catch((error) => {
+      if (error.code !== 'ENOENT') throw error;
+      return null;
+    });
+    return stat && [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':');
+  }));
+  const signature = createHash('sha256').update(JSON.stringify([ids, versions])).digest('hex');
+  return `W/"${signature}"`;
+}
+
+app.get('/api/projects', async (request, response) => {
+  // Capture the validator before reading the body so a racing write is checked
+  // again on the next poll.
+  const etag = await projectsETag();
+  response.set('ETag', etag);
+  const validators = request.get('If-None-Match')?.split(',') || [];
+  if (validators.some((value) => value.trim() === '*' || value.trim().replace(/^W\//, '') === etag.slice(2))) {
+    response.status(304).end();
+    return;
+  }
   response.json(await readProjects());
 });
 
@@ -518,7 +555,6 @@ app.post(['/api/dungeon-scrawl/import', '/api/inkarnate/import'], (request, resp
     const saved = await writeProject({
       ...project,
       assets: media.assets,
-      updatedAt: new Date().toISOString(),
       state: { ...project.state, boards: isNew ? [board] : [...project.state.boards, board], activeBoardId: board.id, playerBoardId: isNew ? board.id : project.state.playerBoardId },
     });
     committed = true;
@@ -607,7 +643,6 @@ app.delete('/api/projects/:projectId/boards/:boardId', async (request, response)
       activeBoardId: project.state.activeBoardId === request.params.boardId ? landingBoard.id : project.state.activeBoardId,
       playerBoardId: project.state.playerBoardId === request.params.boardId ? landingBoard.id : project.state.playerBoardId,
     },
-    updatedAt: new Date().toISOString(),
   };
   nextProject.assets = await pruneBoardAssets(nextProject, removedBoard);
   const savedProject = await writeProject(nextProject);
@@ -670,7 +705,9 @@ app.post('/api/projects/import', importUpload.single('file'), async (request, re
       return;
     }
 
-    await extractProjectArchive(archive, projectDir(project.id));
+    await extractProjectArchive(archive, projectDir(project.id), {
+      ...project, updatedAt: nextProjectUpdatedAt(existingProject),
+    });
     await ensureProjectFolders(project.id);
     await writeOpenProjectId(project.id);
     const data = await readProjects();
@@ -798,7 +835,7 @@ app.post('/api/5etools/import', async (request, response) => {
     if (!latest) throw new ImportError('CAMPAIGN_NOT_FOUND', 'The campaign was removed during the import. No maps were saved.', { status: 404 });
     if (isNew && (await readProjects()).projects.some((entry) => entry.name.toLowerCase() === project.name.toLowerCase())) throw new ImportError('CAMPAIGN_NAME_EXISTS', 'A campaign with this name was created during the import. Choose another name.', { status: 409 });
     const saved = await writeProject({
-      ...latest, assets: [...(latest.assets || []), ...createdAssets], updatedAt: new Date().toISOString(),
+      ...latest, assets: [...(latest.assets || []), ...createdAssets],
       state: { ...latest.state, fiveEToolsBaseUrl: baseUrl, boards: isNew ? boards : [...latest.state.boards, ...boards], activeBoardId: boards[0].id, playerBoardId: isNew ? boards[0].id : latest.state.playerBoardId },
     });
     if (isNew) await writeOpenProjectId(saved.id);
@@ -836,7 +873,7 @@ app.post('/api/projects/:projectId/tokens/remote', async (request, response) => 
     const latest = await readProject(project.id);
     if (!latest) throw new ImportError('CAMPAIGN_NOT_FOUND', 'The campaign was removed during the import.', { status: 404 });
     if (token.meta?.importKey && latest.state.tokenLibrary?.some((entry) => entry.meta?.importKey === token.meta.importKey || (entry.label === token.label && entry.meta?.source === token.meta.source && entry.meta?.origin === token.meta.origin))) throw new ImportError('TOKEN_ALREADY_SAVED', 'This monster is already in the token library. Open Saved Tokens to use it.', { status: 409 });
-    const saved = await writeProject({ ...latest, assets: [...latest.assets, ...(asset ? [asset] : [])], updatedAt: new Date().toISOString(), state: { ...latest.state, tokenLibrary: [...(latest.state.tokenLibrary || []), token] } });
+    const saved = await writeProject({ ...latest, assets: [...latest.assets, ...(asset ? [asset] : [])], state: { ...latest.state, tokenLibrary: [...(latest.state.tokenLibrary || []), token] } });
     committed = true;
     response.status(201).json({ payload: await readProjects(), assets: saved.assets, token });
   } catch (error) {

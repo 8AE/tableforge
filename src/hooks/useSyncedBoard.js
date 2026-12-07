@@ -6,9 +6,10 @@ import { renderDungeonScrawlPng } from '../lib/dungeonScrawlImage';
 import { ImportError, requestImportJson } from '../lib/importErrors';
 import { makeInkarnateBoard } from '../lib/inkarnate';
 import { renderInkarnatePng } from '../lib/inkarnateImage';
+import { mergeProjects } from '../lib/projectSync';
 
-function isNewer(a, b) {
-  return new Date(a?.updatedAt || 0).getTime() > new Date(b?.updatedAt || 0).getTime();
+function editedAt(project) {
+  return new Date(Math.max(Date.now(), (Date.parse(project.updatedAt) || 0) + 1)).toISOString();
 }
 
 export function useSyncedBoard() {
@@ -25,11 +26,11 @@ export function useSyncedBoard() {
   const saveInFlightRef = useRef(Promise.resolve());
   const payloadRevisionRef = useRef(0);
   const projectsRef = useRef(projects);
+  const playerProjectIdRef = useRef(playerProjectId);
+  const loadingRef = useRef(true);
+  const pollValidatorRef = useRef(null);
+  const pollInFlightRef = useRef(false);
   const selectedProjectIdRef = useRef(selectedProjectId);
-
-  useEffect(() => {
-    projectsRef.current = projects;
-  }, [projects]);
 
   useEffect(() => {
     selectedProjectIdRef.current = selectedProjectId;
@@ -38,42 +39,63 @@ export function useSyncedBoard() {
   const state = projects.find((project) => project.id === selectedProjectId)?.state || null;
   const playerState = projects.find((project) => project.id === playerProjectId)?.state || null;
 
-  const mergeProjects = useCallback((incomingProjects) => {
-    const current = projectsRef.current;
-    return incomingProjects.map((incoming) => {
-      const local = current.find((project) => project.id === incoming.id);
-      if (pendingSaveRef.current === incoming.id && local && isNewer(local, incoming)) return local;
-      return incoming;
-    });
+  const finishLoading = useCallback(() => {
+    if (!loadingRef.current) return;
+    loadingRef.current = false;
+    setIsLoading(false);
   }, []);
 
   const applyProjectPayload = useCallback((payload) => {
-    const incomingProjects = (payload.projects || []).map((project) => ({
-      ...project,
-      state: migrateState(project.state),
-    }));
-    const nextProjects = mergeProjects(incomingProjects);
-    projectsRef.current = nextProjects;
-    setProjects(nextProjects);
-    setPlayerProjectId(payload.openProjectId || null);
-    setIsLoading(false);
-  }, [mergeProjects]);
+    const nextProjects = mergeProjects(projectsRef.current, payload.projects || [], pendingSaveRef.current);
+    if (nextProjects !== projectsRef.current) {
+      projectsRef.current = nextProjects;
+      setProjects(nextProjects);
+    }
+    const openProjectId = payload.openProjectId || null;
+    if (openProjectId !== playerProjectIdRef.current) {
+      playerProjectIdRef.current = openProjectId;
+      setPlayerProjectId(openProjectId);
+    }
+    finishLoading();
+  }, [finishLoading]);
+
+  const acceptProjectPayload = useCallback((payload) => {
+    payloadRevisionRef.current += 1;
+    pollValidatorRef.current = null;
+    applyProjectPayload(payload);
+  }, [applyProjectPayload]);
 
   const fetchProjects = useCallback(async () => {
+    if (pollInFlightRef.current) return;
+    pollInFlightRef.current = true;
     const revision = payloadRevisionRef.current;
-    const response = await fetch('/api/projects');
-    const payload = await response.json();
-    // A poll started before an import/save must not replace its newer result.
-    if (revision === payloadRevisionRef.current) applyProjectPayload(payload);
+    const validator = pollValidatorRef.current;
+    // A pending save can mask server data. Recheck when that save settles.
+    const etag = validator?.pendingProjectId === pendingSaveRef.current ? validator.etag : null;
+    try {
+      const response = await fetch('/api/projects', {
+        cache: 'no-store',
+        headers: etag ? { 'If-None-Match': etag } : {},
+      });
+      if (response.status === 304 || revision !== payloadRevisionRef.current) return;
+      if (!response.ok) throw new Error('Unable to fetch projects.');
+      const payload = await response.json();
+      // A poll started before an import/save must not replace its newer result.
+      if (revision !== payloadRevisionRef.current) return;
+      applyProjectPayload(payload);
+      pollValidatorRef.current = { etag: response.headers.get('ETag'), pendingProjectId: pendingSaveRef.current };
+    } finally {
+      pollInFlightRef.current = false;
+    }
   }, [applyProjectPayload]);
 
   useEffect(() => {
     const channel = new BroadcastChannel(CHANNEL_KEY);
     channelRef.current = channel;
     channel.onmessage = (event) => {
-      if (event.data?.type === 'projects') applyProjectPayload(event.data.payload);
+      if (event.data?.type === 'projects') acceptProjectPayload(event.data.payload);
     };
-    fetchProjects().catch(() => setIsLoading(false));
+    fetchProjects().catch(finishLoading);
     const poll = window.setInterval(() => {
       fetchProjects().catch(() => {});
     }, 2500);
@@ -82,11 +104,10 @@ export function useSyncedBoard() {
       window.clearInterval(poll);
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     };
-  }, [applyProjectPayload, fetchProjects]);
+  }, [acceptProjectPayload, fetchProjects, finishLoading]);
 
   const commitPayload = (payload) => {
-    payloadRevisionRef.current += 1;
-    applyProjectPayload(payload);
+    acceptProjectPayload(payload);
     channelRef.current?.postMessage({ type: 'projects', payload });
   };
 
@@ -267,7 +288,7 @@ export function useSyncedBoard() {
     setError('');
     const project = projectsRef.current.find((item) => item.id === id);
     if (!project) return;
-    await saveProject({ ...project, name: name.trim(), updatedAt: new Date().toISOString() });
+    await saveProject({ ...project, name: name.trim(), updatedAt: editedAt(project) });
   };
 
   const deleteProject = async (id) => {
@@ -306,8 +327,9 @@ export function useSyncedBoard() {
     const project = projectsRef.current.find((item) => item.id === projectId);
     if (!project) return;
     const nextState = migrateState(typeof updater === 'function' ? updater(project.state) : updater);
-    const updatedProject = { ...project, state: nextState, updatedAt: new Date().toISOString() };
-    setProjects((items) => items.map((item) => item.id === updatedProject.id ? updatedProject : item));
+    const updatedProject = { ...project, state: nextState, updatedAt: editedAt(project) };
+    projectsRef.current = projectsRef.current.map((item) => item.id === updatedProject.id ? updatedProject : item);
+    setProjects(projectsRef.current);
     persistProject(updatedProject);
   };
 
@@ -346,7 +368,7 @@ export function useSyncedBoard() {
   const publishProjectState = (nextState) => {
     const nextProject = projectsRef.current.find((project) => project.id === selectedProjectIdRef.current);
     if (!nextProject) return;
-    const updatedProject = { ...nextProject, state: nextState, updatedAt: new Date().toISOString() };
+    const updatedProject = { ...nextProject, state: nextState, updatedAt: editedAt(nextProject) };
     const nextProjects = projectsRef.current.map((project) => project.id === updatedProject.id ? updatedProject : project);
     projectsRef.current = nextProjects;
     setProjects(nextProjects);
