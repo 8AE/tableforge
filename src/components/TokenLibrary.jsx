@@ -523,7 +523,7 @@ function TokenEditModal({ token, imageAssets, isUploadingAsset, onUploadImage, o
         </div>
         <div className="popup-modal-actions">
           <button className="command btn btn-danger" title="Remove this token from the library" onClick={onDelete}><Trash2 size={16} /> Delete</button>
-          <button className="command btn btn-secondary" onClick={onClose}>Done</button>
+          <button className="command btn btn-primary" onClick={onClose}>Done</button>
         </div>
       </div>
     </div>
@@ -640,7 +640,7 @@ export function TokenCreateModal({ board, initialDraft, imageAssets, isUploading
         </div>
         <div className="popup-modal-actions">
           <button className="command btn btn-secondary" onClick={onCancel}>Cancel</button>
-          <button className="command btn btn-secondary" onClick={() => onCreate(draft)}><Plus size={16} /> Place token</button>
+          <button className="command btn btn-primary" onClick={() => onCreate(draft)}><Plus size={16} /> Place token</button>
         </div>
       </div>
     </div>

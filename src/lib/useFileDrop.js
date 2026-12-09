@@ -9,7 +9,8 @@ export function useFileDrop(onFiles, disabled = false) {
       if (!disabled && event.dataTransfer.types.includes('Files')) setDragging(true);
     },
     onDragLeave(event) {
-      if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false);
+      const { currentTarget, relatedTarget } = event;
+      if (!relatedTarget || !currentTarget.contains(relatedTarget)) setDragging(false);
     },
     onDrop(event) {
       event.preventDefault();

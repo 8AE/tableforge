@@ -1323,6 +1323,12 @@ label {
   gap: 8px;
 }
 
+.page-drawer-home.btn {
+  min-width: 0;
+  padding-inline: 6px;
+  white-space: normal;
+}
+
 .player-ribbon {
   min-height: 96px;
   display: grid;
@@ -2454,6 +2460,11 @@ label {
 .project-create > .btn {
   min-width: 0;
   white-space: normal;
+}
+
+.project-import-button {
+  margin-bottom: 0;
+  cursor: pointer;
 }
 
 .project-import-button input {

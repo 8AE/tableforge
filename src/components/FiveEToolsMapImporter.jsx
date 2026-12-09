@@ -198,7 +198,7 @@ export function FiveEToolsMapImporter({
                     );
                   })}
                 </div>
-                <button className="command btn btn-secondary fiveetools-import-action" type="button" aria-busy={isImporting} onClick={() => runImport(selectedMaps, selectedBook)} disabled={!selectedMaps.length || isImporting}>
+                <button className="command btn btn-primary fiveetools-import-action" type="button" aria-busy={isImporting} onClick={() => runImport(selectedMaps, selectedBook)} disabled={!selectedMaps.length || isImporting}>
                   <BookOpen size={16} /> {isImporting ? 'Importing campaign...' : `${bulkActionLabel} (${selectedMaps.length})`}
                 </button>
               </div>
@@ -210,7 +210,7 @@ export function FiveEToolsMapImporter({
               Search maps
               <input value={mapQuery} onChange={(event) => { setMapQuery(event.target.value); setMapResults([]); attempts.clear(); }} disabled={isLoadingCatalog || isImporting} onKeyDown={(event) => { if (event.key === 'Enter') searchMaps(); }} placeholder="Cragmaw Hideout, Castle Ravenloft..." autoFocus />
             </label>
-            <button className="command btn btn-secondary" type="button" title="Search the 5e.tools maps gallery" aria-busy={isLoadingCatalog} onClick={searchMaps} disabled={isLoadingCatalog || isImporting}>
+            <button className="command btn btn-primary" type="button" title="Search the 5e.tools maps gallery" aria-busy={isLoadingCatalog} onClick={searchMaps} disabled={isLoadingCatalog || isImporting}>
               <Library size={16} /> {isLoadingCatalog ? 'Loading...' : 'Search maps'}
             </button>
             {mapResults.length > 0 && (

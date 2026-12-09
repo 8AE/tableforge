@@ -120,7 +120,7 @@ export function Topbar({
       {mode === 'dm' && isDrawerOpen && (
         <div className="page-drawer" aria-label="Board page drawer">
           <div className="page-drawer-rail">
-            <button className="btn btn-secondary" type="button" onClick={onProjectHome}>
+            <button className="page-drawer-home btn btn-secondary" type="button" onClick={onProjectHome}>
               <Home size={16} />
               Project home
             </button>

@@ -119,7 +119,7 @@ export function InkarnateImporter({ onImport, onClose, createCampaign = false })
       </div>
       <footer className="scrawl-actions">
         <button type="button" className="command btn btn-secondary" disabled={busy} onClick={onClose}>Cancel</button>
-        <button type="button" className="command btn btn-secondary" aria-busy={busy} disabled={busy || !map} onClick={importMap}>{busy ? 'Working…' : createCampaign ? 'Create campaign with this map' : 'Import as new board'}</button>
+        <button type="button" className="command btn btn-primary" aria-busy={busy} disabled={busy || !map} onClick={importMap}>{busy ? 'Working…' : createCampaign ? 'Create campaign with this map' : 'Import as new board'}</button>
       </footer>
     </div>
   </div>;
