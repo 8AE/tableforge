@@ -1298,6 +1298,9 @@ label {
   text-align: left;
 }
 
+.project-nav-row span,
+.add-board-menu summary span { min-width: 0; overflow-wrap: anywhere; }
+
 .project-nav-row svg,
 .add-board-menu summary svg { color: var(--ink2); flex: none; }
 .project-nav-row:hover,
@@ -2405,6 +2408,11 @@ details:not([open]) > .project-sidebar-menu { display: none; }
 .project-create > .btn {
   min-width: 0;
   white-space: normal;
+}
+
+.project-import-button {
+  margin-bottom: 0;
+  cursor: pointer;
 }
 
 .project-import-button input {

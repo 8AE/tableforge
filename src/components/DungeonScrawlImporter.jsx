@@ -127,7 +127,7 @@ export function DungeonScrawlImporter({ onImport, onClose, createCampaign = fals
         </div>
         <footer className="scrawl-actions">
           <button className="command btn btn-secondary" type="button" onClick={onClose} disabled={busy}>Cancel</button>
-          <button className="command btn btn-secondary" type="button" aria-busy={busy} disabled={busy || !map || Boolean(map.error)} onClick={importMap}>{busy ? 'Working…' : createCampaign ? 'Create campaign with this map' : 'Import as new board'}</button>
+          <button className="command btn btn-primary" type="button" aria-busy={busy} disabled={busy || !map || Boolean(map.error)} onClick={importMap}>{busy ? 'Working…' : createCampaign ? 'Create campaign with this map' : 'Import as new board'}</button>
         </footer>
       </div>
     </div>

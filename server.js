@@ -77,7 +77,8 @@ app.use((_request, response, next) => {
       "base-uri 'self'",
       "object-src 'none'",
       "frame-ancestors 'none'",
-      "script-src 'self'",
+      // SHA-256 of the first-paint theme script in index.html.
+      "script-src 'self' 'sha256-alymqleni0JbDd397XIPVhcxgtaKaFd6CPMGsAnrDrQ='",
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob:",
       "media-src 'self' blob:",

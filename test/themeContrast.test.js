@@ -72,6 +72,13 @@ const pairs = [
   ['dark', 'light-ring', 'floor', 3.0, 7.26],
   ['dark', 'vision', 'surface', 4.5, 7.41],
   ['dark', 'door', 'surface', 3.0, 5.89],
+  // Token labels. Use the light palette for the fixed swatches shared with it.
+  ['light', 'onprimary', '#2E7D46', 4.5, 5.07], // Goblin
+  ['light', 'onprimary', '#B45A3C', 4.5, 4.70], // Cave Guard
+  ['light', 'onprimary', '#62677A', 4.5, 5.61], // Wolf
+  ['light', 'onprimary', 'layer-player', 4.5, 5.17], // Kara
+  ['light', 'onprimary', 'layer-dm', 4.5, 5.70], // Ogre
+  ['light', '#1F1A10', '#F2C14E', 4.5, 10.31], // Brom
 ];
 
 function parseColor(value) {
@@ -99,8 +106,8 @@ for (const [theme, fg, bg, target, published, allowedBelow = false, backdrop = '
   test(`${theme}: ${fg} on ${bg}`, () => {
     const palette = { ...tokens.shared, ...tokens[theme] };
     const base = composite(parseColor(palette[backdrop]), parseColor(palette.bg).rgb);
-    const background = composite(parseColor(palette[bg]), base);
-    const foreground = composite(parseColor(palette[fg]), background);
+    const background = composite(parseColor(palette[bg] ?? bg), base);
+    const foreground = composite(parseColor(palette[fg] ?? fg), background);
     const levels = [luminance(foreground), luminance(background)];
     const ratio = (Math.max(...levels) + 0.05) / (Math.min(...levels) + 0.05);
 

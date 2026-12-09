@@ -1,51 +1,116 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { runInNewContext } from 'node:vm';
 import { initializeTheme } from '../src/theme/theme.js';
 
-for (const [preference, osDark, expected] of [
-  [null, true, 'dark'],
-  ['system', false, 'light'],
-  ['light', true, 'light'],
-  ['dark', false, 'dark'],
-  ['invalid', false, 'light'],
+const storageKey = 'tableforge.theme';
+const indexHtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const firstPaintScript = indexHtml.match(/<script>([\s\S]*?)<\/script>/)[1];
+
+function makeElement() {
+  const classes = new Set(['other']);
+  return {
+    classes,
+    style: {},
+    classList: {
+      add: (name) => classes.add(name),
+      toggle: (name, active) => active ? classes.add(name) : classes.delete(name),
+    },
+  };
+}
+
+function makeBrowser(preference, osDark) {
+  const events = new EventTarget();
+  const systemTheme = new EventTarget();
+  systemTheme.matches = osDark;
+  return {
+    document: { documentElement: makeElement(), body: makeElement() },
+    localStorage: {
+      getItem(key) {
+        assert.equal(key, storageKey);
+        if (preference instanceof Error) throw preference;
+        return preference;
+      },
+    },
+    matchMedia(query) {
+      assert.equal(query, '(prefers-color-scheme: dark)');
+      return systemTheme;
+    },
+    addEventListener: events.addEventListener.bind(events),
+    setSystemTheme(matches) {
+      systemTheme.matches = matches;
+      systemTheme.dispatchEvent(new Event('change'));
+    },
+    setStorage(value, key = storageKey, storageArea = this.localStorage) {
+      if (storageArea === this.localStorage && (key === storageKey || key === null)) {
+        preference = value;
+      }
+      events.dispatchEvent(Object.assign(new Event('storage'), { key, storageArea }));
+    },
+  };
+}
+
+function assertTheme(browser, expected) {
+  const { documentElement, body } = browser.document;
+  assert.deepEqual(documentElement.classes, new Set(['other', expected]));
+  assert.deepEqual(body.classes, new Set(['other', expected]));
+  assert.equal(documentElement.style.colorScheme, expected);
+}
+
+for (const [scenario, preference, osDark, expected] of [
+  ['system dark', null, true, 'dark'],
+  ['system light', null, false, 'light'],
+  ['stored light on a dark OS', 'light', true, 'light'],
+  ['stored dark on a light OS', 'dark', false, 'dark'],
+  ['invalid preference', 'invalid', true, 'dark'],
+  ['storage throws', new Error('Storage is unavailable'), true, 'dark'],
 ]) {
-  test(`theme preference ${preference} with a ${osDark ? 'dark' : 'light'} OS`, () => {
-    const classes = new Set(['light', 'dark', 'other']);
-    const style = {};
-    let onChange;
-    initializeTheme({
-      document: {
-        body: { classList: { toggle: (name, active) => active ? classes.add(name) : classes.delete(name) } },
-        documentElement: { style },
-      },
-      localStorage: {
-        getItem(key) {
-          assert.equal(key, 'tableforge.theme');
-          return preference;
-        },
-      },
-      matchMedia(query) {
-        assert.equal(query, '(prefers-color-scheme: dark)');
-        return {
-          matches: osDark,
-          addEventListener(event, listener) {
-            assert.equal(event, 'change');
-            onChange = listener;
-          },
-        };
-      },
-    });
+  test(`first paint and runtime agree for ${scenario}`, () => {
+    const browser = makeBrowser(preference, osDark);
+    const { documentElement } = browser.document;
+    runInNewContext(firstPaintScript, { window: browser, document: { documentElement } });
+    assert.deepEqual(documentElement.classes, new Set(['other', expected]));
+    assert.equal(documentElement.style.colorScheme, expected);
 
-    assert.deepEqual(classes, new Set(['other', expected]));
-    assert.equal(style.colorScheme, expected);
-
-    if (preference === 'light' || preference === 'dark') {
-      assert.equal(onChange, undefined);
-    } else {
-      const next = osDark ? 'light' : 'dark';
-      onChange({ matches: !osDark });
-      assert.deepEqual(classes, new Set(['other', next]));
-      assert.equal(style.colorScheme, next);
-    }
+    initializeTheme(browser);
+    assertTheme(browser, expected);
   });
 }
+
+test('the server CSP allows the exact first-paint script', () => {
+  const server = readFileSync(new URL('../server.js', import.meta.url), 'utf8');
+  const hash = createHash('sha256').update(firstPaintScript).digest('base64');
+  assert.ok(server.includes(`"script-src 'self' 'sha256-${hash}'"`));
+});
+
+test('cross-window storage changes update the theme and restore system following', () => {
+  const browser = makeBrowser(null, false);
+  initializeTheme(browser);
+  assertTheme(browser, 'light');
+
+  browser.setStorage('dark');
+  assertTheme(browser, 'dark');
+  browser.setSystemTheme(true);
+  browser.setSystemTheme(false);
+  assertTheme(browser, 'dark');
+
+  browser.setStorage('light', 'another-key');
+  browser.setStorage('light', storageKey, {});
+  assertTheme(browser, 'dark');
+
+  browser.setStorage(null);
+  assertTheme(browser, 'light');
+  browser.setSystemTheme(true);
+  assertTheme(browser, 'dark');
+
+  browser.setStorage('light');
+  assertTheme(browser, 'light');
+  browser.setStorage('invalid');
+  assertTheme(browser, 'dark');
+
+  browser.setStorage('light');
+  browser.setStorage(null, null);
+  assertTheme(browser, 'dark');
+});

@@ -1,7 +1,7 @@
 .btn {
-  min-height: 38px;
+  min-height: 36px;
   min-width: max-content;
-  padding: 8px 16px;
+  padding: 7px 16px;
   border: 1px solid transparent;
   border-radius: var(--r-pill);
   display: inline-flex;
@@ -31,7 +31,7 @@
 .btn-primary:active:not(:disabled) { background: var(--primary-pressed); }
 .btn-danger:hover:not(:disabled), .btn-danger:active:not(:disabled) { background: var(--danger-soft); }
 .btn-danger:active:not(:disabled) { border-color: var(--danger); }
-.btn[aria-pressed="true"] { background: var(--tint); box-shadow: 0 0 0 1.5px var(--ink); }
+.btn[aria-pressed="true"] { font-weight: 600; background: var(--tint); box-shadow: 0 0 0 1.5px var(--ink); }
 .btn[aria-pressed="true"]:hover:not(:disabled) { background: var(--hover); }
 .btn:disabled { color: var(--ink4); cursor: not-allowed; }
 :is(.btn-secondary, .btn-danger):disabled { border-color: var(--border); }
@@ -90,16 +90,17 @@
 .tab { height: 34px; border-radius: 8px 8px 0 0; }
 .segmented { background: var(--sunken); border-radius: var(--r-pill); padding: 3px; }
 .segment { padding: 0 14px; }
-:is(.chip, .tab, .segment):is([aria-pressed="true"], [aria-selected="true"]) { color: var(--ink); font-weight: 600; }
-.chip[aria-pressed="true"] { background: var(--tint); border-color: transparent; box-shadow: 0 0 0 1.5px var(--ink); }
-.tab:is([aria-pressed="true"], [aria-selected="true"]) { box-shadow: inset 0 -2px var(--ink); }
-.segment[aria-pressed="true"] { background: var(--surface); box-shadow: 0 0 0 1px var(--border-control); }
+.chip[aria-pressed="true"] { color: var(--ink); font-weight: 600; background: var(--tint); border-color: transparent; box-shadow: 0 0 0 1.5px var(--ink); }
+.tab:is([aria-pressed="true"], [aria-selected="true"]) { color: var(--ink); font-weight: 600; box-shadow: inset 0 -2px var(--ink); }
+.segment[aria-pressed="true"] { color: var(--ink); font-weight: 600; background: var(--surface); box-shadow: 0 0 0 1px var(--border-control); }
 :is(.chip, .tab, .segment):hover:not(:disabled) { background: var(--hover); }
 :is(.chip, .tab, .segment):disabled { color: var(--ink4); cursor: not-allowed; }
 :is(.btn, .chip, .tab, .segment, .checkbox, .toggle):focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
+
+.chip[aria-pressed="true"]:focus-visible { outline-offset: 3.5px; }
 
 :is(input:not([type="checkbox"], [type="range"]), select, .field) {
   width: 100%;
@@ -193,6 +194,9 @@ select:not([multiple]) {
 .toggle:checked::after { left: auto; right: 2px; background: var(--onprimary); }
 
 .slider {
+  --slider-thumb-radius: 9px;
+  /* Thumb centres travel from one radius inside the track to the other. */
+  --slider-stop: calc(var(--slider-fill) * 100% + (1 - 2 * var(--slider-fill)) * var(--slider-thumb-radius));
   appearance: none;
   width: 100%;
   height: 22px;
@@ -203,15 +207,15 @@ select:not([multiple]) {
 .slider::-webkit-slider-runnable-track {
   height: 4px;
   border-radius: var(--r-pill);
-  background: linear-gradient(to right, var(--primary) var(--slider-fill), var(--border-control) var(--slider-fill));
+  background: linear-gradient(to right, var(--primary) var(--slider-stop), var(--border-control) var(--slider-stop));
 }
 .slider::-moz-range-track { height: 4px; border-radius: var(--r-pill); background: var(--border-control); }
 .slider::-moz-range-progress { height: 4px; border-radius: var(--r-pill); background: var(--primary); }
 .slider::-webkit-slider-thumb {
   appearance: none;
-  width: 18px;
-  height: 18px;
-  margin-top: -7px;
+  width: calc(2 * var(--slider-thumb-radius));
+  height: calc(2 * var(--slider-thumb-radius));
+  margin-top: calc(2px - var(--slider-thumb-radius));
   border: 1px solid var(--border-control);
   border-radius: var(--r-pill);
   background: var(--surface);
@@ -231,6 +235,28 @@ select:not([multiple]) {
 .slider:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--focus); outline-offset: 2px; }
 .slider:focus-visible::-moz-range-thumb { outline: 2px solid var(--focus); outline-offset: 2px; }
 .slider:disabled { opacity: .45; cursor: not-allowed; }
+
+@media (forced-colors: active) {
+  :is(.checkbox, .toggle, .slider) { forced-color-adjust: none; }
+  :is(.checkbox, .toggle) { border-color: ButtonText; background: Canvas; }
+  :is(.checkbox, .toggle):hover:not(:disabled, :checked) { border-color: Highlight; }
+  :is(.checkbox, .toggle):checked { border-color: Highlight; background: Highlight; }
+  .checkbox:checked::after { border-color: HighlightText; }
+  .toggle::after { background: ButtonText; }
+  .toggle:checked::after { background: HighlightText; }
+  :is(.checkbox, .toggle):focus-visible { outline-color: CanvasText; }
+  .slider::-webkit-slider-runnable-track {
+    background: linear-gradient(to right, Highlight var(--slider-stop), ButtonText var(--slider-stop));
+  }
+  .slider::-moz-range-track { background: ButtonText; }
+  .slider::-moz-range-progress { background: Highlight; }
+  .slider::-webkit-slider-thumb { border-color: ButtonText; background: Canvas; box-shadow: none; }
+  .slider::-moz-range-thumb { border-color: ButtonText; background: Canvas; box-shadow: none; }
+  .slider:hover:not(:disabled)::-webkit-slider-thumb { border-color: Highlight; }
+  .slider:hover:not(:disabled)::-moz-range-thumb { border-color: Highlight; }
+  .slider:focus-visible::-webkit-slider-thumb { outline-color: CanvasText; }
+  .slider:focus-visible::-moz-range-thumb { outline-color: CanvasText; }
+}
 
 .dropzone { border: 1px dashed var(--border-strong); border-radius: var(--r-card); background: var(--sunken); }
 .dropzone:hover:not(:has(:disabled)), .dropzone[data-dragging="true"] { border-color: var(--ink); background: var(--hover); }
