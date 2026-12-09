@@ -18,9 +18,7 @@ export function App() {
   const {
     state,
     playerState,
-    playerLocations,
     reportPlayerBoard,
-    updatePlayerLocations,
     projects,
     selectedProjectId,
     playerProjectId,
@@ -74,8 +72,6 @@ export function App() {
         <DungeonMasterPortal
           key={selectedProjectId}
           state={state}
-          playerLocations={playerLocations}
-          updatePlayerLocations={updatePlayerLocations}
           projects={projects}
           openProjectId={selectedProjectId}
           setState={setState}

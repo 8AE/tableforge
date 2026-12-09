@@ -647,7 +647,13 @@ function reportPlayer(clientId, projectId, boardId, version) {
 }
 
 app.post('/api/players', (request, response) => {
-  const { clientId, projectId, boardId, version } = request.body || {};
+  const { clientId, projectId, boardId, version, gone } = request.body || {};
+  if (gone === true) {
+    if (typeof clientId !== 'string' || !/^[a-f0-9]{32}$/.test(clientId)
+      || !Number.isSafeInteger(version) || version < 1) return response.sendStatus(400);
+    playerPresence.remove(clientId, version);
+    return response.sendStatus(204);
+  }
   response.sendStatus(reportPlayer(clientId, projectId, boardId, version) ? 204 : 400);
 });
 
@@ -665,13 +671,6 @@ app.get('/api/projects', async (request, response) => {
     } catch {
       // A malformed presence header does not interrupt project polling.
     }
-  }
-  response.vary('X-Tableforge-GM-Presence');
-  if (request.get('X-Tableforge-GM-Presence') === '1') {
-    const locations = new Set(playerPresence.read().map(({ projectId, boardId }) => JSON.stringify([projectId, boardId])));
-    // The idle UI only needs to distinguish zero, one, or mixed locations.
-    const sorted = `[${Array.from(locations).sort().slice(0, 2).join(',')}]`;
-    response.set('X-Tableforge-Player-Locations', sorted.replace(/[^\x20-\x7e]/g, (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`));
   }
   // Capture the validator before reading the body so a racing write is checked
   // again on the next poll.
