@@ -6,7 +6,7 @@ import { renderDungeonScrawlImage } from '../lib/dungeonScrawlImage';
 import { ImportError, requestImportJson } from '../lib/importErrors';
 import { makeInkarnateBoard } from '../lib/inkarnate';
 import { renderInkarnateImage } from '../lib/inkarnateImage';
-import { restorePlayerBoard } from '../lib/playerPresence';
+import { parsePlayerLocations, restorePlayerBoard, sameLocations } from '../lib/playerPresence';
 import { isProjectPayload, mergeProjects, pollRequestEtag } from '../lib/projectSync';
 
 function editedAt(project) {
@@ -52,6 +52,15 @@ export function useSyncedBoard(mode) {
       window.removeEventListener('pageshow', restore);
     };
   }, [mode, reportPlayerBoard]);
+
+  const [locations, setLocations] = useState([]);
+  const locationReadRef = useRef(-1);
+  const updateLocations = useCallback((next, startedAt) => {
+    // The project poll and acknowledgement poll can complete out of order.
+    if (startedAt < locationReadRef.current) return;
+    locationReadRef.current = startedAt;
+    setLocations((previous) => sameLocations(previous, next) ? previous : next);
+  }, []);
 
   const [projects, setProjects] = useState([]);
   const [playerProjectId, setPlayerProjectId] = useState(null);
@@ -119,9 +128,11 @@ export function useSyncedBoard(mode) {
       return;
     }
     pollInFlightRef.current = true;
+    const startedAt = performance.now();
     const revision = payloadRevisionRef.current;
     const etag = pollRequestEtag(pollValidatorRef.current, pendingSaveRef.current);
     const headers = etag ? { 'If-None-Match': etag } : {};
+    if (mode === 'dm') headers['X-Tableforge-GM-Presence'] = '1';
     const report = playerReportRef.current;
     if (report) {
       headers['X-Tableforge-Player-Id'] = report.clientId;
@@ -135,6 +146,10 @@ export function useSyncedBoard(mode) {
         headers,
         signal: AbortSignal.timeout(10000),
       });
+      if (mode === 'dm' && (response.ok || response.status === 304)) {
+        const next = parsePlayerLocations(response.headers.get('X-Tableforge-Player-Locations'));
+        if (next) updateLocations(next, startedAt);
+      }
       if (response.status === 304 || revision !== payloadRevisionRef.current) return;
       if (!response.ok) throw new Error('Unable to fetch projects.');
       const payload = await response.json();
@@ -150,7 +165,7 @@ export function useSyncedBoard(mode) {
         pollProjects().catch(() => {});
       }
     }
-  }, [applyProjectPayload]);
+  }, [applyProjectPayload, mode, updateLocations]);
 
   useEffect(() => {
     const channel = new BroadcastChannel(CHANNEL_KEY);
@@ -164,15 +179,21 @@ export function useSyncedBoard(mode) {
     };
     fetchProjects().catch(finishLoading);
     const poll = window.setInterval(() => {
+      if (mode === 'dm' && document.visibilityState === 'hidden') return;
       fetchProjects().catch(() => {});
     }, 2500);
+    const refreshOnVisible = () => {
+      if (document.visibilityState === 'visible') fetchProjects(true).catch(() => {});
+    };
+    if (mode === 'dm') document.addEventListener('visibilitychange', refreshOnVisible);
     return () => {
+      document.removeEventListener('visibilitychange', refreshOnVisible);
       channel.close();
       refreshQueuedRef.current = false;
       window.clearInterval(poll);
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
     };
-  }, [acceptProjectPayload, fetchProjects, finishLoading, invalidateProjectPoll]);
+  }, [acceptProjectPayload, fetchProjects, finishLoading, invalidateProjectPoll, mode]);
 
   const commitPayload = (payload) => {
     if (acceptProjectPayload(payload)) channelRef.current?.postMessage({ type: 'projects', payload });
@@ -517,6 +538,8 @@ export function useSyncedBoard(mode) {
     state,
     playerState,
     reportPlayerBoard,
+    locations,
+    updateLocations,
     projects,
     selectedProjectId,
     playerProjectId,

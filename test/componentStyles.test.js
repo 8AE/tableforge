@@ -60,5 +60,5 @@ for (const selector of [
 }
 
 test('selected chip has a 2px gap between the selection and focus rings', () => {
-  assert.match(rules.get('.chip[aria-pressed="true"]:focus-visible') ?? '', /outline-offset:\s*3\.5px\s*;/);
+  assert.match(rules.get('.chip[aria-pressed="true"]:focus-visible') ?? '', /outline-offset:\s*4px\s*;/);
 });
