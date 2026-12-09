@@ -13,6 +13,20 @@ function readGitCommit() {
 }
 
 export default defineConfig({
+  plugins: [{
+    name: 'font-licenses',
+    apply: 'build',
+    buildStart() {
+      for (const filename of ['Inter-OFL.txt', 'GeistMono-OFL.txt']) {
+        const license = new URL(`./src/theme/fonts/${filename}`, import.meta.url);
+        this.emitFile({
+          type: 'asset',
+          fileName: `assets/${filename}`,
+          source: readFileSync(license),
+        });
+      }
+    },
+  }],
   define: {
     __APP_VERSION__: JSON.stringify(packageJson.version),
     __GIT_COMMIT__: JSON.stringify(readGitCommit()),

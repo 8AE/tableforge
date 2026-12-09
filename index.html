@@ -3,6 +3,28 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <style>
+      @media (prefers-color-scheme: light) { html { background: #FFFFFF; } }
+      @media (prefers-color-scheme: dark) { html { background: #212121; } }
+      html.light { background: #FFFFFF; }
+      html.dark { background: #212121; }
+    </style>
+    <script>
+      (() => {
+        let preference;
+        try {
+          preference = window.localStorage.getItem('tableforge.theme');
+        } catch {
+          // Follow the system when storage is unavailable.
+        }
+        const theme = preference === 'light' || preference === 'dark'
+          ? preference
+          : window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        document.documentElement.classList.add(theme);
+        document.documentElement.style.colorScheme = theme;
+      })();
+    </script>
     <title>Tableforge</title>
     <!-- PNGs first, the SVG last: browsers that read SVG pick it and follow the light/dark scheme. -->
     <link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png" />
