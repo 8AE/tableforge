@@ -55,7 +55,7 @@ export function Topbar({
     <header className={`topbar ${isDrawerOpen ? 'drawer-open' : ''}`}>
       <div className="topbar-main">
         <button
-          className="board-title-button"
+          className="board-title-button btn btn-secondary"
           type="button"
           onClick={() => setIsDrawerOpen((open) => !open)}
           title="Open board drawer"
@@ -73,7 +73,7 @@ export function Topbar({
                 <button
                   key={id}
                   type="button"
-                  className={activeLayer === id ? 'active' : ''}
+                  className="chip"
                   aria-pressed={activeLayer === id}
                   onClick={() => onLayerChange?.(id)}
                 >
@@ -87,23 +87,23 @@ export function Topbar({
       <div className="top-actions">
         {mode === 'dm' && (
           <div className="workspace-actions">
-            <button type="button" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts" onClick={onOpenShortcuts}><Keyboard size={16} /></button>
-            <button type="button" title={`${isSidebarCollapsed ? 'Show' : 'Hide'} sidebar (B)`} aria-label={isSidebarCollapsed ? 'Show sidebar' : 'Hide sidebar'} aria-expanded={!isSidebarCollapsed} onClick={onToggleSidebar}>{isSidebarCollapsed ? <PanelRightOpen size={16} /> : <PanelRightClose size={16} />}</button>
+            <button className="btn btn-icon" type="button" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts" onClick={onOpenShortcuts}><Keyboard size={16} /></button>
+            <button className="btn btn-icon" type="button" title={`${isSidebarCollapsed ? 'Show' : 'Hide'} sidebar (B)`} aria-label={isSidebarCollapsed ? 'Show sidebar' : 'Hide sidebar'} aria-expanded={!isSidebarCollapsed} onClick={onToggleSidebar}>{isSidebarCollapsed ? <PanelRightOpen size={16} /> : <PanelRightClose size={16} />}</button>
           </div>
         )}
         {mode === 'dm' && (
           <div className="history-actions">
-            <button type="button" title="Undo (Ctrl/Cmd+Z)" aria-label="Undo" onClick={onUndo} disabled={!canUndo}><Undo2 size={16} /></button>
-            <button type="button" title="Redo (Ctrl/Cmd+Shift+Z)" aria-label="Redo" onClick={onRedo} disabled={!canRedo}><Redo2 size={16} /></button>
+            <button className="btn btn-icon" type="button" title="Undo (Ctrl/Cmd+Z)" aria-label="Undo" onClick={onUndo} disabled={!canUndo}><Undo2 size={16} /></button>
+            <button className="btn btn-icon" type="button" title="Redo (Ctrl/Cmd+Shift+Z)" aria-label="Redo" onClick={onRedo} disabled={!canRedo}><Redo2 size={16} /></button>
           </div>
         )}
         {mode === 'dm' && (
           playerBoardId === activeBoardId ? (
-            <span className="player-ribbon-status live"><Users size={16} /> Players live here</span>
+            <span className="players-tag"><Users size={16} /> Players live here</span>
           ) : (
             <button
               type="button"
-              className="player-ribbon-status publish-button"
+              className="btn btn-primary"
               title="Publish this board so players see it"
               onClick={() => onPublishBoard?.(activeBoardId)}
             >
@@ -111,16 +111,16 @@ export function Topbar({
             </button>
           )
         )}
-        {mode === 'dm' && <a className="ghost-link" href={playerUrl} target="_blank" rel="noreferrer"><Users size={16} /> Open player view</a>}
-        {mode === 'player' && <button type="button" title={navigationVisible ? 'Hide board navigation controls' : 'Show board navigation controls'} aria-pressed={navigationVisible} onClick={onToggleNavigation}><Hand size={16} /> Navigation</button>}
-        {mode === 'player' && <button type="button" title="Rotate the board 90 degrees counter-clockwise" aria-label="Rotate board counter-clockwise" onClick={onRotateLeft}><RotateCcw size={16} aria-hidden="true" /> Rotate left</button>}
-        {mode === 'player' && <button type="button" title="Rotate the board 90 degrees clockwise" aria-label="Rotate board clockwise" onClick={onRotateRight}><RotateCw size={16} aria-hidden="true" /> Rotate right</button>}
-        {mode === 'player' && <button onClick={onFullscreen}><Expand size={16} /> Full screen</button>}
+        {mode === 'dm' && <a className="btn btn-secondary" href={playerUrl} target="_blank" rel="noreferrer"><Users size={16} /> Open player view</a>}
+        {mode === 'player' && <button className="btn btn-secondary" type="button" title={navigationVisible ? 'Hide board navigation controls' : 'Show board navigation controls'} aria-pressed={navigationVisible} onClick={onToggleNavigation}><Hand size={16} /> Navigation</button>}
+        {mode === 'player' && <button className="btn btn-secondary" type="button" title="Rotate the board 90 degrees counter-clockwise" aria-label="Rotate board counter-clockwise" onClick={onRotateLeft}><RotateCcw size={16} aria-hidden="true" /> Rotate left</button>}
+        {mode === 'player' && <button className="btn btn-secondary" type="button" title="Rotate the board 90 degrees clockwise" aria-label="Rotate board clockwise" onClick={onRotateRight}><RotateCw size={16} aria-hidden="true" /> Rotate right</button>}
+        {mode === 'player' && <button className="btn btn-secondary" onClick={onFullscreen}><Expand size={16} /> Full screen</button>}
       </div>
       {mode === 'dm' && isDrawerOpen && (
         <div className="page-drawer" aria-label="Board page drawer">
           <div className="page-drawer-rail">
-            <button className="drawer-home-button" type="button" onClick={onProjectHome}>
+            <button className="page-drawer-home btn btn-secondary" type="button" onClick={onProjectHome}>
               <Home size={16} />
               Project home
             </button>
@@ -154,16 +154,16 @@ export function Topbar({
                 <div className="page-card-actions">
                   <button
                     type="button"
-                    className={item.id === playerBoardId ? 'publish-action live' : 'publish-action'}
+                    className={item.id === playerBoardId ? 'btn btn-icon btn-sm publish-action live' : 'btn btn-icon btn-sm'}
                     title={item.id === playerBoardId ? 'Players are viewing this board' : 'Publish this board to players'}
                     disabled={item.id === playerBoardId}
                     onClick={() => onPublishBoard?.(item.id)}
                   >
                     <Users size={14} />
                   </button>
-                  <button type="button" title="Board settings" onClick={() => { onOpenBoardSettings?.(item.id); setIsDrawerOpen(false); }}><Settings size={14} /></button>
-                  <button type="button" title="Duplicate board" onClick={() => onDuplicateBoard?.(item.id)}><Copy size={14} /></button>
-                  <button type="button" title="Delete board" disabled={boards.length <= 1} onClick={() => onDeleteBoard?.(item)}><Trash2 size={14} /></button>
+                  <button className="btn btn-icon btn-sm" type="button" title="Board settings" onClick={() => { onOpenBoardSettings?.(item.id); setIsDrawerOpen(false); }}><Settings size={14} /></button>
+                  <button className="btn btn-icon btn-sm" type="button" title="Duplicate board" onClick={() => onDuplicateBoard?.(item.id)}><Copy size={14} /></button>
+                  <button className="btn btn-icon btn-sm btn-danger" type="button" title="Delete board" disabled={boards.length <= 1} onClick={() => onDeleteBoard?.(item)}><Trash2 size={14} /></button>
                 </div>
               </article>
             ))}
@@ -173,11 +173,11 @@ export function Topbar({
                 <span>Add New Board</span>
               </div>
               <div className="add-page-actions">
-                <button type="button" onClick={() => onAddBoard?.('square-5ft')}>5 ft Square Board</button>
-                <button type="button" onClick={() => onAddBoard?.('hex-50ft')}>50 ft Hex Board</button>
-                <button type="button" onClick={onImportBoard}>Import Dungeon Scrawl (.ds)</button>
-                <button type="button" onClick={onImportInkarnate}>Import Inkarnate (.ink)</button>
-                <button type="button" onClick={onImportFiveEToolsMap}>Import from 5e.tools</button>
+                <button className="btn btn-secondary btn-sm" type="button" onClick={() => onAddBoard?.('square-5ft')}>5 ft Square Board</button>
+                <button className="btn btn-secondary btn-sm" type="button" onClick={() => onAddBoard?.('hex-50ft')}>50 ft Hex Board</button>
+                <button className="btn btn-secondary btn-sm" type="button" onClick={onImportBoard}>Import Dungeon Scrawl (.ds)</button>
+                <button className="btn btn-secondary btn-sm" type="button" onClick={onImportInkarnate}>Import Inkarnate (.ink)</button>
+                <button className="btn btn-secondary btn-sm" type="button" onClick={onImportFiveEToolsMap}>Import from 5e.tools</button>
               </div>
             </article>
           </div>

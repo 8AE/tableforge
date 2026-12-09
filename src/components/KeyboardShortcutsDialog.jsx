@@ -53,7 +53,7 @@ export function KeyboardShortcutsDialog({ onClose }) {
     >
       <div className="shortcuts-header">
         <h2 id="shortcuts-title"><Keyboard size={20} /> Keyboard shortcuts</h2>
-        <button type="button" className="command" aria-label="Close keyboard shortcuts" onClick={onClose} autoFocus><X size={18} /></button>
+        <button type="button" className="btn btn-icon" aria-label="Close keyboard shortcuts" onClick={onClose} autoFocus><X size={18} /></button>
       </div>
       <p className="empty-note">Board navigation keys work while the board is focused. Click the board to return to it.</p>
       <dl className="shortcut-list">

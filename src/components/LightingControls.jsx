@@ -26,7 +26,10 @@ function FeetInput({ label, title, value, onChange }) {
   return (
     <label title={title}>
       {label}
-      <input type="number" min="0" max="1000" step="5" value={value || 0} onChange={(event) => onChange(feetValue(event.target.value))} />
+      <span className="field">
+        <input type="number" min="0" max="1000" step="5" value={value || 0} onChange={(event) => onChange(feetValue(event.target.value))} />
+        <span className="field-unit" aria-hidden="true">ft</span>
+      </span>
     </label>
   );
 }
@@ -132,8 +135,8 @@ export function LightSourcesFields({ board, onChange }) {
   return (
     <>
       <div className="shortcut-row">
-        <button className="command" title="Place a light source in the middle of the board" onClick={() => add('light')}>Add light</button>
-        <button className="command" title="Place a 15 ft sphere of magical darkness (the Darkness spell)" onClick={() => add('darkness')}>Add magical darkness</button>
+        <button className="command btn btn-secondary" title="Place a light source in the middle of the board" onClick={() => add('light')}>Add light</button>
+        <button className="command btn btn-secondary" title="Place a 15 ft sphere of magical darkness (the Darkness spell)" onClick={() => add('darkness')}>Add magical darkness</button>
       </div>
       {!lights.length && <p className="empty-note">No placed lights. Token lights are set on each token.</p>}
       {lights.map((light) => {
@@ -141,7 +144,7 @@ export function LightSourcesFields({ board, onChange }) {
         const dimFeet = Math.max(0, (light.radiusFeet || 0) - (light.brightFeet || 0));
         return (
           <div className="lighting-source" key={light.id}>
-            <label className="check-row"><input type="checkbox" checked={light.visible !== false} onChange={(event) => update(light.id, { visible: event.target.checked })} />{light.name}</label>
+            <label className="check-row"><input className="checkbox" type="checkbox" checked={light.visible !== false} onChange={(event) => update(light.id, { visible: event.target.checked })} />{light.name}</label>
             {isDarkness ? (
               <div className="split">
                 <FeetInput label="Radius (ft)" title="Magical darkness: no light illuminates it and darkvision can't see through it" value={light.radiusFeet} onChange={(radiusFeet) => update(light.id, { radiusFeet })} />
@@ -178,7 +181,7 @@ export function LightSourcesFields({ board, onChange }) {
             </div>
             <div className="split lighting-source-actions">
               {!isDarkness && <label>Colour<input type="color" value={light.color} onChange={(event) => update(light.id, { color: event.target.value })} /></label>}
-              <button className="command danger" title="Remove this light source" onClick={() => onChange({ lights: lights.filter((item) => item.id !== light.id) })}>Remove</button>
+              <button className="command btn btn-danger" title="Remove this light source" onClick={() => onChange({ lights: lights.filter((item) => item.id !== light.id) })}>Remove</button>
             </div>
           </div>
         );
@@ -193,7 +196,7 @@ export function SenseFields({ token, onUpdate }) {
   return (
     <>
       <label className="check-row" title="Players see what this token sees when it's on the player layer (its senses shade the player screen)">
-        <input type="checkbox" checked={token.visionEnabled !== false} onChange={(event) => onUpdate({ visionEnabled: event.target.checked })} />
+        <input className="checkbox" type="checkbox" checked={token.visionEnabled !== false} onChange={(event) => onUpdate({ visionEnabled: event.target.checked })} />
         Party vision
       </label>
       <div className="split">
@@ -206,7 +209,7 @@ export function SenseFields({ token, onUpdate }) {
       <div className="split">
         <FeetInput label="Truesight (ft)" title="Sees normally in normal and magical darkness within this range" value={token.truesightFeet} onChange={(truesightFeet) => onUpdate({ truesightFeet, lightingRules: '5e' })} />
         <label className="check-row" title={`Sees normally in dim light and in normal or magical darkness to ${DEVILS_SIGHT_FEET} ft`}>
-          <input type="checkbox" checked={Boolean(token.devilsSight)} onChange={(event) => onUpdate({ devilsSight: event.target.checked, lightingRules: '5e' })} />
+          <input className="checkbox" type="checkbox" checked={Boolean(token.devilsSight)} onChange={(event) => onUpdate({ devilsSight: event.target.checked, lightingRules: '5e' })} />
           Devil's Sight
         </label>
       </div>
@@ -233,7 +236,7 @@ export function TokenLightingFields({ board, token, onUpdate }) {
     <div className="token-lighting-fields">
       <SenseFields token={token} onUpdate={onUpdate} />
       <label className="check-row" title="Only truesight sees it; blindsight and tremorsense still sense where it is. The DM sees it faded.">
-        <input type="checkbox" checked={Boolean(token.invisible)} onChange={(event) => onUpdate({ invisible: event.target.checked })} />
+        <input className="checkbox" type="checkbox" checked={Boolean(token.invisible)} onChange={(event) => onUpdate({ invisible: event.target.checked })} />
         Invisible
       </label>
       {viewer && (

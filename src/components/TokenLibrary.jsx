@@ -67,10 +67,10 @@ function ImagePickerRow({ token, imageAssets, isUploadingAsset, onUploadImage, o
       {token.image && (
         <div className="selected-asset-row">
           <img decoding="async" src={token.image} alt="" />
-          <button className="command" onClick={() => onApplyImage('')}>Clear token image</button>
+          <button className="command btn btn-secondary" onClick={() => onApplyImage('')}>Clear token image</button>
         </div>
       )}
-      <label className="file-button">
+      <label className="file-button btn btn-secondary">
         <Image size={16} />
         {isUploadingAsset ? 'Uploading image...' : isVehicle ? 'Vehicle background' : token.tokenKind === 'hex50' ? '50 ft token image' : 'Token image'}
         <input type="file" accept="image/*" onChange={(event) => onUploadImage(event, (asset) => onApplyImage(asset.path, asset.thumbnail))} />
@@ -209,20 +209,20 @@ export function TokenLibraryModal({
             <span>{mode === 'create' ? 'Imported creatures are saved to your library and placed on the selected cell.' : mode === 'pick' ? 'Pick a saved token or import a creature to place on the selected cell.' : `${tokenLibrary.length} saved token${tokenLibrary.length === 1 ? '' : 's'} in this project`}</span>
           </div>
           <nav className="library-tabs" aria-label="Token library sections">
-            <button type="button" className={activeTab === 'saved' ? 'active' : ''} disabled={Boolean(savingKey)} onClick={() => setActiveTab('saved')}>
+            <button type="button" className="tab" aria-pressed={activeTab === 'saved'} disabled={Boolean(savingKey)} onClick={() => setActiveTab('saved')}>
               Saved Tokens ({tokenLibrary.length})
             </button>
-            <button type="button" className={activeTab === 'search' ? 'active' : ''} disabled={Boolean(savingKey)} onClick={() => setActiveTab('search')}>
+            <button type="button" className="tab" aria-pressed={activeTab === 'search'} disabled={Boolean(savingKey)} onClick={() => setActiveTab('search')}>
               Find Monsters
             </button>
           </nav>
-          <button title="Close token library" onClick={onClose}><X size={18} /></button>
+          <button className="btn btn-icon" title="Close token library" onClick={onClose}><X size={18} /></button>
         </header>
 
         {activeTab === 'saved' && (
           <>
             <div className="token-library-toolbar">
-              <label className="token-search">
+              <label className="token-search field">
                 <Search size={15} />
                 <input
                   autoFocus
@@ -233,7 +233,7 @@ export function TokenLibraryModal({
               </label>
               {mode === 'manage' && (
                 <button
-                  className="command accent save-selected-button"
+                  className="command btn btn-secondary save-selected-button"
                   title={selectedToken ? 'Save the selected board token into this library' : 'Select a token on the board first'}
                   onClick={onSaveSelectedToken}
                   disabled={!selectedToken}
@@ -274,7 +274,7 @@ export function TokenLibraryModal({
                           <td>
                             <div className="token-table-actions">
                               <button
-                                className="command accent"
+                                className="command btn btn-secondary btn-sm"
                                 title={compatible ? (isPlacing ? 'Place this token on the selected cell' : 'Add this token to the active board') : incompatibleTokenGridMessage(token, board)}
                                 disabled={!compatible}
                                 onClick={() => onImportToken(token)}
@@ -283,10 +283,10 @@ export function TokenLibraryModal({
                               </button>
                               {mode === 'manage' && (
                                 <>
-                                  <button className="command" title="Edit this library token" onClick={() => setEditingTokenId(token.id)}>
+                                  <button className="command btn btn-sm" title="Edit this library token" onClick={() => setEditingTokenId(token.id)}>
                                     <Pencil size={15} /> Edit
                                   </button>
-                                  <button className="command danger icon-only" title="Remove this token from the library" onClick={() => onDeleteToken(token.id)}>
+                                  <button className="command btn btn-danger btn-icon btn-sm" title="Remove this token from the library" onClick={() => onDeleteToken(token.id)}>
                                     <Trash2 size={15} />
                                   </button>
                                 </>
@@ -315,15 +315,15 @@ export function TokenLibraryModal({
         {activeTab === 'search' && (
           <div className="monster-search">
             <div className="monster-search-controls">
-              <div className="source-toggle" role="group" aria-label="Monster source">
-                <button type="button" className={source === '5etools' ? 'active' : ''} disabled={Boolean(savingKey)} onClick={() => { setSource('5etools'); clearSearch(); }}>5e.tools</button>
-                <button type="button" className={source === 'open5e' ? 'active' : ''} disabled={Boolean(savingKey)} onClick={() => { setSource('open5e'); clearSearch(); }}>Open 5e</button>
+              <div className="source-toggle segmented" role="group" aria-label="Monster source">
+                <button type="button" className="segment" aria-pressed={source === '5etools'} disabled={Boolean(savingKey)} onClick={() => { setSource('5etools'); clearSearch(); }}>5e.tools</button>
+                <button type="button" className="segment" aria-pressed={source === 'open5e'} disabled={Boolean(savingKey)} onClick={() => { setSource('open5e'); clearSearch(); }}>Open 5e</button>
               </div>
               {source === '5etools' ? (
                 <>
-                  <div className="source-toggle" role="group" aria-label="5etools import method">
-                    <button type="button" className={importMethod === 'search' ? 'active' : ''} aria-pressed={importMethod === 'search'} disabled={Boolean(savingKey)} onClick={() => { setImportMethod('search'); clearSearch(); }}>Search by name</button>
-                    <button type="button" className={importMethod === 'url' ? 'active' : ''} aria-pressed={importMethod === 'url'} disabled={Boolean(savingKey)} onClick={() => { setImportMethod('url'); clearSearch(); }}>Paste creature URL</button>
+                  <div className="source-toggle segmented" role="group" aria-label="5etools import method">
+                    <button type="button" className="segment" aria-pressed={importMethod === 'search'} disabled={Boolean(savingKey)} onClick={() => { setImportMethod('search'); clearSearch(); }}>Search by name</button>
+                    <button type="button" className="segment" aria-pressed={importMethod === 'url'} disabled={Boolean(savingKey)} onClick={() => { setImportMethod('url'); clearSearch(); }}>Paste creature URL</button>
                   </div>
                   {!isDirectUrl && (
                     <label className="base-url-field">
@@ -350,7 +350,7 @@ export function TokenLibraryModal({
                     />
                   </label>
                 ) : (
-                  <label className="token-search">
+                  <label className="token-search field">
                     <Search size={15} />
                     <input
                       autoFocus
@@ -362,7 +362,7 @@ export function TokenLibraryModal({
                     />
                   </label>
                 )}
-                <button className="command" onClick={runSearch} disabled={isSearching || Boolean(savingKey)}>
+                <button className="command btn btn-secondary" aria-busy={isSearching} onClick={runSearch} disabled={isSearching || Boolean(savingKey)}>
                   {isDirectUrl ? isSearching ? 'Loading...' : 'Load creature' : isSearching ? 'Searching...' : 'Search'}
                 </button>
               </div>
@@ -409,7 +409,7 @@ export function TokenLibraryModal({
                           <td>
                             <div className="token-table-actions">
                               <button
-                                className={alreadySaved ? 'command' : 'command accent'}
+                                className="command btn btn-secondary btn-sm" aria-busy={savingKey === result.key}
                                 title={!compatible ? incompatibleTokenGridMessage(existing || { tokenKind: 'creature' }, board) : isPlacing ? alreadySaved ? 'Place the saved library token on the selected cell' : 'Save this creature to the library and place it on the selected cell' : alreadySaved ? 'Already saved to the library' : 'Save this monster into the project token library'}
                                 disabled={!compatible || (!isPlacing && alreadySaved) || Boolean(savingKey)}
                                 onClick={() => saveResult(result)}
@@ -459,7 +459,7 @@ function TokenEditModal({ token, imageAssets, isUploadingAsset, onUploadImage, o
             <strong>Edit Token</strong>
             {token.meta ? <span>{metaLine(token.meta)}</span> : <span>Library token settings apply to future imports.</span>}
           </div>
-          <button title="Close editor" onClick={onClose}><X size={18} /></button>
+          <button className="btn btn-icon" title="Close editor" onClick={onClose}><X size={18} /></button>
         </header>
         <div className="popup-modal-body">
           <label>
@@ -496,7 +496,7 @@ function TokenEditModal({ token, imageAssets, isUploadingAsset, onUploadImage, o
                   <input type="number" min="1" max="30" value={token.vehicle?.height || 1} onChange={(event) => onUpdate({ vehicle: { ...(token.vehicle || {}), height: Number(event.target.value) } })} />
                 </label>
               </div>
-              <button className="command" title="Rotate this vehicle token 90 degrees" onClick={() => onUpdate({ vehicle: { ...(token.vehicle || {}), rotation: (((token.vehicle?.rotation || 0) + 90) % 360) } })}>
+              <button className="command btn btn-secondary" title="Rotate this vehicle token 90 degrees" onClick={() => onUpdate({ vehicle: { ...(token.vehicle || {}), rotation: (((token.vehicle?.rotation || 0) + 90) % 360) } })}>
                 <RotateCw size={16} /> Rotate {token.vehicle?.rotation || 0} degrees
               </button>
             </div>
@@ -522,8 +522,8 @@ function TokenEditModal({ token, imageAssets, isUploadingAsset, onUploadImage, o
           <SenseFields token={token} onUpdate={onUpdate} />
         </div>
         <div className="popup-modal-actions">
-          <button className="command danger" title="Remove this token from the library" onClick={onDelete}><Trash2 size={16} /> Delete</button>
-          <button className="command accent" onClick={onClose}>Done</button>
+          <button className="command btn btn-danger" title="Remove this token from the library" onClick={onDelete}><Trash2 size={16} /> Delete</button>
+          <button className="command btn btn-primary" onClick={onClose}>Done</button>
         </div>
       </div>
     </div>
@@ -570,12 +570,12 @@ export function TokenCreateModal({ board, initialDraft, imageAssets, isUploading
             <strong>New Token</strong>
             <span>Configure the token, then place it on the selected cell.</span>
           </div>
-          <button title="Cancel" onClick={onCancel}><X size={18} /></button>
+          <button className="btn btn-icon" title="Cancel" onClick={onCancel}><X size={18} /></button>
         </header>
         <div className="popup-modal-body">
           {!hexBoard && (
             <div className="new-token-import">
-              <button type="button" className="command accent" onClick={() => onImportFromFiveETools(draft)}><Search size={16} /> Import from 5eTools</button>
+              <button type="button" className="command btn btn-secondary" onClick={() => onImportFromFiveETools(draft)}><Search size={16} /> Import from 5eTools</button>
               <p className="empty-note">Import a monster or NPC with its artwork and quick stats. It is automatically saved to your library.</p>
             </div>
           )}
@@ -625,7 +625,7 @@ export function TokenCreateModal({ board, initialDraft, imageAssets, isUploading
                   <input type="number" min="1" max="30" value={draft.vehicle.height} onChange={(event) => setDraft({ ...draft, vehicle: { ...draft.vehicle, height: Number(event.target.value) || 1 } })} />
                 </label>
               </div>
-              <button className="command" title="Rotate the new vehicle token 90 degrees" onClick={() => setDraft({ ...draft, vehicle: { ...draft.vehicle, rotation: ((draft.vehicle.rotation + 90) % 360) } })}>
+              <button className="command btn btn-secondary" title="Rotate the new vehicle token 90 degrees" onClick={() => setDraft({ ...draft, vehicle: { ...draft.vehicle, rotation: ((draft.vehicle.rotation + 90) % 360) } })}>
                 <RotateCw size={16} /> Rotate {draft.vehicle.rotation} degrees
               </button>
             </div>
@@ -639,8 +639,8 @@ export function TokenCreateModal({ board, initialDraft, imageAssets, isUploading
           />
         </div>
         <div className="popup-modal-actions">
-          <button className="command" onClick={onCancel}>Cancel</button>
-          <button className="command accent" onClick={() => onCreate(draft)}><Plus size={16} /> Place token</button>
+          <button className="command btn btn-secondary" onClick={onCancel}>Cancel</button>
+          <button className="command btn btn-primary" onClick={() => onCreate(draft)}><Plus size={16} /> Place token</button>
         </div>
       </div>
     </div>

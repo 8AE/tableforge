@@ -5,6 +5,7 @@ import { initializeTheme } from './theme/theme.js';
 import './theme/fonts.css';
 import './theme/tokens.css';
 import './styles.css';
+import './components.css';
 
 initializeTheme();
 

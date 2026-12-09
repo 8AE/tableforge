@@ -1,3 +1,5 @@
+import { useFileDrop } from '../lib/useFileDrop';
+import { Slider } from './Slider';
 import { prepareUploadedImage } from '../lib/canvasImage';
 import React, { useEffect, useState } from 'react';
 import {
@@ -867,11 +869,13 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [board, selected, selectedItems, selectedToken, selectedDrawing, selectedDoor, clipboard, undo, redo, tool, isCreateTokenOpen, libraryMode, mapImportKind, isFiveEToolsMapImportOpen, boardDeleteTarget, isShortcutsOpen]);
 
+  const assetDrop = useFileDrop(uploadProjectAssets, isUploadingAsset);
+
   return (
     <>
       {assetAttempts.feedback && (
         <div className="asset-feedback-toast">
-          <button className="asset-feedback-dismiss" aria-label="Dismiss asset message" onClick={assetAttempts.clear}><X size={16} /></button>
+          <button className="asset-feedback-dismiss btn btn-icon btn-sm" aria-label="Dismiss asset message" onClick={assetAttempts.clear}><X size={16} /></button>
           <ImportFeedback feedback={assetAttempts.feedback} />
         </div>
       )}
@@ -916,7 +920,7 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
                   title={`${label} (${hotkey})`}
                   aria-label={label}
                   aria-pressed={tool === id}
-                  className={tool === id ? 'active' : ''}
+                  className="btn btn-icon"
                   onClick={() => activateTool(id)}
                 >
                   {icon}
@@ -929,29 +933,29 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
                 <div className="tool-popout" role="group" aria-label={`${tool} options`}>
                   {['draw', 'shape', 'square', 'circle', 'cone'].includes(tool) && (
                     <>
-                      <button type="button" className={tool === 'draw' ? 'active icon-button' : 'icon-button'} title="Freehand" aria-label="Freehand" onClick={() => activateTool('draw')}><Brush size={18} /></button>
-                      <button type="button" className={tool === 'shape' ? 'active icon-button' : 'icon-button'} title="Rectangle" aria-label="Rectangle" onClick={() => activateTool('shape')}><Square size={18} /></button>
-                      <button type="button" className={tool === 'circle' ? 'active icon-button' : 'icon-button'} title="Circle" aria-label="Circle" onClick={() => activateTool('circle')}><Circle size={18} /></button>
-                      <button type="button" className={tool === 'cone' ? 'active icon-button' : 'icon-button'} title="Cone" aria-label="Cone" onClick={() => activateTool('cone')}><Triangle size={18} /></button>
+                      <button type="button" className="btn btn-icon" aria-pressed={tool === 'draw'} title="Freehand" aria-label="Freehand" onClick={() => activateTool('draw')}><Brush size={18} /></button>
+                      <button type="button" className="btn btn-icon" aria-pressed={tool === 'shape'} title="Rectangle" aria-label="Rectangle" onClick={() => activateTool('shape')}><Square size={18} /></button>
+                      <button type="button" className="btn btn-icon" aria-pressed={tool === 'circle'} title="Circle" aria-label="Circle" onClick={() => activateTool('circle')}><Circle size={18} /></button>
+                      <button type="button" className="btn btn-icon" aria-pressed={tool === 'cone'} title="Cone" aria-label="Cone" onClick={() => activateTool('cone')}><Triangle size={18} /></button>
                       <input aria-label="Stroke color" type="color" value={drawColor} onChange={(event) => setDrawColor(event.target.value)} />
                     </>
                   )}
                   {['light', 'wall', 'door'].includes(tool) && (
                     <>
-                      <button type="button" className={tool === 'wall' ? 'active' : ''} onClick={() => activateTool('wall')}>Wall</button>
-                      <button type="button" className={tool === 'door' ? 'active' : ''} onClick={() => activateTool('door')}>Door</button>
-                      <button type="button" className={tool === 'light' ? 'active' : ''} onClick={() => activateTool('light')}>Reveal / Hide</button>
+                      <button type="button" className="btn btn-secondary btn-sm" aria-pressed={tool === 'wall'} onClick={() => activateTool('wall')}>Wall</button>
+                      <button type="button" className="btn btn-secondary btn-sm" aria-pressed={tool === 'door'} onClick={() => activateTool('door')}>Door</button>
+                      <button type="button" className="btn btn-secondary btn-sm" aria-pressed={tool === 'light'} onClick={() => activateTool('light')}>Reveal / Hide</button>
                     </>
                   )}
                 </div>
                 {['light', 'wall', 'door'].includes(tool) && (
                   <div className="lighting-tool-options" role="group" aria-label="Lighting settings">
                     <label className="check-row compact-check" title="Darken the player board and reveal only lit areas">
-                      <input type="checkbox" checked={Boolean(board.lighting?.enabled)} onChange={(event) => toggleLighting(event.target.checked)} />
+                      <input className="toggle" type="checkbox" checked={Boolean(board.lighting?.enabled)} onChange={(event) => toggleLighting(event.target.checked)} />
                       Enable lighting
                     </label>
                     <label className="check-row compact-check" title="Snap lighting wall endpoints to grid cells">
-                      <input type="checkbox" checked={Boolean(board.lighting?.snapWallsToGrid)} onChange={(event) => updateLighting({ snapWallsToGrid: event.target.checked })} />
+                      <input className="checkbox" type="checkbox" checked={Boolean(board.lighting?.snapWallsToGrid)} onChange={(event) => updateLighting({ snapWallsToGrid: event.target.checked })} />
                       Snap to grid
                     </label>
                   </div>
@@ -959,7 +963,7 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
               </div>
             )}
             <button
-              className="quick-menu-toggle"
+              className="quick-menu-toggle btn btn-icon"
               type="button"
               title={isQuickMenuCollapsed ? 'Show map tools' : 'Hide map tools'}
               aria-label={isQuickMenuCollapsed ? 'Show map tools' : 'Hide map tools'}
@@ -1032,7 +1036,7 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
             <button
               key={id}
               type="button"
-              className={activeSidebarTab === id ? 'active' : ''}
+              className="tab"
               aria-pressed={activeSidebarTab === id}
               onClick={() => setActiveSidebarTab(id)}
             >
@@ -1058,12 +1062,8 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
             </select>
           </label>
           <label
-            className="asset-dropzone"
-            onDragOver={(event) => event.preventDefault()}
-            onDrop={(event) => {
-              event.preventDefault();
-              uploadProjectAssets(event.dataTransfer.files);
-            }}
+            className="asset-dropzone dropzone"
+            {...assetDrop}
           >
             <Upload size={18} />
             <span>{isUploadingAsset ? 'Uploading...' : 'Drop files or browse'}</span>
@@ -1082,8 +1082,8 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
                 <span>{asset.category} · {asset.type}</span>
                 {(asset.type === 'image' || asset.type === 'video') && (
                   <div className="project-asset-actions">
-                    {asset.type === 'image' && <button title="Use this image for new tokens" onClick={() => useAssetForTokenDraft(asset)}>Token</button>}
-                    <button title={`Use this ${asset.type} as the active board background`} onClick={() => useAssetAsMap(asset)}>Map</button>
+                    {asset.type === 'image' && <button className="btn btn-secondary btn-sm" title="Use this image for new tokens" onClick={() => useAssetForTokenDraft(asset)}>Token</button>}
+                    <button className="btn btn-secondary btn-sm" title={`Use this ${asset.type} as the active board background`} onClick={() => useAssetAsMap(asset)}>Map</button>
                   </div>
                 )}
               </div>
@@ -1099,8 +1099,8 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
             <div className="sidebar-tab-panel">
 
         <Panel title="Import Map" icon={<Grid2X2 size={16} />}>
-          <button className="command accent" onClick={() => setMapImportKind('dungeon-scrawl')}><Upload size={16} /> Import Dungeon Scrawl (.ds)</button>
-          <button className="command" onClick={() => setMapImportKind('inkarnate')}><Upload size={16} /> Import Inkarnate (.ink)</button>
+          <button className="command btn btn-secondary" onClick={() => setMapImportKind('dungeon-scrawl')}><Upload size={16} /> Import Dungeon Scrawl (.ds)</button>
+          <button className="command btn btn-secondary" onClick={() => setMapImportKind('inkarnate')}><Upload size={16} /> Import Inkarnate (.ink)</button>
         </Panel>
 
 
@@ -1130,12 +1130,12 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
           <GridSettings grid={board.grid} onChange={(grid) => updateBoard({ grid })} />
           <label>
             Cell pixels
-            <input type="range" min="24" max="72" value={board.tileSize} onChange={(event) => updateBoard({ tileSize: Number(event.target.value) })} />
+            <Slider min="24" max="72" value={board.tileSize} onChange={(event) => updateBoard({ tileSize: Number(event.target.value) })} />
           </label>
         </Panel>
 
         <Panel title="Background Layer" icon={<Image size={16} />}>
-          <label className="file-button">
+          <label className="file-button btn btn-secondary">
             <Image size={16} />
             {isUploadingAsset ? 'Uploading background...' : 'Background media'}
             <input type="file" accept="image/*,video/mp4,video/webm,video/quicktime" onChange={(event) => uploadAssetForUse(event, 'map', useAssetAsMap)} />
@@ -1155,13 +1155,13 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
           )}
           {board.background.type === 'video' && (
             <label className="check-row" title="Mute or unmute the looping video background">
-              <input type="checkbox" checked={board.background.muted !== false} onChange={(event) => updateBackground({ muted: event.target.checked })} />
+              <input className="checkbox" type="checkbox" checked={board.background.muted !== false} onChange={(event) => updateBackground({ muted: event.target.checked })} />
               {board.background.muted === false ? <Volume2 size={15} /> : <VolumeX size={15} />}
               Mute background video
             </label>
           )}
           <label className="check-row" title="Keep the background image stretched to the board's full width and height">
-            <input type="checkbox" checked={Boolean(board.background.fitToBoard)} onChange={(event) => toggleBackgroundFit(event.target.checked)} />
+            <input className="checkbox" type="checkbox" checked={Boolean(board.background.fitToBoard)} onChange={(event) => toggleBackgroundFit(event.target.checked)} />
             Fit background to board
           </label>
           <div className="split">
@@ -1188,20 +1188,20 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
 
         <Panel title="Lighting" icon={<EyeOff size={16} />}>
           <label className="check-row" title="Darken the player board and reveal only lit areas">
-            <input type="checkbox" checked={Boolean(board.lighting?.enabled)} onChange={(event) => toggleLighting(event.target.checked)} />
+            <input className="toggle" type="checkbox" checked={Boolean(board.lighting?.enabled)} onChange={(event) => toggleLighting(event.target.checked)} />
             Enable board lighting
           </label>
           <WorldLightingFields lighting={board.lighting} onChange={updateLighting} />
           <label title="How dark areas the party can't see are drawn; dim light is shaded about half as much">
             Darkness shade
-            <input type="range" min="0.35" max="1" step="0.01" value={board.lighting?.darkness ?? defaultLighting.darkness} onChange={(event) => updateLighting({ darkness: Number(event.target.value) })} />
+            <Slider min="0.35" max="1" step="0.01" value={board.lighting?.darkness ?? defaultLighting.darkness} onChange={(event) => updateLighting({ darkness: Number(event.target.value) })} />
           </label>
           <label className="check-row" title="When disabled, wall endpoints can be placed anywhere on the map">
-            <input type="checkbox" checked={Boolean(board.lighting?.snapWallsToGrid)} onChange={(event) => updateLighting({ snapWallsToGrid: event.target.checked })} />
+            <input className="checkbox" type="checkbox" checked={Boolean(board.lighting?.snapWallsToGrid)} onChange={(event) => updateLighting({ snapWallsToGrid: event.target.checked })} />
             Snap lighting walls to grid
           </label>
-          <button className="command" title="Remove all manually revealed lighting areas" onClick={clearLightReveals}><Eraser size={16} /> Clear reveal areas</button>
-          <button className="command" title="Remove all lighting walls from this board" onClick={clearLightWalls}><Eraser size={16} /> Clear light walls</button>
+          <button className="command btn btn-secondary" title="Remove all manually revealed lighting areas" onClick={clearLightReveals}><Eraser size={16} /> Clear reveal areas</button>
+          <button className="command btn btn-secondary" title="Remove all lighting walls from this board" onClick={clearLightWalls}><Eraser size={16} /> Clear light walls</button>
         </Panel>
 
         <Panel title="Light Sources" icon={<Lightbulb size={16} />}>
@@ -1211,8 +1211,8 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
         {selectedWall && (
           <Panel title="Selected Wall" icon={<EyeOff size={16} />}>
             <div className="shortcut-row">
-              <button className="command" title="Duplicate the selected light-blocking wall" onClick={() => duplicateSelection()}><Copy size={16} /> Duplicate</button>
-              <button className="command danger" title="Delete the selected light-blocking wall" onClick={() => deleteSelection()}><Trash2 size={16} /> Delete</button>
+              <button className="command btn" title="Duplicate the selected light-blocking wall" onClick={() => duplicateSelection()}><Copy size={16} /> Duplicate</button>
+              <button className="command btn btn-danger" title="Delete the selected light-blocking wall" onClick={() => deleteSelection()}><Trash2 size={16} /> Delete</button>
             </div>
           </Panel>
         )}
@@ -1238,12 +1238,12 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
               </select>
             </label>
             <label className="check-row">
-              <input type="checkbox" checked={selectedDoor.state === 'locked' || selectedDoor.isLocked} onChange={(event) => updateDoor(selectedDoor.id, { isLocked: event.target.checked })} />
+              <input className="checkbox" type="checkbox" checked={selectedDoor.state === 'locked' || selectedDoor.isLocked} onChange={(event) => updateDoor(selectedDoor.id, { isLocked: event.target.checked })} />
               Locked
             </label>
             <div className="shortcut-row">
-              <button className="command" title="Duplicate the selected door" onClick={() => duplicateSelection()}><Copy size={16} /> Duplicate</button>
-              <button className="command danger" title="Delete the selected door" onClick={() => deleteSelection()}><Trash2 size={16} /> Delete</button>
+              <button className="command btn" title="Duplicate the selected door" onClick={() => duplicateSelection()}><Copy size={16} /> Duplicate</button>
+              <button className="command btn btn-danger" title="Delete the selected door" onClick={() => deleteSelection()}><Trash2 size={16} /> Delete</button>
             </div>
           </Panel>
         )}
@@ -1255,12 +1255,12 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
 
         <Panel title="Shortcuts" icon={<Clipboard size={16} />}>
           <div className="shortcut-row">
-            <button className="command" title="Copy the selected token or drawing" onClick={copySelection} disabled={!selected}><Copy size={16} /> Copy</button>
-            <button className="command" title="Paste the copied token or drawing" onClick={pasteSelection} disabled={!clipboard}><Clipboard size={16} /> Paste</button>
+            <button className="command btn btn-secondary" title="Copy the selected token or drawing" onClick={copySelection} disabled={!selected}><Copy size={16} /> Copy</button>
+            <button className="command btn btn-secondary" title="Paste the copied token or drawing" onClick={pasteSelection} disabled={!clipboard}><Clipboard size={16} /> Paste</button>
           </div>
           <div className="shortcut-row">
-            <button className="command" title="Undo the last board edit" onClick={undo} disabled={!canUndo}><Undo2 size={16} /> Undo</button>
-            <button className="command" title="Redo the last undone board edit" onClick={redo} disabled={!canRedo}><Redo2 size={16} /> Redo</button>
+            <button className="command btn btn-secondary" title="Undo the last board edit" onClick={undo} disabled={!canUndo}><Undo2 size={16} /> Undo</button>
+            <button className="command btn btn-secondary" title="Redo the last undone board edit" onClick={redo} disabled={!canRedo}><Redo2 size={16} /> Redo</button>
           </div>
         </Panel>
             </div>
@@ -1303,28 +1303,28 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
                     <input type="number" min="1" max="30" value={selectedToken.vehicle?.height || 1} onChange={(event) => updateToken(selectedToken.id, { vehicle: { ...(selectedToken.vehicle || {}), height: Number(event.target.value) } })} />
                   </label>
                 </div>
-                <button className="command" title="Rotate this vehicle token 90 degrees" onClick={() => updateToken(selectedToken.id, { vehicle: { ...(selectedToken.vehicle || {}), rotation: (((selectedToken.vehicle?.rotation || 0) + 90) % 360) } })}>
+                <button className="command btn btn-secondary" title="Rotate this vehicle token 90 degrees" onClick={() => updateToken(selectedToken.id, { vehicle: { ...(selectedToken.vehicle || {}), rotation: (((selectedToken.vehicle?.rotation || 0) + 90) % 360) } })}>
                   <RotateCw size={16} /> Rotate {selectedToken.vehicle?.rotation || 0} degrees
                 </button>
                 <label>
                   Image scale
-                  <input type="range" min="0.25" max="4" step="0.05" value={selectedToken.vehicle?.imageScale || 1} onChange={(event) => updateVehicleImage(selectedToken.id, { imageScale: Number(event.target.value) })} />
+                  <Slider min="0.25" max="4" step="0.05" value={selectedToken.vehicle?.imageScale || 1} onChange={(event) => updateVehicleImage(selectedToken.id, { imageScale: Number(event.target.value) })} />
                 </label>
                 <label>
                   Scale value
                   <input type="number" min="0.25" max="4" step="0.05" value={selectedToken.vehicle?.imageScale || 1} onChange={(event) => updateVehicleImage(selectedToken.id, { imageScale: Number(event.target.value) })} />
                 </label>
                 <div className="shortcut-row">
-                  <button className={vehicleImageAdjustTokenId === selectedToken.id ? 'command accent' : 'command'} title="Drag this vehicle on the board to reposition its image" onClick={() => setVehicleImageAdjustTokenId((id) => id === selectedToken.id ? null : selectedToken.id)}>
+                  <button className="command btn btn-secondary" aria-pressed={vehicleImageAdjustTokenId === selectedToken.id} title="Drag this vehicle on the board to reposition its image" onClick={() => setVehicleImageAdjustTokenId((id) => id === selectedToken.id ? null : selectedToken.id)}>
                     <MousePointer2 size={16} /> {vehicleImageAdjustTokenId === selectedToken.id ? 'Done adjusting' : 'Adjust image'}
                   </button>
-                  <button className="command" title="Reset this vehicle image position and scale" onClick={() => updateVehicleImage(selectedToken.id, { imageOffsetX: 0, imageOffsetY: 0, imageScale: 1 })}>
+                  <button className="command btn btn-secondary" title="Reset this vehicle image position and scale" onClick={() => updateVehicleImage(selectedToken.id, { imageOffsetX: 0, imageOffsetY: 0, imageScale: 1 })}>
                     Reset image
                   </button>
                 </div>
               </div>
             )}
-            <label className="file-button">
+            <label className="file-button btn btn-secondary">
               <Image size={16} />
               {isUploadingAsset ? 'Uploading image...' : selectedToken.tokenKind === 'vehicle' ? 'Vehicle background' : selectedToken.tokenKind === 'hex50' ? '50 ft token image' : 'Token image'}
               <input type="file" accept="image/*" onChange={(event) => uploadAssetForUse(event, 'token', useAssetForSelectedToken)} />
@@ -1344,14 +1344,14 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
             )}
             <TokenLightingFields board={board} token={selectedToken} onUpdate={(patch) => updateToken(selectedToken.id, patch)} />
             <div className="shortcut-row">
-              <button className="command" title="Duplicate the selected token" onClick={() => duplicateSelection()}><Copy size={16} /> Duplicate</button>
-              <button className="command danger" title="Delete the selected token" onClick={() => deleteSelection()}><Trash2 size={16} /> Delete</button>
+              <button className="command btn" title="Duplicate the selected token" onClick={() => duplicateSelection()}><Copy size={16} /> Duplicate</button>
+              <button className="command btn btn-danger" title="Delete the selected token" onClick={() => deleteSelection()}><Trash2 size={16} /> Delete</button>
             </div>
           </Panel>
         )}
 
         <Panel title="Token Library" icon={<Library size={16} />}>
-          <button className="command accent" title="Open the project-wide token library" onClick={() => setLibraryMode('manage')}>
+          <button className="command btn btn-secondary" title="Open the project-wide token library" onClick={() => setLibraryMode('manage')}>
             <Library size={16} /> Open token library ({tokenLibrary.length})
           </button>
         </Panel>
@@ -1386,7 +1386,7 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
                   </select>
                 </label>
               </div>
-              <button className="command" onClick={() => updateDrawing(selectedDrawing.id, { visible: !selectedDrawing.visible })}>
+              <button className="command btn btn-secondary" onClick={() => updateDrawing(selectedDrawing.id, { visible: !selectedDrawing.visible })}>
                 {selectedDrawing.visible ? <Eye size={16} /> : <EyeOff size={16} />} {selectedDrawing.visible ? 'Hide drawing' : 'Reveal drawing'}
               </button>
             </div>
@@ -1394,7 +1394,7 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
         </Panel>
 
         <Panel title="Tokens" icon={<Layers size={16} />}>
-          <button className="list-toggle" title="Show or hide the token list" onClick={() => setTokensExpanded((expanded) => !expanded)}>
+          <button className="list-toggle btn btn-secondary" aria-expanded={tokensExpanded} title="Show or hide the token list" onClick={() => setTokensExpanded((expanded) => !expanded)}>
             {tokensExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />} {tokensExpanded ? 'Hide tokens' : `Show tokens (${board.tokens.length})`}
           </button>
           {tokensExpanded && (
@@ -1403,14 +1403,14 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
                 <div className="asset-row token-row" key={token.id}>
                   <span className="swatch" style={{ background: token.color }} />
                   <input value={token.label} onChange={(event) => updateToken(token.id, { label: event.target.value })} onFocus={() => selectTarget({ type: 'token', id: token.id })} />
-                  <button title="Toggle token visibility" onClick={() => updateToken(token.id, { visible: !token.visible })}>
+                  <button className="btn btn-icon" title="Toggle token visibility" onClick={() => updateToken(token.id, { visible: !token.visible })}>
                     {token.visible ? <Eye size={15} /> : <EyeOff size={15} />}
                   </button>
                   <select value={token.layer} onChange={(event) => updateToken(token.id, { layer: event.target.value })}>
                     <option value="player">Player</option>
                     <option value="dm">DM</option>
                   </select>
-                  <button className="danger-icon" title="Delete token" onClick={() => deleteSelection({ type: 'token', id: token.id })}><Trash2 size={15} /></button>
+                  <button className="btn btn-icon btn-danger" title="Delete token" onClick={() => deleteSelection({ type: 'token', id: token.id })}><Trash2 size={15} /></button>
                 </div>
               ))}
             </div>
@@ -1418,7 +1418,7 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
         </Panel>
 
         <Panel title="Drawings" icon={<Brush size={16} />}>
-          <button className="list-toggle" title="Show or hide the drawing list" onClick={() => setDrawingsExpanded((expanded) => !expanded)}>
+          <button className="list-toggle btn btn-secondary" aria-expanded={drawingsExpanded} title="Show or hide the drawing list" onClick={() => setDrawingsExpanded((expanded) => !expanded)}>
             {drawingsExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />} {drawingsExpanded ? 'Hide drawings' : `Show drawings (${board.drawings.length})`}
           </button>
           {drawingsExpanded && (
@@ -1426,17 +1426,17 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
               {board.drawings.map((drawing, index) => (
                 <div className="asset-row drawing-row" key={drawing.id}>
                   <span className="swatch square-swatch" style={{ background: drawing.color }} />
-                  <button className="asset-name" title="Select drawing" onClick={() => selectTarget({ type: 'drawing', id: drawing.id })}>
+                  <button className="field" type="button" title="Select drawing" onClick={() => selectTarget({ type: 'drawing', id: drawing.id })}>
                     {drawing.type === 'measurement' ? 'Measurement' : drawing.type === 'path' ? 'Freehand' : drawing.shape || 'Shape'} {index + 1}
                   </button>
-                  <button title="Toggle drawing visibility" onClick={() => updateDrawing(drawing.id, { visible: drawing.visible === false })}>
+                  <button className="btn btn-icon" title="Toggle drawing visibility" onClick={() => updateDrawing(drawing.id, { visible: drawing.visible === false })}>
                     {drawing.visible === false ? <EyeOff size={15} /> : <Eye size={15} />}
                   </button>
                   <select value={drawing.layer} onChange={(event) => updateDrawing(drawing.id, { layer: event.target.value })}>
                     <option value="player">Player</option>
                     <option value="dm">DM</option>
                   </select>
-                  <button className="danger-icon" title="Delete drawing" onClick={() => deleteSelection({ type: 'drawing', id: drawing.id })}><Trash2 size={15} /></button>
+                  <button className="btn btn-icon btn-danger" title="Delete drawing" onClick={() => deleteSelection({ type: 'drawing', id: drawing.id })}><Trash2 size={15} /></button>
                 </div>
               ))}
             </div>
@@ -1532,7 +1532,7 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
                 <strong>Import from 5e.tools</strong>
                 <span>Import one map or every selected DM and player map from a campaign book.</span>
               </div>
-              <button title="Close map import" onClick={() => setIsFiveEToolsMapImportOpen(false)}><X size={18} /></button>
+              <button className="btn btn-icon" title="Close map import" onClick={() => setIsFiveEToolsMapImportOpen(false)}><X size={18} /></button>
             </header>
             <FiveEToolsMapImporter
               baseUrl={state.fiveEToolsBaseUrl || 'https://5e.tools/'}
@@ -1552,10 +1552,10 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
             </p>
             {boardDeleteError && <p className="form-error">{boardDeleteError}</p>}
             <div className="project-conflict-actions">
-              <button className="command danger" onClick={confirmDeleteBoard} autoFocus>
+              <button className="command btn btn-danger" onClick={confirmDeleteBoard} autoFocus>
                 Delete Board
               </button>
-              <button className="command" onClick={() => setBoardDeleteTarget(null)}>Cancel</button>
+              <button className="command btn btn-secondary" onClick={() => setBoardDeleteTarget(null)}>Cancel</button>
             </div>
           </div>
         </div>

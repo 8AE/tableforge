@@ -1,3 +1,4 @@
+import { Slider } from './Slider';
 import React, { useEffect, useId, useState } from 'react';
 import { normalizeGrid } from '../lib/board';
 
@@ -17,11 +18,11 @@ export function GridSettings({ grid, onChange }) {
       <legend>Grid appearance</legend>
       <div className="grid-settings-visibility">
         <label className="check-row">
-          <input type="checkbox" checked={settings.visibleToDm} onChange={(event) => update({ visibleToDm: event.target.checked })} />
+          <input className="checkbox" type="checkbox" checked={settings.visibleToDm} onChange={(event) => update({ visibleToDm: event.target.checked })} />
           Show in DM view
         </label>
         <label className="check-row">
-          <input type="checkbox" checked={settings.visibleToPlayers} onChange={(event) => update({ visibleToPlayers: event.target.checked })} />
+          <input className="checkbox" type="checkbox" checked={settings.visibleToPlayers} onChange={(event) => update({ visibleToPlayers: event.target.checked })} />
           Show in player view
         </label>
       </div>
@@ -37,7 +38,7 @@ export function GridSettings({ grid, onChange }) {
       </div>
       <label className="grid-settings-thickness" htmlFor={thicknessId}>
         <span>Line thickness <output htmlFor={thicknessId}>{settings.thickness} px</output></span>
-        <input id={thicknessId} type="range" min="0.5" max="4" step="0.25" value={settings.thickness} aria-valuetext={`${settings.thickness} pixels`} onChange={(event) => update({ thickness: Number(event.target.value) })} />
+        <Slider id={thicknessId} min="0.5" max="4" step="0.25" value={settings.thickness} aria-valuetext={`${settings.thickness} pixels`} onChange={(event) => update({ thickness: Number(event.target.value) })} />
       </label>
     </fieldset>
   );

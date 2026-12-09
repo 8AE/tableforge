@@ -128,10 +128,10 @@ export function FiveEToolsMapImporter({
     <div className="fiveetools-importer">
       {allowSingleMap && (
         <div className="fiveetools-import-tabs" role="tablist" aria-label="5e.tools import type">
-          <button type="button" role="tab" aria-selected={mode === 'book'} className={mode === 'book' ? 'active' : ''} onClick={() => setMode('book')}>
+          <button type="button" role="tab" aria-selected={mode === 'book'} className="tab" onClick={() => setMode('book')}>
             <BookOpen size={16} /> Campaign book
           </button>
-          <button type="button" role="tab" aria-selected={mode === 'map'} className={mode === 'map' ? 'active' : ''} onClick={() => setMode('map')}>
+          <button type="button" role="tab" aria-selected={mode === 'map'} className="tab" onClick={() => setMode('map')}>
             <Image size={16} /> Single map
           </button>
         </div>
@@ -143,7 +143,7 @@ export function FiveEToolsMapImporter({
             5e.tools base URL
             <input value={baseUrl} onChange={(event) => resetSource(event.target.value)} disabled={isImporting} />
           </label>
-          <button className="command" type="button" onClick={() => loadCatalog()} disabled={isLoadingCatalog || isImporting}>
+          <button className="command btn btn-secondary" type="button" aria-busy={isLoadingCatalog} onClick={() => loadCatalog()} disabled={isLoadingCatalog || isImporting}>
             <Library size={16} /> {isLoadingCatalog ? 'Loading...' : 'Reload catalog'}
           </button>
         </div>
@@ -175,10 +175,10 @@ export function FiveEToolsMapImporter({
                     <span>{selectedMaps.length} of {selectedBook.maps.length} maps selected · DM and player versions are listed separately</span>
                   </div>
                   <div>
-                    <button type="button" onClick={() => setSelectedMapIds(new Set(selectedBook.maps.map((map) => map.id)))} disabled={isImporting}>
+                    <button className="btn btn-secondary btn-sm" type="button" onClick={() => setSelectedMapIds(new Set(selectedBook.maps.map((map) => map.id)))} disabled={isImporting}>
                       <CheckSquare size={15} /> Select all
                     </button>
-                    <button type="button" onClick={() => setSelectedMapIds(new Set())} disabled={isImporting}>
+                    <button className="btn btn-secondary btn-sm" type="button" onClick={() => setSelectedMapIds(new Set())} disabled={isImporting}>
                       <Square size={15} /> Select none
                     </button>
                   </div>
@@ -188,7 +188,7 @@ export function FiveEToolsMapImporter({
                     const dimensions = getFiveEToolsMapBoardDimensions(map);
                     return (
                       <label className="fiveetools-map-option" key={map.id}>
-                        <input type="checkbox" checked={selectedMapIds.has(map.id)} onChange={() => toggleMap(map.id)} disabled={isImporting} />
+                        <input className="checkbox" type="checkbox" checked={selectedMapIds.has(map.id)} onChange={() => toggleMap(map.id)} disabled={isImporting} />
                         <span className={map.imageType === 'mapPlayer' ? 'map-kind player' : 'map-kind dm'}>{map.imageType === 'mapPlayer' ? 'Player' : 'DM'}</span>
                         <span>
                           <strong>{map.displayTitle}</strong>
@@ -198,7 +198,7 @@ export function FiveEToolsMapImporter({
                     );
                   })}
                 </div>
-                <button className="command accent fiveetools-import-action" type="button" onClick={() => runImport(selectedMaps, selectedBook)} disabled={!selectedMaps.length || isImporting}>
+                <button className="command btn btn-primary fiveetools-import-action" type="button" aria-busy={isImporting} onClick={() => runImport(selectedMaps, selectedBook)} disabled={!selectedMaps.length || isImporting}>
                   <BookOpen size={16} /> {isImporting ? 'Importing campaign...' : `${bulkActionLabel} (${selectedMaps.length})`}
                 </button>
               </div>
@@ -210,7 +210,7 @@ export function FiveEToolsMapImporter({
               Search maps
               <input value={mapQuery} onChange={(event) => { setMapQuery(event.target.value); setMapResults([]); attempts.clear(); }} disabled={isLoadingCatalog || isImporting} onKeyDown={(event) => { if (event.key === 'Enter') searchMaps(); }} placeholder="Cragmaw Hideout, Castle Ravenloft..." autoFocus />
             </label>
-            <button className="command" type="button" title="Search the 5e.tools maps gallery" onClick={searchMaps} disabled={isLoadingCatalog || isImporting}>
+            <button className="command btn btn-primary" type="button" title="Search the 5e.tools maps gallery" aria-busy={isLoadingCatalog} onClick={searchMaps} disabled={isLoadingCatalog || isImporting}>
               <Library size={16} /> {isLoadingCatalog ? 'Loading...' : 'Search maps'}
             </button>
             {mapResults.length > 0 && (
@@ -223,7 +223,7 @@ export function FiveEToolsMapImporter({
                         <strong>{map.displayTitle}</strong>
                         <span>{map.sourceName} · {map.chapterName} · {dimensions.columns} x {dimensions.rows}</span>
                       </div>
-                      <button className="command" type="button" title="Create a new board from this map" onClick={() => runImport([map])} disabled={isImporting}>
+                      <button className="command btn btn-secondary" type="button" title="Create a new board from this map" aria-busy={isImporting} onClick={() => runImport([map])} disabled={isImporting}>
                         <Image size={15} /> {isImporting ? 'Importing...' : 'Import'}
                       </button>
                     </div>
@@ -235,7 +235,7 @@ export function FiveEToolsMapImporter({
         )}
 
         <label className="fiveetools-region-option">
-          <input type="checkbox" checked={useRegionWalls} onChange={(event) => setUseRegionWalls(event.target.checked)} disabled={isImporting} />
+          <input className="checkbox" type="checkbox" checked={useRegionWalls} onChange={(event) => setUseRegionWalls(event.target.checked)} disabled={isImporting} />
           Use map area outlines as estimated walls
         </label>
         <p className="empty-note">5etools areas are clickable regions, not measured walls or doors. Review any estimates before enabling lighting. Grid dimensions are estimates; hex grids, offsets, and unusual scales may need adjustment in Board Settings. Original grid metadata is retained.</p>
