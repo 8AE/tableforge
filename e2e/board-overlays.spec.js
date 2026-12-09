@@ -76,6 +76,17 @@ test('GM overlays follow theme changes and player rendering keeps its existing s
     expect(tools.x + tools.width / 2).toBeCloseTo(viewport.x + viewport.width / 2, 0);
     expect(viewport.y + viewport.height - tools.y - tools.height).toBeCloseTo(16, 0);
 
+    await page.getByRole('button', { name: 'Hide inspector' }).click();
+    await expect(page.getByRole('complementary', { name: 'Board inspector' })).toBeHidden();
+    const expanded = await page.locator('.map-viewport').boundingBox();
+    const expandedTools = await toolbar.boundingBox();
+    const legend = await page.getByRole('list', { name: 'Map legend' }).boundingBox();
+    const navigation = await page.getByRole('group', { name: 'Board navigation' }).boundingBox();
+    expect(expanded.width).toBeGreaterThan(viewport.width);
+    expect(expandedTools.x + expandedTools.width / 2).toBeCloseTo(expanded.x + expanded.width / 2, 0);
+    expect(legend.x - expanded.x).toBeCloseTo(10, 0);
+    expect(expanded.x + expanded.width - navigation.x - navigation.width).toBeCloseTo(10, 0);
+
     expect((await request.post(`/api/projects/${project.id}/open`)).ok()).toBe(true);
     const player = await context.newPage();
     try {
