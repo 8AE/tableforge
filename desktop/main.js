@@ -54,7 +54,7 @@ function createWindow() {
     minWidth: 1024,
     minHeight: 720,
     show: false,
-    backgroundColor: '#101418',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#212121' : '#FFFFFF',
     title: 'Tableforge',
     webPreferences: {
       contextIsolation: true,
@@ -92,12 +92,17 @@ function loadSplash() {
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';" />
         <title>Starting Tableforge</title>
         <style>
-          :root { color-scheme: dark; font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-          body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #101418; color: #f5f7fb; }
+          :root { color-scheme: light dark; font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+          body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #FFFFFF; color: #0D0D0D; }
           main { width: min(420px, calc(100vw - 48px)); }
           h1 { margin: 0 0 12px; font-size: 28px; }
-          p { margin: 0; color: #aeb7c3; line-height: 1.5; }
-          .bar { height: 4px; margin-top: 24px; overflow: hidden; border-radius: 999px; background: #26313d; }
+          p { margin: 0; color: #5D5D5D; line-height: 1.5; }
+          .bar { height: 4px; margin-top: 24px; overflow: hidden; border-radius: 999px; background: #E5E5E5; }
+          @media (prefers-color-scheme: dark) {
+            body { background: #212121; color: #ECECEC; }
+            p { color: #B4B4B4; }
+            .bar { background: #383838; }
+          }
           .bar::before { content: ""; display: block; width: 45%; height: 100%; border-radius: inherit; background: #74b9ff; animation: load 1.2s ease-in-out infinite; }
           @keyframes load { 0% { transform: translateX(-120%); } 100% { transform: translateX(240%); } }
         </style>
