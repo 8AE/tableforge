@@ -12,6 +12,8 @@ async function setup({ page, request }, name, configure = () => {}) {
   await page.getByRole('button', { name, exact: true }).click();
   const board = page.locator('.board');
   await expect(board).toBeVisible();
+  await page.getByRole('button', { name: /Reset to 100 percent/ }).click();
+  await page.locator('.board-shell').evaluate((element) => element.scrollTo(0, 0));
   const { x, y } = await board.boundingBox();
   const tile = initial.tileSize;
   const at = (column, row) => [x + column * tile, y + row * tile];

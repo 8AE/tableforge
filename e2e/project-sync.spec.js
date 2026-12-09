@@ -12,6 +12,8 @@ test('the player ruler follows snapped endpoints and clears when the drag ends',
     await page.getByRole('button', { name: project.name, exact: true }).click();
     await page.keyboard.press('m');
     const board = page.locator('.board');
+    await page.getByRole('button', { name: /Reset to 100 percent/ }).click();
+    await page.locator('.board-shell').evaluate((element) => element.scrollTo(0, 0));
     const { x, y } = await board.boundingBox();
     const { tileSize } = project.state.boards[0];
     const move = (column, offset = 0) => page.mouse.move(x + (column + 0.5) * tileSize + offset, y + 2.5 * tileSize);
@@ -58,7 +60,6 @@ test('the player ruler follows snapped endpoints and clears when the drag ends',
     await move(6);
     await expect(playerRuler).toHaveCount(2);
     // Click without moving the captured pointer so only unmount ends this drag.
-    await page.getByRole('button', { name: /^Boards:/ }).dispatchEvent('click');
     await page.getByRole('button', { name: 'Project home' }).dispatchEvent('click');
     await expect(board).toHaveCount(0);
     await page.mouse.up();
@@ -134,7 +135,7 @@ test('a pending board edit survives an asset upload that bumps the project stamp
   try {
     await page.goto('/');
     await page.getByRole('button', { name: project.name, exact: true }).click();
-    await page.getByRole('button', { name: 'Board Setup', exact: true }).click();
+    await page.getByRole('button', { name: 'Board setup', exact: true }).click();
     let releaseSave;
     const paused = new Promise((resolve) => { releaseSave = resolve; });
     await page.route(`**/api/projects/${project.id}`, async (route) => {
@@ -152,7 +153,7 @@ test('a pending board edit survives an asset upload that bumps the project stamp
       channel.close();
     });
     expect((await refresh).ok()).toBe(true);
-    await page.getByRole('button', { name: 'Board Setup', exact: true }).click();
+    await page.getByRole('button', { name: 'Board setup', exact: true }).click();
     await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Edited before upload');
     releaseSave();
     await expect.poll(async () => {

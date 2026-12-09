@@ -148,7 +148,7 @@ test('base URL search from New Token imports an NPC with inherited stats into th
 
 test('library management supports direct URLs and still saves without placing a board token', async ({ page, request }) => {
   const project = await openCampaign(page, request, 'Library creature import');
-  await page.getByRole('button', { name: 'Board Items', exact: true }).click();
+  await page.getByRole('button', { name: 'Board items', exact: true }).click();
   await page.getByRole('button', { name: 'Open token library (0)', exact: true }).click();
   await page.getByRole('button', { name: 'Find Monsters', exact: true }).click();
   await loadCreatureUrl(page, `${base}bestiary.html#guard_mm`);

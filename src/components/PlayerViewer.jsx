@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { BoardCanvas } from './BoardCanvas';
-import { Topbar } from './Topbar';
-import { getBoard, updateActiveBoard } from '../lib/board';
+import { Expand, Hand, RotateCcw, RotateCw } from 'lucide-react';
+import { boardGridLabel, getBoard, updateActiveBoard } from '../lib/board';
 import { boardPlayers, nameKey } from '../lib/lighting5e';
 
-export function PlayerViewer({ state, projectId, updateProjectState }) {
+export function PlayerViewer({ state, projectId, reportPlayerBoard, updateProjectState }) {
   const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
   const [showNavigation, setShowNavigation] = useState(true);
   const [rotation, setRotation] = useState(0);
@@ -26,6 +26,12 @@ export function PlayerViewer({ state, projectId, updateProjectState }) {
     return () => document.removeEventListener('fullscreenchange', onFullscreen);
   }, []);
 
+  const board = state ? getBoard(state, state.playerBoardId) : null;
+  const shownBoardId = board?.id || null;
+  useEffect(() => {
+    reportPlayerBoard(shownBoardId ? projectId : null, shownBoardId);
+  }, [projectId, shownBoardId, reportPlayerBoard]);
+
   if (!state) {
     return (
       <section className="player-screen empty-player">
@@ -37,7 +43,6 @@ export function PlayerViewer({ state, projectId, updateProjectState }) {
     );
   }
 
-  const board = getBoard(state, state.playerBoardId);
   const perPlayer = board?.lighting?.enabled && board.lighting.partyVision === 'per-player';
   const players = perPlayer ? boardPlayers(board) : [];
   const toggleDoor = (id) => {
@@ -57,15 +62,18 @@ export function PlayerViewer({ state, projectId, updateProjectState }) {
   return (
     <section className={`player-screen ${isFullscreen ? 'fullscreen-active' : ''}`}>
       <div className="top-hover-zone" />
-      <Topbar
-        board={board}
-        mode="player"
-        onFullscreen={enterFullscreen}
-        onToggleNavigation={() => setShowNavigation((shown) => !shown)}
-        navigationVisible={showNavigation}
-        onRotateLeft={() => rotateBoard(-90)}
-        onRotateRight={() => rotateBoard(90)}
-      />
+      <header className="player-controls">
+        <div className="board-title-button">
+          <strong>{board.name}</strong>
+          <span>{board.columns} × {board.rows} cells · {boardGridLabel(board)}</span>
+        </div>
+        <div className="top-actions">
+          <button className="btn btn-secondary" type="button" aria-pressed={showNavigation} onClick={() => setShowNavigation((shown) => !shown)}><Hand size={16} /> Navigation</button>
+          <button className="btn btn-secondary" type="button" aria-label="Rotate board counter-clockwise" onClick={() => rotateBoard(-90)}><RotateCcw size={16} /> Rotate left</button>
+          <button className="btn btn-secondary" type="button" aria-label="Rotate board clockwise" onClick={() => rotateBoard(90)}><RotateCw size={16} /> Rotate right</button>
+          <button className="btn btn-secondary" type="button" onClick={enterFullscreen}><Expand size={16} /> Full screen</button>
+        </div>
+      </header>
       {perPlayer && (
         <label className="player-vision-picker" title="Each player sees only what their own tokens see. Pick who is using this screen.">
           Seeing as

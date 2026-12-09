@@ -1,7 +1,7 @@
 import { useFileDrop } from '../lib/useFileDrop';
 import { Slider } from './Slider';
 import { prepareUploadedImage } from '../lib/canvasImage';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Brush,
   ChevronDown,
@@ -39,7 +39,10 @@ import { GridSettings } from './GridSettings';
 import { KeyboardShortcutsDialog } from './KeyboardShortcutsDialog';
 import { FiveEToolsMapImporter } from './FiveEToolsMapImporter';
 import { Panel } from './Panel';
-import { Topbar } from './Topbar';
+import { LayerSwitcher, Topbar } from './Topbar';
+import { ProjectSidebar } from './ProjectSidebar';
+import { usePlayerMove } from '../hooks/usePlayerMove';
+import { confirmedLocation } from '../lib/playerPresence';
 import { TokenCreateModal, TokenLibraryModal } from './TokenLibrary';
 import { areTokenAndBoardCompatible, boardGridLabel, boxesOverlap, defaultLighting, getBoard, getBoardEntity, GRID_HEX_50FT, incompatibleTokenGridMessage, isHexBoard, makeBoard, normalizeDoors, normalizeLibraryToken, normalizeWall, offsetEntity, offsetDrawing, revealBox, tokenFootprint, uid, updateActiveBoard } from '../lib/board';
 import { InkarnateImporter } from './InkarnateImporter';
@@ -48,13 +51,11 @@ import { requestImportJson, ImportError } from '../lib/importErrors';
 import { useImportAttempt } from '../hooks/useImportAttempt';
 import { ImportFeedback } from './ImportFeedback';
 import { LightSourcesFields, TokenLightingFields, WorldLightingFields } from './LightingControls';
-import { LogoMark } from './LogoMark';
 
-export function DungeonMasterPortal({ state, projects = [], openProjectId, setState, leaveProject, publishProjectToPlayers, deleteBoard, importFiveEToolsMaps, importBestiaryToken, undo, redo, canUndo, canRedo, importDungeonScrawl, importInkarnate }) {
+export function DungeonMasterPortal({ state, projects = [], playerLocations, updatePlayerLocations, openProjectId, setState, leaveProject, publishProjectToPlayers, deleteBoard, importFiveEToolsMaps, importBestiaryToken, undo, redo, canUndo, canRedo, importDungeonScrawl, importInkarnate }) {
   const [tool, setTool] = useState('select');
   const [activeLayer, setActiveLayer] = useState('token');
   const [layerNotice, setLayerNotice] = useState('');
-  const [publishToast, setPublishToast] = useState('');
   const [tokenDraft, setTokenDraft] = useState({ label: 'Bandit', color: '#df5d52', size: 1, tokenKind: 'creature', vehicle: { width: 4, height: 3, backgroundImage: '', rotation: 0 } });
   const [tokenGridError, setTokenGridError] = useState('');
   const [drawColor, setDrawColor] = useState('#36d399');
@@ -66,7 +67,7 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
   const [activeSidebarTab, setActiveSidebarTab] = useState('journal');
   const [isQuickMenuCollapsed, setIsQuickMenuCollapsed] = useState(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => window.localStorage.getItem('tableforge-dm-sidebar-collapsed') === 'true');
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => window.localStorage.getItem('tableforge-project-sidebar-collapsed') === 'true');
   const [sidebarWidth, setSidebarWidth] = useState(() => {
     const saved = Number(window.localStorage.getItem('tableforge-dm-sidebar-width'));
     return Number.isFinite(saved) && saved >= 300 ? saved : 380;
@@ -85,6 +86,13 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
   const [boardDeleteTarget, setBoardDeleteTarget] = useState(null);
   const [boardDeleteError, setBoardDeleteError] = useState('');
   const board = getBoard(state, state.activeBoardId);
+  const boardNavigationFocus = useRef(false);
+  const shellRef = useRef(null);
+  const liveLocation = confirmedLocation(playerLocations);
+  const playerMove = usePlayerMove({
+    projectId: openProjectId, boardId: board.id, locations: playerLocations, projects,
+    publish: publishProjectToPlayers, updateLocations: updatePlayerLocations,
+  });
   const tokenLibrary = state.tokenLibrary || [];
   const imageAssets = assets.filter((asset) => asset.type === 'image' && !isThumbnailAsset(asset));
   const backgroundAssets = assets.filter((asset) => asset.type === 'video' || (asset.type === 'image' && !isThumbnailAsset(asset)));
@@ -92,15 +100,13 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
   const sidebarStyle = { '--dm-sidebar-width': `${sidebarWidth}px` };
   const toggleSidebar = () => {
     setIsSidebarCollapsed((collapsed) => {
-      window.localStorage.setItem('tableforge-dm-sidebar-collapsed', String(!collapsed));
+      window.localStorage.setItem('tableforge-project-sidebar-collapsed', String(!collapsed));
       return !collapsed;
     });
   };
   const openBoardSettings = (id) => {
     setState((current) => ({ ...current, activeBoardId: id }), { skipHistory: true });
     setActiveSidebarTab('settings');
-    setIsSidebarCollapsed(false);
-    window.localStorage.setItem('tableforge-dm-sidebar-collapsed', 'false');
   };
 
   const startSidebarResize = (event) => {
@@ -108,7 +114,7 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
     const startX = event.clientX;
     const startWidth = sidebarWidth;
     const minWidth = 300;
-    const maxWidth = Math.min(620, Math.max(360, window.innerWidth - 420));
+    const maxWidth = Math.min(620, Math.floor(window.innerWidth * 0.42) - 30);
 
     const onPointerMove = (moveEvent) => {
       const nextWidth = Math.max(minWidth, Math.min(maxWidth, startWidth + startX - moveEvent.clientX));
@@ -508,14 +514,24 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
     setBoardDeleteTarget(null);
   };
 
-  const showBoardToPlayers = (boardId = state.activeBoardId) => {
-    const publishedBoard = state.boards.find((item) => item.id === boardId) || board;
-    const timestamp = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-    setState((current) => ({ ...current, playerBoardId: boardId }), { skipHistory: true });
-    setPublishToast(`Players now see “${publishedBoard.name}” · ${timestamp}`);
-    window.setTimeout(() => setPublishToast(''), 2600);
-    window.setTimeout(() => publishProjectToPlayers(openProjectId), 320);
+  const selectBoard = (id) => {
+    setState((current) => ({ ...current, activeBoardId: id }), { skipHistory: true });
   };
+
+  const revealBoardNavigation = () => {
+    if (!isSidebarCollapsed) {
+      shellRef.current?.querySelector('.project-board-select[aria-current]')?.focus();
+      return;
+    }
+    boardNavigationFocus.current = true;
+    toggleSidebar();
+  };
+
+  useEffect(() => {
+    if (isSidebarCollapsed || !boardNavigationFocus.current) return;
+    boardNavigationFocus.current = false;
+    shellRef.current?.querySelector('.project-board-select[aria-current]')?.focus();
+  }, [isSidebarCollapsed]);
 
   const addLightReveal = (reveal) => {
     const revealArea = revealBox(reveal);
@@ -767,10 +783,10 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
   const selectedWall = selected?.type === 'wall' ? board.lighting?.walls?.find((wall) => wall.id === selected.id) : null;
   const selectedDoor = selected?.type === 'door' ? board.doors?.find((door) => door.id === selected.id) : null;
   const sidebarTabs = [
-    ['journal', 'Board Items'],
+    ['journal', 'Board items'],
     ['library', 'Assets'],
     ['soundboard', 'Audio'],
-    ['settings', 'Board Setup'],
+    ['settings', 'Board setup'],
   ];
   const quickMapTools = [
     ['select', <MousePointer2 size={18} />, 'Select', 'V'],
@@ -793,6 +809,12 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
       const tag = event.target?.tagName?.toLowerCase();
       if (event.defaultPrevented) return;
       if (event.key === 'Escape') {
+        const openMenus = shellRef.current?.querySelectorAll('.project-sidebar details[open]');
+        if (openMenus?.length && event.target?.closest?.('.project-sidebar')) {
+          for (const menu of openMenus) menu.open = false;
+          event.target?.closest?.('details')?.querySelector('summary')?.focus();
+          return;
+        }
         if (isShortcutsOpen) { setIsShortcutsOpen(false); return; }
         if (isCreateTokenOpen) { setIsCreateTokenOpen(false); setPendingTokenCell(null); }
         else if (libraryMode) { setLibraryMode(null); setPendingTokenCell(null); }
@@ -829,13 +851,13 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
         arrowright: [1, 0],
       };
       const arrowDelta = arrowDeltas[event.key.toLowerCase()];
-      if (arrowDelta && selected && !mod && !event.altKey && !event.target?.closest?.('.sidebar, .topbar')) {
+      if (arrowDelta && selected && !mod && !event.altKey && !event.target?.closest?.('.sidebar, .topbar, .project-sidebar, .layer-switcher')) {
         event.preventDefault();
         if (selected.type === 'multi') moveSelection(selected.items, arrowDelta[0], arrowDelta[1]);
         else nudgeSelection(arrowDelta[0], arrowDelta[1]);
         return;
       }
-      if (['backspace', 'delete'].includes(event.key.toLowerCase()) && selected && !event.target?.closest?.('.sidebar, .topbar')) {
+      if (['backspace', 'delete'].includes(event.key.toLowerCase()) && selected && !event.target?.closest?.('.sidebar, .topbar, .project-sidebar, .layer-switcher')) {
         event.preventDefault();
         deleteSelection();
         return;
@@ -879,38 +901,48 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
           <ImportFeedback feedback={assetAttempts.feedback} />
         </div>
       )}
-      <section className={`workspace ${isSidebarCollapsed ? 'sidebar-collapsed' : ''}`} style={sidebarStyle}>
+      <div className="gm-shell" style={sidebarStyle} ref={shellRef}>
+        <ProjectSidebar
+          name={projects.find((project) => project.id === openProjectId)?.name}
+          boards={state.boards}
+          boardId={board.id}
+          playerBoardId={state.playerBoardId}
+          confirmedBoardId={liveLocation?.[0] === openProjectId ? liveLocation[1] : null}
+          collapsed={isSidebarCollapsed}
+          onToggle={toggleSidebar}
+          onHome={leaveProject}
+          onLibrary={() => setLibraryMode('manage')}
+          onShortcuts={() => setIsShortcutsOpen(true)}
+          addOptions={[
+            ['5 ft Square Board', () => addBoard('square-5ft')],
+            ['50 ft Hex Board', () => addBoard('hex-50ft')],
+            ['Import Dungeon Scrawl (.ds)', () => setMapImportKind('dungeon-scrawl')],
+            ['Import Inkarnate (.ink)', () => setMapImportKind('inkarnate')],
+            ['Import from 5e.tools', () => setIsFiveEToolsMapImportOpen(true)],
+          ]}
+          onSelect={selectBoard}
+          onSettings={openBoardSettings}
+          onDuplicate={duplicateBoard}
+          onDelete={requestDeleteBoard}
+          onPublish={playerMove.movePlayers}
+          canPublish={playerLocations.length > 0 && !playerMove.pending}
+          retryBoardId={playerMove.retryBoardId}
+        />
         <Topbar
           board={board}
-          mode="dm"
-          boards={state.boards}
-          activeBoardId={state.activeBoardId}
-          playerBoardId={state.playerBoardId}
-          activeLayer={activeLayer}
-          onLayerChange={switchActiveLayer}
-          onOpenBoardSettings={openBoardSettings}
-          onOpenShortcuts={() => setIsShortcutsOpen(true)}
-          onToggleSidebar={toggleSidebar}
-          isSidebarCollapsed={isSidebarCollapsed}
-          onBoardSelect={(id) => setState((current) => ({ ...current, activeBoardId: id }), { skipHistory: true })}
-          onAddBoard={addBoard}
-          onImportBoard={() => setMapImportKind('dungeon-scrawl')}
-          onImportInkarnate={() => setMapImportKind('inkarnate')}
-          onImportFiveEToolsMap={() => {
-            setIsFiveEToolsMapImportOpen(true);
-          }}
-          onDuplicateBoard={duplicateBoard}
-          onDeleteBoard={requestDeleteBoard}
-          onPublishBoard={showBoardToPlayers}
-          onProjectHome={leaveProject}
+          revealBoardNavigation={revealBoardNavigation}
+          action={playerMove.action}
+          previousBoardName={playerMove.previousBoardName}
+          onPublishBoard={() => playerMove.movePlayers(playerMove.retryBoardId || board.id)}
           onUndo={undo}
           onRedo={redo}
           canUndo={canUndo}
           canRedo={canRedo}
         />
+      <section className="workspace">
+        <LayerSwitcher activeLayer={activeLayer} onLayerChange={switchActiveLayer} />
         <div className="map-viewport">
           {layerNotice && <div className="layer-notice" role="status">{layerNotice}</div>}
-          {publishToast && <div className="publish-toast" role="status">{publishToast}</div>}
           <div className={`quick-map-menu ${isQuickMenuCollapsed ? 'collapsed' : ''}`}>
             <div className="quick-menu-tools" aria-label="Map quick access tools">
               {quickMapTools.map(([id, icon, label, hotkey]) => (
@@ -1007,7 +1039,7 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
         </div>
       </section>
 
-      <aside className={`sidebar ${isSidebarCollapsed ? 'is-collapsed' : ''}`} style={sidebarStyle}>
+      <aside className="sidebar" aria-label="Board inspector">
         <button
           className="sidebar-resize-handle"
           type="button"
@@ -1017,20 +1049,12 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
           onKeyDown={(event) => {
             if (!['ArrowLeft', 'ArrowRight', 'Home'].includes(event.key)) return;
             event.preventDefault();
-            const maxWidth = Math.min(620, Math.max(300, window.innerWidth - 420));
+            const maxWidth = Math.min(620, Math.floor(window.innerWidth * 0.42) - 30);
             const nextWidth = event.key === 'Home' ? Math.min(380, maxWidth) : Math.max(300, Math.min(maxWidth, sidebarWidth + (event.key === 'ArrowLeft' ? 20 : -20)));
             setSidebarWidth(nextWidth);
             window.localStorage.setItem('tableforge-dm-sidebar-width', String(nextWidth));
           }}
         />
-        <div className="brand">
-          <LogoMark size={28} />
-          <div>
-            <strong>Tableforge</strong>
-            <span>Dungeon master portal</span>
-          </div>
-        </div>
-
         <nav className="sidebar-tabs" aria-label="Dungeon master controls">
           {sidebarTabs.map(([id, label]) => (
             <button
@@ -1465,6 +1489,7 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
           )}
         </div>
       </aside>
+      </div>
 
       {isShortcutsOpen && <KeyboardShortcutsDialog onClose={() => setIsShortcutsOpen(false)} />}
 

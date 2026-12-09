@@ -12,7 +12,46 @@ function editedAt(project) {
   return new Date(Math.max(Date.now(), (Date.parse(project.updatedAt) || 0) + 1)).toISOString();
 }
 
-export function useSyncedBoard() {
+export function useSyncedBoard(mode) {
+  const [playerLocations, setPlayerLocations] = useState([]);
+  const locationsHeaderRef = useRef(null);
+  const locationsRevisionRef = useRef(0);
+  const updatePlayerLocations = useCallback((locations) => {
+    locationsRevisionRef.current += 1;
+    setPlayerLocations(locations);
+    locationsHeaderRef.current = null;
+  }, []);
+  const playerReportRef = useRef(null);
+  const playerClientIdRef = useRef(null);
+
+  const reportPlayerBoard = useCallback((projectId, boardId) => {
+    let clientId = playerClientIdRef.current;
+    if (!clientId) {
+      try {
+        clientId = window.sessionStorage.getItem('tableforge-player-id');
+      } catch {
+        // A display with storage disabled can still report for this page load.
+      }
+      if (!clientId) {
+        clientId = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+        try {
+          window.sessionStorage.setItem('tableforge-player-id', clientId);
+        } catch {
+          // Keep the id in memory when storage is unavailable.
+        }
+      }
+      playerClientIdRef.current = clientId;
+    }
+    // A delayed heartbeat or POST must not overwrite a newer rendered board.
+    const version = Math.max(Date.now(), (playerReportRef.current?.version || 0) + 1);
+    playerReportRef.current = { clientId, projectId, boardId, version };
+    fetch('/api/players', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(playerReportRef.current),
+      signal: AbortSignal.timeout(2500),
+    }).catch(() => {});
+  }, []);
   const [projects, setProjects] = useState([]);
   const [playerProjectId, setPlayerProjectId] = useState(null);
   const [selectedProjectId, setSelectedProjectId] = useState(null);
@@ -80,13 +119,28 @@ export function useSyncedBoard() {
     }
     pollInFlightRef.current = true;
     const revision = payloadRevisionRef.current;
+    const locationsRevision = locationsRevisionRef.current;
     const etag = pollRequestEtag(pollValidatorRef.current, pendingSaveRef.current);
+    const headers = etag ? { 'If-None-Match': etag } : {};
+    const report = playerReportRef.current;
+    if (report) {
+      headers['X-Tableforge-Player-Id'] = report.clientId;
+      headers['X-Tableforge-Player-Version'] = String(report.version);
+      if (report.projectId) headers['X-Tableforge-Player-Project'] = report.projectId;
+      if (report.boardId) headers['X-Tableforge-Player-Board'] = encodeURIComponent(report.boardId);
+    }
+    if (mode === 'dm' && selectedProjectIdRef.current) headers['X-Tableforge-GM-Presence'] = '1';
     try {
       const response = await fetch('/api/projects', {
         cache: 'no-store',
-        headers: etag ? { 'If-None-Match': etag } : {},
+        headers,
         signal: AbortSignal.timeout(10000),
       });
+      const locations = response.headers.get('X-Tableforge-Player-Locations');
+      if (locationsRevision === locationsRevisionRef.current && locations !== null && locations !== locationsHeaderRef.current) {
+        locationsHeaderRef.current = locations;
+        setPlayerLocations(JSON.parse(locations));
+      }
       if (response.status === 304 || revision !== payloadRevisionRef.current) return;
       if (!response.ok) throw new Error('Unable to fetch projects.');
       const payload = await response.json();
@@ -102,7 +156,13 @@ export function useSyncedBoard() {
         pollProjects().catch(() => {});
       }
     }
-  }, [applyProjectPayload]);
+  }, [applyProjectPayload, mode]);
+
+  useEffect(() => {
+    if (mode !== 'dm') return;
+    updatePlayerLocations([]);
+    if (selectedProjectId) fetchProjects(true).catch(() => {});
+  }, [mode, selectedProjectId, fetchProjects, updatePlayerLocations]);
 
   useEffect(() => {
     const channel = new BroadcastChannel(CHANNEL_KEY);
@@ -130,18 +190,19 @@ export function useSyncedBoard() {
     if (acceptProjectPayload(payload)) channelRef.current?.postMessage({ type: 'projects', payload });
   };
 
-  const saveProject = (project) => {
+  const saveProject = (project, signal) => {
     const save = async () => {
       pendingSaveRef.current = project.id;
       const localAtStart = projectsRef.current.find((item) => item.id === project.id);
       const response = await fetch(`/api/projects/${project.id}`, {
         method: 'PUT',
+        signal: signal || AbortSignal.timeout(10000),
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(project),
       });
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
-        setError(body.error || 'Unable to save project.');
+        if (!signal) setError(body.error || 'Unable to save project.');
         return { ok: false, error: body.error || 'Unable to save project.' };
       }
       const { updatedAt } = await response.json();
@@ -158,7 +219,7 @@ export function useSyncedBoard() {
       return { ok: true };
     };
     const promise = saveInFlightRef.current.then(save).catch((saveError) => {
-      setError(saveError.message || 'Unable to save project.');
+      if (!signal) setError(saveError.message || 'Unable to save project.');
       return { ok: false, error: saveError.message || 'Unable to save project.' };
     });
     saveInFlightRef.current = promise;
@@ -174,7 +235,7 @@ export function useSyncedBoard() {
     }, 250);
   };
 
-  const flushProjectSave = async (projectId) => {
+  const flushProjectSave = async (projectId, { recover = false } = {}) => {
     if (saveTimerRef.current) {
       window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
@@ -182,7 +243,7 @@ export function useSyncedBoard() {
       if (latest) await saveProject(latest);
     }
     const result = await saveInFlightRef.current;
-    if (result?.ok === false) throw new ImportError('CAMPAIGN_SAVE_FAILED', result.error || 'Save the campaign before importing.');
+    if (result?.ok === false && !recover) throw new ImportError('CAMPAIGN_SAVE_FAILED', result.error || 'Save the campaign before importing.');
   };
 
   const importMapsIntoProject = async (project, maps, options = {}) => {
@@ -386,11 +447,21 @@ export function useSyncedBoard() {
     return { ok: true, importedProjectId: body.importedProjectId };
   };
 
-  const publishProjectToPlayers = async (id = selectedProjectId) => {
-    if (!id) return;
-    const response = await fetch(`/api/projects/${id}/open`, { method: 'POST' });
-    const payload = await response.json();
-    commitPayload(payload);
+  const publishProjectToPlayers = async (id, boardId, signal) => {
+    await flushProjectSave(id, { recover: true });
+    signal.throwIfAborted();
+    // Save through the same queue as board edits so a delayed autosave cannot
+    // overwrite the newly selected player board.
+    const current = projectsRef.current.find((project) => project.id === id);
+    if (!current?.state.boards.some((board) => board.id === boardId)) throw new Error('Board not found.');
+    const project = { ...current, updatedAt: editedAt(current), state: { ...current.state, playerBoardId: boardId } };
+    projectsRef.current = projectsRef.current.map((item) => item === current ? project : item);
+    setProjects(projectsRef.current);
+    const saved = await saveProject(project, signal);
+    if (!saved.ok) throw new Error(saved.error);
+    const response = await fetch(`/api/projects/${encodeURIComponent(id)}/open`, { method: 'POST', signal });
+    if (!response.ok) throw new Error('Unable to publish project.');
+    commitPayload(await response.json());
   };
 
   const publishProjectState = (nextState) => {
@@ -439,6 +510,9 @@ export function useSyncedBoard() {
   return {
     state,
     playerState,
+    playerLocations,
+    reportPlayerBoard,
+    updatePlayerLocations,
     projects,
     selectedProjectId,
     playerProjectId,

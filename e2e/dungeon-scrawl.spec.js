@@ -84,7 +84,7 @@ test('renders embedded assets and real lights, adds a board without changing the
   nodes.light = { id: 'light', type: 'LIGHT', variant: 'radial', transform: [1, 0, 0, 1, 620, 280], config: { radial: { radius: 5, brightRadius: 2, strength: 1 }, shared: { colour: { colour: 0xffaa44, alpha: 1 } } } };
   await page.goto('/');
   await page.getByRole('button', { name: 'Scrawl reference campaign', exact: true }).click();
-  await page.getByRole('button', { name: /^Boards:/ }).click();
+  await page.getByLabel('Add new board', { exact: true }).click();
   await page.getByRole('button', { name: 'Import Dungeon Scrawl (.ds)', exact: true }).click();
   await page.getByLabel('Choose a .ds file or drop it here').setInputFiles({ name: 'lit-map.ds', mimeType: 'application/octet-stream', buffer: Buffer.from(zipSync({ map: strToU8(JSON.stringify(save)) })) });
   await expect(page.getByText(/1 lights · 1 embedded images/)).toBeVisible();
@@ -127,7 +127,7 @@ test('waits for an in-flight edit before importing another board', async ({ page
   const editedBoardId = project.state.activeBoardId;
   await page.goto('/');
   await page.getByRole('button', { name: project.name, exact: true }).click();
-  await page.getByRole('button', { name: 'Board Setup', exact: true }).click();
+  await page.getByRole('button', { name: 'Board setup', exact: true }).click();
   let releaseSave, saveStarted;
   const paused = new Promise((resolve) => { releaseSave = resolve; });
   const started = new Promise((resolve) => { saveStarted = resolve; });
