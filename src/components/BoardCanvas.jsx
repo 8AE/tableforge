@@ -910,10 +910,10 @@ export function BoardCanvas({
     {showNavigation && (
       <div className="board-viewport-controls" role="group" aria-label="Board navigation">
         <span className="board-viewport-hint">{view === 'player' ? 'Drag to pan · Alt + scroll to zoom' : 'Space + drag to pan · Alt + scroll to zoom'}</span>
-        <button type="button" aria-label="Zoom out" title="Zoom out (−)" disabled={zoom <= minimumZoom} onClick={() => zoomAt((current) => current / 1.2)}><Minus size={16} aria-hidden="true" /></button>
-        <button type="button" aria-label={`Zoom ${Math.round(zoom * 100)} percent. Reset to 100 percent`} title="Reset zoom to 100%" onClick={() => zoomAt(1)}>{Math.round(zoom * 100)}%</button>
-        <button type="button" aria-label="Zoom in" title="Zoom in (+)" disabled={zoom >= maximumZoom} onClick={() => zoomAt((current) => current * 1.2)}><Plus size={16} aria-hidden="true" /></button>
-        <button type="button" aria-label="Fit board to viewport" title="Fit board (0)" onClick={fitBoard}><Scan size={16} aria-hidden="true" /></button>
+        <button className="btn btn-icon btn-sm" type="button" aria-label="Zoom out" title="Zoom out (−)" disabled={zoom <= minimumZoom} onClick={() => zoomAt((current) => current / 1.2)}><Minus size={16} aria-hidden="true" /></button>
+        <button className="btn btn-sm" type="button" aria-label={`Zoom ${Math.round(zoom * 100)} percent. Reset to 100 percent`} title="Reset zoom to 100%" onClick={() => zoomAt(1)}>{Math.round(zoom * 100)}%</button>
+        <button className="btn btn-icon btn-sm" type="button" aria-label="Zoom in" title="Zoom in (+)" disabled={zoom >= maximumZoom} onClick={() => zoomAt((current) => current * 1.2)}><Plus size={16} aria-hidden="true" /></button>
+        <button className="btn btn-icon btn-sm" type="button" aria-label="Fit board to viewport" title="Fit board (0)" onClick={fitBoard}><Scan size={16} aria-hidden="true" /></button>
       </div>
     )}
     <div

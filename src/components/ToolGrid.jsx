@@ -33,7 +33,7 @@ export function ToolGrid({ value, onChange }) {
           <span>{section}</span>
           <div className="tool-grid">
             {tools.map(([id, icon, label]) => (
-              <button key={id} title={label} aria-label={label} className={value === id ? 'active' : ''} onClick={() => onChange(id)}>
+              <button key={id} title={label} aria-label={label} className="btn btn-icon" aria-pressed={value === id} onClick={() => onChange(id)}>
                 {icon}
               </button>
             ))}

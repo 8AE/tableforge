@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useFileDrop } from '../lib/useFileDrop';
 import { ExternalLink, FileUp, X } from 'lucide-react';
 import { MAX_INK_BYTES, prepareInkarnateMap } from '../lib/inkarnate.js';
 
@@ -52,6 +53,8 @@ export function InkarnateImporter({ onImport, onClose, createCampaign = false })
     finally { setBusy(false); }
   };
 
+  const fileDrop = useFileDrop((files) => chooseFile(files[0]), busy);
+
   const importMap = async () => {
     if (!map || busy) return;
     setBusy(true); setError(''); setStatus('Saving your map and lighting…');
@@ -76,23 +79,23 @@ export function InkarnateImporter({ onImport, onClose, createCampaign = false })
     <div className="library-modal scrawl-import-modal" aria-busy={busy}>
       <header className="library-modal-header">
         <div><strong id="inkarnate-title">Import from Inkarnate</strong><span>Your map artwork, grid and lighting setup.</span></div>
-        <button type="button" disabled={busy} onClick={onClose} aria-label="Close Inkarnate import"><X size={18} /></button>
+        <button className="btn btn-icon" type="button" disabled={busy} onClick={onClose} aria-label="Close Inkarnate import"><X size={18} /></button>
       </header>
       <div className="scrawl-import-content">
         <p>In <a href="https://inkarnate.com/" target="_blank" rel="noreferrer">Inkarnate <ExternalLink size={13} /></a>, open your map and choose <strong>Save Offline Backup</strong> from its menu. Import the <strong>.ink</strong> file here.</p>
-        <div className="scrawl-dropzone" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); chooseFile(event.dataTransfer.files?.[0]); }}>
+        <div className="scrawl-dropzone dropzone" {...fileDrop}>
           <FileUp size={28} aria-hidden="true" />
           <label htmlFor="inkarnate-file">Choose an .ink file or drop it here</label>
-          <input id="inkarnate-file" ref={fileRef} type="file" accept=".ink,.json" disabled={busy} onChange={(event) => { chooseFile(event.target.files?.[0]); event.target.value = ''; }} />
+          <input id="inkarnate-file" ref={fileRef} type="file" aria-invalid={Boolean(error && !document)} aria-describedby={error && !document ? "inkarnate-file-error" : undefined} accept=".ink,.json" disabled={busy} onChange={(event) => { chooseFile(event.target.files?.[0]); event.target.value = ''; }} />
           <small>Current Inkarnate backups · up to 100 MB · saved map image included</small>
         </div>
-        {(error || layoutError) && <p className="form-error" role="alert">{error || layoutError}</p>}
+        {(error || layoutError) && <p id="inkarnate-file-error" className="form-error" role="alert">{error || layoutError}</p>}
         <p className="scrawl-status" role="status" aria-live="polite">{status}</p>
         {document && <>
           <div className="inkarnate-options">
-            <label className="check-row"><input type="checkbox" checked={estimateObjects} disabled={busy} onChange={(event) => setEstimateObjects(event.target.checked)} />Estimate blockers and lights from stamps</label>
-            <label className="check-row"><input type="checkbox" checked={showGeometry} onChange={(event) => setShowGeometry(event.target.checked)} />Show walls and lights in preview</label>
-            <label>Grid columns (optional)<input type="number" min="4" max="200" step="1" placeholder={`Saved grid: ${Math.round(document.width / document.cell)}`} value={columns} disabled={busy} onChange={(event) => setColumns(event.target.value)} /></label>
+            <label className="check-row"><input className="checkbox" type="checkbox" checked={estimateObjects} disabled={busy} onChange={(event) => setEstimateObjects(event.target.checked)} />Estimate blockers and lights from stamps</label>
+            <label className="check-row"><input className="checkbox" type="checkbox" checked={showGeometry} onChange={(event) => setShowGeometry(event.target.checked)} />Show walls and lights in preview</label>
+            <label>Grid columns (optional)<input type="number" min="4" max="200" step="1" aria-invalid={Boolean(layoutError)} aria-describedby={layoutError ? "inkarnate-file-error" : undefined} placeholder={`Saved grid: ${Math.round(document.width / document.cell)}`} value={columns} disabled={busy} onChange={(event) => setColumns(event.target.value)} /></label>
           </div>
           {map && <>
             <div className="inkarnate-preview">
@@ -108,15 +111,15 @@ export function InkarnateImporter({ onImport, onClose, createCampaign = false })
             <p className="empty-note">{map.imageWidth} × {map.imageHeight} image · {map.objectCount} visible objects. Tree estimates cover trunks, not the canopy.</p>
             <label>Board name<input value={name} maxLength={120} disabled={busy} onChange={(event) => setName(event.target.value)} /></label>
             {createCampaign && <label>Campaign name<input value={campaignName} maxLength={120} disabled={busy} onChange={(event) => setCampaignName(event.target.value)} /></label>}
-            <label className="check-row"><input type="checkbox" checked={lightingEnabled} disabled={busy} onChange={(event) => setLightingEnabled(event.target.checked)} />Enable dynamic lighting</label>
+            <label className="check-row"><input className="checkbox" type="checkbox" checked={lightingEnabled} disabled={busy} onChange={(event) => setLightingEnabled(event.target.checked)} />Enable dynamic lighting</label>
             <p className="empty-note">{lightingEnabled ? 'Players see lit areas and token vision. Add a token with vision to explore unlit areas.' : 'Daylight: players see the whole map. Walls and lights are saved for when you enable lighting.'}</p>
             <div className="scrawl-warnings"><strong>Import notes</strong><ul>{map.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul></div>
           </>}
         </>}
       </div>
       <footer className="scrawl-actions">
-        <button type="button" className="command" disabled={busy} onClick={onClose}>Cancel</button>
-        <button type="button" className="command accent" disabled={busy || !map} onClick={importMap}>{busy ? 'Working…' : createCampaign ? 'Create campaign with this map' : 'Import as new board'}</button>
+        <button type="button" className="command btn btn-secondary" disabled={busy} onClick={onClose}>Cancel</button>
+        <button type="button" className="command btn btn-secondary" aria-busy={busy} disabled={busy || !map} onClick={importMap}>{busy ? 'Working…' : createCampaign ? 'Create campaign with this map' : 'Import as new board'}</button>
       </footer>
     </div>
   </div>;

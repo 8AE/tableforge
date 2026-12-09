@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { useFileDrop } from '../lib/useFileDrop';
 import { ExternalLink, FileUp, X } from 'lucide-react';
 import { MAX_DS_BYTES } from '../lib/dungeonScrawl.js';
 
@@ -61,6 +62,8 @@ export function DungeonScrawlImporter({ onImport, onClose, createCampaign = fals
     } finally { setBusy(false); }
   };
 
+  const fileDrop = useFileDrop((files) => chooseFile(files[0]), busy);
+
   const importMap = async () => {
     if (!map || map.error || busy) return;
     setBusy(true);
@@ -90,17 +93,17 @@ export function DungeonScrawlImporter({ onImport, onClose, createCampaign = fals
       <div className="library-modal scrawl-import-modal" aria-busy={busy}>
         <header className="library-modal-header">
           <div><strong id="scrawl-title">Import from Dungeon Scrawl</strong><span>Your map, walls, doors and lights, ready for the table.</span></div>
-          <button type="button" onClick={onClose} disabled={busy} aria-label="Close Dungeon Scrawl import"><X size={18} /></button>
+          <button className="btn btn-icon" type="button" onClick={onClose} disabled={busy} aria-label="Close Dungeon Scrawl import"><X size={18} /></button>
         </header>
         <div className="scrawl-import-content">
           <p>Build your map in <a href="https://app.dungeonscrawl.com/" target="_blank" rel="noreferrer">Dungeon Scrawl <ExternalLink size={13} /></a>, choose <strong>File → Save</strong>, then import the <strong>.ds</strong> file here.</p>
-          <div className="scrawl-dropzone" onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); chooseFile(event.dataTransfer.files?.[0]); }}>
+          <div className="scrawl-dropzone dropzone" {...fileDrop}>
             <FileUp size={28} aria-hidden="true" />
             <label htmlFor="scrawl-file">Choose a .ds file or drop it here</label>
-            <input ref={fileRef} id="scrawl-file" type="file" accept=".ds" disabled={busy} onChange={(event) => { chooseFile(event.target.files?.[0]); event.target.value = ''; }} />
+            <input ref={fileRef} id="scrawl-file" type="file" aria-invalid={Boolean(error && !document)} aria-describedby={error && !document ? "scrawl-file-error" : undefined} accept=".ds" disabled={busy} onChange={(event) => { chooseFile(event.target.files?.[0]); event.target.value = ''; }} />
             <small>Square-grid maps · up to 50 MB · no image export needed</small>
           </div>
-          {error && <p className="form-error" role="alert">{error}</p>}
+          {error && <p id="scrawl-file-error" className="form-error" role="alert">{error}</p>}
           <p className="scrawl-status" role="status" aria-live="polite">{status}</p>
           {document && (
             <>
@@ -115,7 +118,7 @@ export function DungeonScrawlImporter({ onImport, onClose, createCampaign = fals
                 <p className="scrawl-stats">{map.columns} × {map.rows} cells · {map.walls.length} walls · {map.doors.length} doors · {map.lights.length} lights · {map.imageCount} embedded images</p>
                 <label>Board name<input value={name} maxLength={120} disabled={busy} onChange={(event) => setName(event.target.value)} /></label>
                 {createCampaign && <label>Campaign name<input value={campaignName} maxLength={120} disabled={busy} onChange={(event) => setCampaignName(event.target.value)} /></label>}
-                <label className="check-row"><input type="checkbox" checked={lightingEnabled} disabled={busy} onChange={(event) => setLightingEnabled(event.target.checked)} />Enable dynamic lighting</label>
+                <label className="check-row"><input className="checkbox" type="checkbox" checked={lightingEnabled} disabled={busy} onChange={(event) => setLightingEnabled(event.target.checked)} />Enable dynamic lighting</label>
                 <p className="empty-note">{lightingEnabled ? 'Players see lit areas and token vision. Add a token with vision to explore unlit rooms.' : 'The whole map is visible. Imported walls and lights are ready when you enable lighting.'} {!map.lights.length && 'This map has no saved light sources.'}</p>
                 {map.warnings.length > 0 && <div className="scrawl-warnings"><strong>Import notes</strong><ul>{map.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul></div>}
               </>}
@@ -123,8 +126,8 @@ export function DungeonScrawlImporter({ onImport, onClose, createCampaign = fals
           )}
         </div>
         <footer className="scrawl-actions">
-          <button className="command" type="button" onClick={onClose} disabled={busy}>Cancel</button>
-          <button className="command accent" type="button" disabled={busy || !map || Boolean(map.error)} onClick={importMap}>{busy ? 'Working…' : createCampaign ? 'Create campaign with this map' : 'Import as new board'}</button>
+          <button className="command btn btn-secondary" type="button" onClick={onClose} disabled={busy}>Cancel</button>
+          <button className="command btn btn-secondary" type="button" aria-busy={busy} disabled={busy || !map || Boolean(map.error)} onClick={importMap}>{busy ? 'Working…' : createCampaign ? 'Create campaign with this map' : 'Import as new board'}</button>
         </footer>
       </div>
     </div>

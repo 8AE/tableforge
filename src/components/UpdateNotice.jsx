@@ -18,7 +18,7 @@ export function UpdateNotice({ updates }) {
 
   if (status === 'ready' && state.dismissed) {
     return (
-      <button type="button" className="update-chip" onClick={install} title="Restart Tableforge to finish installing the update">
+      <button type="button" className="update-chip btn btn-secondary btn-sm" onClick={install} title="Restart Tableforge to finish installing the update">
         <RefreshCw size={14} /> Restart to install {version}
       </button>
     );
@@ -32,7 +32,7 @@ export function UpdateNotice({ updates }) {
   let tone = 'info';
 
   const closeButton = (
-    <button type="button" className="update-close" onClick={dismiss} aria-label="Dismiss update message" title="Dismiss">
+    <button type="button" className="btn btn-icon btn-sm" onClick={dismiss} aria-label="Dismiss update message" title="Dismiss">
       <X size={16} />
     </button>
   );
@@ -56,8 +56,8 @@ export function UpdateNotice({ updates }) {
     );
     actions = (
       <>
-        <button type="button" className="update-primary" onClick={openReleasePage}><ExternalLink size={14} /> Open release page</button>
-        <button type="button" className="update-secondary" onClick={dismiss}>Later</button>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={openReleasePage}><ExternalLink size={14} /> Open release page</button>
+        <button type="button" className="btn btn-sm" onClick={dismiss}>Later</button>
       </>
     );
   } else if (status === 'available') {
@@ -86,8 +86,8 @@ export function UpdateNotice({ updates }) {
     body = <p>Tableforge will restart to finish. Your campaigns are kept. The update also installs the next time you quit.</p>;
     actions = (
       <>
-        <button type="button" className="update-primary" onClick={install}><RefreshCw size={14} /> Restart to install</button>
-        <button type="button" className="update-secondary" onClick={dismiss}>Later</button>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={install}><RefreshCw size={14} /> Restart to install</button>
+        <button type="button" className="btn btn-sm" onClick={dismiss}>Later</button>
       </>
     );
   } else if (status === 'installing') {
@@ -105,8 +105,8 @@ export function UpdateNotice({ updates }) {
     body = <p>{message}</p>;
     actions = (
       <>
-        <button type="button" className="update-primary" onClick={openReleasePage}><ExternalLink size={14} /> Open release page</button>
-        <button type="button" className="update-secondary" onClick={dismiss}>Dismiss</button>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={openReleasePage}><ExternalLink size={14} /> Open release page</button>
+        <button type="button" className="btn btn-sm" onClick={dismiss}>Dismiss</button>
       </>
     );
   } else {

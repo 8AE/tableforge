@@ -147,16 +147,18 @@ function ProjectLauncher({ projects, isLoading, error, onCreateProject, onOpenPr
         <LogoMark size={44} className="project-brand-mark" />
         <div className="project-card">
           <div className="project-card-header">
-            <div>
+            <div className="project-card-heading">
               <strong>Open a project</strong>
               <span>Projects are saved on this host machine and shared with connected players.</span>
             </div>
-            <button className="project-scrawl-button" onClick={() => setMapImportKind('dungeon-scrawl')}>Import Dungeon Scrawl (.ds)</button>
-            <button className="project-scrawl-button" onClick={() => setMapImportKind('inkarnate')}>Import Inkarnate (.ink)</button>
-            <label className="project-import-button">
-              Import Campaign
-              <input type="file" accept=".zip,application/zip" onChange={handleImportChange} disabled={isImporting} />
-            </label>
+            <div className="project-import-actions">
+              <button className="btn btn-secondary btn-sm" onClick={() => setMapImportKind('dungeon-scrawl')}>Import Dungeon Scrawl (.ds)</button>
+              <button className="btn btn-secondary btn-sm" onClick={() => setMapImportKind('inkarnate')}>Import Inkarnate (.ink)</button>
+              <label className="project-import-button btn btn-secondary btn-sm">
+                Import Campaign
+                <input type="file" accept=".zip,application/zip" onChange={handleImportChange} disabled={isImporting} />
+              </label>
+            </div>
           </div>
           {isLoading && <p>Loading projects...</p>}
           {error && <p className="form-error">{error}</p>}
@@ -175,15 +177,15 @@ function ProjectLauncher({ projects, isLoading, error, onCreateProject, onOpenPr
                     }}
                   />
                 ) : (
-                  <button onClick={() => onOpenProject(project.id)}>{project.name}</button>
+                  <button className="project-open-button btn btn-secondary" title={project.name} onClick={() => onOpenProject(project.id)}>{project.name}</button>
                 )}
                 {editingId === project.id ? (
-                  <button onClick={() => { onRenameProject(project.id, editingName); setEditingId(null); }}>Save</button>
+                  <button className="btn btn-secondary" onClick={() => { onRenameProject(project.id, editingName); setEditingId(null); }}>Save</button>
                 ) : (
-                  <button onClick={() => { setEditingId(project.id); setEditingName(project.name); }}>Rename</button>
+                  <button className="btn btn-secondary" onClick={() => { setEditingId(project.id); setEditingName(project.name); }}>Rename</button>
                 )}
-                <a href={`/api/projects/${encodeURIComponent(project.id)}/export`} download={`${project.name}.zip`}>Export</a>
-                <button className="danger-text" onClick={() => setDeleteTarget(project)}>Delete</button>
+                <a className="btn btn-secondary" href={`/api/projects/${encodeURIComponent(project.id)}/export`} download={`${project.name}.zip`}>Export</a>
+                <button className="btn btn-danger" onClick={() => setDeleteTarget(project)}>Delete</button>
               </div>
             ))}
           </div>
@@ -193,8 +195,8 @@ function ProjectLauncher({ projects, isLoading, error, onCreateProject, onOpenPr
               onChange={(event) => setName(event.target.value)}
               onKeyDown={(event) => { if (event.key === 'Enter') onCreateProject(name || 'New Campaign'); }}
             />
-            <button onClick={() => onCreateProject(name || 'New Campaign')}>Create project</button>
-            <button className="project-create-book" onClick={() => setIsBookImportOpen(true)}>
+            <button className="btn btn-primary" onClick={() => onCreateProject(name || 'New Campaign')}>Create project</button>
+            <button className="btn btn-secondary" onClick={() => setIsBookImportOpen(true)}>
               <BookOpen size={16} /> Create from 5e.tools campaign
             </button>
           </div>
@@ -227,8 +229,8 @@ function ProjectLauncher({ projects, isLoading, error, onCreateProject, onOpenPr
               Delete “{deleteTarget.name}”? This permanently removes the campaign and all of its boards, tokens, maps, and uploaded assets.
             </p>
             <div className="project-conflict-actions">
-              <button className="danger-text" onClick={() => { onDeleteProject(deleteTarget.id); setDeleteTarget(null); }}>Delete Campaign</button>
-              <button onClick={() => setDeleteTarget(null)} autoFocus>Cancel</button>
+              <button className="btn btn-danger" onClick={() => { onDeleteProject(deleteTarget.id); setDeleteTarget(null); }}>Delete Campaign</button>
+              <button className="btn btn-secondary" onClick={() => setDeleteTarget(null)} autoFocus>Cancel</button>
             </div>
           </div>
         </div>
@@ -242,8 +244,8 @@ function ProjectLauncher({ projects, isLoading, error, onCreateProject, onOpenPr
               including tokens, maps, and local audio for this campaign.
             </p>
             <div className="project-conflict-actions">
-              <button className="danger-text" disabled={isImporting} onClick={() => importSelectedFile(importFile, true)}>Overwrite and Replace</button>
-              <button onClick={() => { setImportConflict(null); setImportFile(null); }}>Cancel</button>
+              <button className="btn btn-danger" aria-busy={isImporting} disabled={isImporting} onClick={() => importSelectedFile(importFile, true)}>Overwrite and Replace</button>
+              <button className="btn btn-secondary" onClick={() => { setImportConflict(null); setImportFile(null); }}>Cancel</button>
             </div>
           </div>
         </div>
@@ -263,7 +265,7 @@ function ProjectLauncher({ projects, isLoading, error, onCreateProject, onOpenPr
                 <strong>Create Campaign from 5e.tools</strong>
                 <span>Select a campaign book, then remove any DM or player maps you do not want.</span>
               </div>
-              <button title="Close campaign import" onClick={() => setIsBookImportOpen(false)}><X size={18} /></button>
+              <button className="btn btn-icon" title="Close campaign import" onClick={() => setIsBookImportOpen(false)}><X size={18} /></button>
             </header>
             <label className="campaign-import-name">
               Campaign name
