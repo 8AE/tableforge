@@ -676,7 +676,13 @@ app.get('/api/projects', async (request, response) => {
   // again on the next poll.
   const etag = await projectsETag();
   response.set('ETag', etag);
-  response.set('Cache-Control', 'no-cache');
+  response.vary('X-Tableforge-GM-Presence');
+  const includePresence = request.get('X-Tableforge-GM-Presence') === '1';
+  response.set('Cache-Control', includePresence ? 'no-store' : 'no-cache');
+  if (includePresence) {
+    const locations = [...new Set(playerPresence.read().map(({ projectId, boardId }) => JSON.stringify([projectId, boardId])))].sort();
+    response.set('X-Tableforge-Player-Locations', encodeURIComponent(`[${locations.join(',')}]`));
+  }
   const validators = request.get('If-None-Match')?.split(',') || [];
   if (validators.some((value) => value.trim() === '*' || value.trim().replace(/^W\//, '') === etag.slice(2))) {
     response.status(304).end();

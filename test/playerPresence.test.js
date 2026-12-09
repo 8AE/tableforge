@@ -1,12 +1,30 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPlayerPresence, PLAYER_TTL_MS } from '../server/playerPresence.js';
-import { playerAction, playerAckTiming, restorePlayerBoard } from '../src/lib/playerPresence.js';
+import { parsePlayerLocations, playerAction, playerAckTiming, restorePlayerBoard, sameLocations } from '../src/lib/playerPresence.js';
 
 const projectId = 'campaign';
 const boardId = 'target';
 const previous = [[projectId, 'previous']];
 const target = [[projectId, boardId]];
+
+test('location equality ignores ordering and duplicate displays at the same location', () => {
+  assert.equal(sameLocations([], []), true);
+  assert.equal(sameLocations([...previous, ...target], [...target, ...previous, ...target]), true);
+  assert.equal(sameLocations(previous, target), false);
+  assert.equal(sameLocations(target, [...target, ['other', boardId]]), false);
+  assert.equal(sameLocations([['a,b', 'c']], [['a', 'b,c']]), false);
+  assert.equal(sameLocations([[null, null]], []), false);
+});
+
+test('the player locations header decodes escaped IDs and distinguishes empty from invalid', () => {
+  const locations = [['campaign', 'room,[%]" 🐉'], [null, null]];
+  assert.deepEqual(parsePlayerLocations(encodeURIComponent(JSON.stringify(locations))), locations);
+  assert.deepEqual(parsePlayerLocations('%5B%5D'), []);
+  for (const invalid of [null, '', '%', '%7B%7D', '[[1,2]]', '[[null,"board"]]', '[["campaign"]]']) {
+    assert.equal(parsePlayerLocations(invalid), null);
+  }
+});
 
 test('the player action scopes attempts to the viewed board and accepts late confirmation', () => {
   const pending = { boardId, status: 'pending' };

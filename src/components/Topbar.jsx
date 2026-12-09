@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronDown, ExternalLink, PanelRight, Redo2, RefreshCw, Undo2, Users } from 'lucide-react';
+import { ChevronDown, ExternalLink, PanelRight, Redo2, RefreshCw, Undo2, Users, X } from 'lucide-react';
 import { boardGridLabel } from '../lib/board';
 
 const layerOptions = [
@@ -29,15 +29,11 @@ export function startPlayerDrag(event) {
   event.dataTransfer.effectAllowed = 'move';
 }
 
-export function Topbar({ board, revealBoardNavigation, action, previousBoardName, onPublishBoard, onUndo, onRedo, canUndo, canRedo, moveBusy, inspectorHidden, onToggleInspector }) {
+export function Topbar({ board, revealBoardNavigation, action, moveNotice, onDismissMoveNotice, onPublishBoard, onUndo, onRedo, canUndo, canRedo, moveBusy, inspectorHidden, onToggleInspector }) {
   const playerUrl = `${window.location.origin}${window.location.pathname}?view=player`;
   const pending = action === 'pending';
   const failed = action === 'failed';
   const inspectorLabel = inspectorHidden ? 'Show inspector' : 'Hide inspector';
-  const notice = previousBoardName
-    ? `Couldn't reach the player view. Players are still on ${previousBoardName}.`
-    : "Couldn't move players. Try again.";
-
   return (
     <header className="topbar gm-topbar">
       <div className="topbar-main">
@@ -75,11 +71,18 @@ export function Topbar({ board, revealBoardNavigation, action, previousBoardName
               {pending ? 'Moving players…' : failed ? 'Try again' : 'Bring players here'}
             </button>
           )}
-          {failed && (
-            <div id="player-action-notice" className="player-action-error">{notice}</div>
-          )}
         </div>
       </div>
+      {moveNotice && (
+        <div className="player-action-error">
+          <span id="player-action-notice" role="status" title={moveNotice.message}>{moveNotice.message}</span>
+          {moveNotice.dismissible && (
+            <button type="button" className="btn btn-icon btn-sm" aria-label="Dismiss player move notice" onClick={onDismissMoveNotice}>
+              <X size={14} />
+            </button>
+          )}
+        </div>
+      )}
     </header>
   );
 }

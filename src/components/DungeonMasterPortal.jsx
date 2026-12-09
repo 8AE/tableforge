@@ -51,7 +51,7 @@ import { useImportAttempt } from '../hooks/useImportAttempt';
 import { ImportFeedback } from './ImportFeedback';
 import { LightSourcesFields, TokenLightingFields, WorldLightingFields } from './LightingControls';
 
-export function DungeonMasterPortal({ state, projects = [], openProjectId, setState, leaveProject, publishProjectToPlayers, deleteBoard, importFiveEToolsMaps, importBestiaryToken, undo, redo, canUndo, canRedo, importDungeonScrawl, importInkarnate }) {
+export function DungeonMasterPortal({ state, projects = [], locations, updateLocations, openProjectId, setState, leaveProject, publishProjectToPlayers, deleteBoard, importFiveEToolsMaps, importBestiaryToken, undo, redo, canUndo, canRedo, importDungeonScrawl, importInkarnate }) {
   const [tool, setTool] = useState('select');
   const [activeLayer, setActiveLayer] = useState('token');
   const [layerNotice, setLayerNotice] = useState('');
@@ -89,7 +89,7 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
   const boardNavigationFocus = useRef(false);
   const shellRef = useRef(null);
   const playerMove = usePlayerMove({
-    projectId: openProjectId, boardId: board.id, savedBoardId: state.playerBoardId, projects,
+    projectId: openProjectId, boardId: board.id, savedBoardId: state.playerBoardId, projects, locations, updateLocations,
     publish: publishProjectToPlayers,
   });
   const tokenLibrary = state.tokenLibrary || [];
@@ -942,7 +942,8 @@ export function DungeonMasterPortal({ state, projects = [], openProjectId, setSt
           board={board}
           revealBoardNavigation={revealBoardNavigation}
           action={playerMove.action}
-          previousBoardName={playerMove.previousBoardName}
+          moveNotice={playerMove.notice}
+          onDismissMoveNotice={playerMove.dismissNotice}
           onPublishBoard={() => playerMove.movePlayers(board.id)}
           moveBusy={playerMove.busy}
           inspectorHidden={isInspectorHidden}

@@ -19,6 +19,8 @@ export function App() {
     state,
     playerState,
     reportPlayerBoard,
+    locations,
+    updateLocations,
     projects,
     selectedProjectId,
     playerProjectId,
@@ -73,6 +75,8 @@ export function App() {
           key={selectedProjectId}
           state={state}
           projects={projects}
+          locations={locations}
+          updateLocations={updateLocations}
           openProjectId={selectedProjectId}
           setState={setState}
           createProject={createProject}

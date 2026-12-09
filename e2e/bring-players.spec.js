@@ -5,11 +5,11 @@ async function waitForNoPlayers(request) {
   await expect.poll(async () => (await (await request.get('/api/players')).json()).players, { timeout: 10000 }).toEqual([]);
 }
 
-async function openCampaign(page, request, name) {
+async function openCampaign(page, request, name, extraBoards = []) {
   const project = makeProject(name);
   project.state.boards[0].name = 'Starting room';
   const target = makeBoard('Next room');
-  project.state.boards.push(target);
+  project.state.boards.push(target, ...extraBoards);
   expect((await request.post('/api/projects', { data: project })).status()).toBe(201);
   await page.goto('/');
   await page.getByRole('button', { name, exact: true }).click();
@@ -23,6 +23,69 @@ async function savedBoard(request, id) {
   const { projects } = await (await request.get('/api/projects')).json();
   return projects.find((project) => project.id === id).state.playerBoardId;
 }
+
+const isProjectGet = (request) => request.method() === 'GET'
+  && new URL(request.url()).pathname === '/api/projects';
+
+test('a quiet GM board polls projects without player requests or DOM mutations', async ({ page, request }) => {
+  await waitForNoPlayers(request);
+  const playerGets = [];
+  page.on('request', (req) => {
+    if (req.method() === 'GET' && new URL(req.url()).pathname === '/api/players') playerGets.push(req);
+  });
+  const { project } = await openCampaign(page, request, 'Idle player presence');
+  try {
+    const isProjects304 = (response) => isProjectGet(response.request()) && response.status() === 304;
+    const response = await page.waitForResponse(isProjects304);
+    expect(response.request().headers()['x-tableforge-gm-presence']).toBe('1');
+    expect(response.headers()['x-tableforge-player-locations']).toBe('%5B%5D');
+    expect(response.headers().vary.toLowerCase()).toContain('x-tableforge-gm-presence');
+    expect(response.headers()['cache-control']).toBe('no-store');
+    const polls = [];
+    page.on('response', (result) => { if (isProjects304(result)) polls.push(result); });
+    const mutations = await page.evaluate(async () => {
+      let count = 0;
+      const observer = new MutationObserver((records) => { count += records.length; });
+      observer.observe(document.body, { attributes: true, childList: true, characterData: true, subtree: true });
+      await new Promise((resolve) => setTimeout(resolve, 6000));
+      observer.disconnect();
+      return count;
+    });
+    expect(polls.length).toBeGreaterThanOrEqual(2);
+    expect(playerGets).toHaveLength(0);
+    expect(mutations).toBe(0);
+  } finally {
+    await request.delete(`/api/projects/${project.id}`);
+  }
+});
+
+test('a hidden GM tab skips project ticks and refreshes when visible', async ({ page, request }) => {
+  const { project } = await openCampaign(page, request, 'GM visibility');
+  const setVisibility = (state, notify = true) => page.evaluate(({ state, notify }) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: state });
+    if (notify) document.dispatchEvent(new Event('visibilitychange'));
+  }, { state, notify });
+  try {
+    await page.waitForResponse((response) => isProjectGet(response.request()));
+    const polls = [];
+    page.on('request', (req) => { if (isProjectGet(req)) polls.push(req); });
+    await setVisibility('hidden');
+    const count = polls.length;
+    await page.waitForTimeout(5200);
+    expect(polls).toHaveLength(count);
+    // Trigger visibility immediately after a periodic tick, so the next tick
+    // cannot account for the request observed after visibilitychange.
+    const periodic = page.waitForResponse((response) => isProjectGet(response.request()));
+    await setVisibility('visible', false);
+    await periodic;
+    await setVisibility('hidden');
+    const refresh = page.waitForRequest(isProjectGet, { timeout: 1500 });
+    await setVisibility('visible');
+    await refresh;
+  } finally {
+    await request.delete(`/api/projects/${project.id}`);
+  }
+});
 
 test('a saved starting board turns green when the player opens and neutral promptly on pagehide', async ({ page, context, request }) => {
   await waitForNoPlayers(request);
@@ -45,17 +108,30 @@ test('a saved starting board turns green when the player opens and neutral promp
     await expect(next).not.toHaveCSS('color', 'rgb(7, 113, 85)');
     await expect(start.locator('.board-player-pin svg')).toHaveCount(0);
 
+    const projectsResponse = await request.get('/api/projects');
+    const presenceHeaders = {
+      'If-None-Match': projectsResponse.headers().etag,
+      'X-Tableforge-GM-Presence': '1',
+    };
     const popup = context.waitForEvent('page');
     await page.getByRole('link', { name: 'Open player view' }).click();
     player = await popup;
-    await expect(page.getByText('Players live here', { exact: true })).toBeVisible();
+    await page.bringToFront();
+    await expect(page.getByText('Players live here', { exact: true })).toBeVisible({ timeout: 5000 });
+    const livePresence = await request.get('/api/projects', { headers: presenceHeaders });
+    expect(livePresence.status()).toBe(304);
+    expect(JSON.parse(decodeURIComponent(livePresence.headers()['x-tableforge-player-locations'])))
+      .toEqual([[project.id, target.id]]);
     await expect(next).toHaveAccessibleDescription('Players here');
     await expect(next).toHaveCSS('color', 'rgb(7, 113, 85)');
 
     const closed = player.waitForEvent('close');
     await player.close({ runBeforeUnload: true });
     await closed;
-    await expect(willStart).toBeVisible({ timeout: 2000 });
+    await expect(willStart).toBeVisible({ timeout: 5000 });
+    const emptyPresence = await request.get('/api/projects', { headers: presenceHeaders });
+    expect(emptyPresence.status()).toBe(304);
+    expect(emptyPresence.headers()['x-tableforge-player-locations']).toBe('%5B%5D');
     await expect(next).toHaveAccessibleDescription('Players will start here');
   } finally {
     await player?.close();
@@ -73,6 +149,7 @@ test('the sidebar shows the player location and a move waits for the display ack
   const allowAcknowledgement = new Promise((resolve) => { release = resolve; });
   try {
     await player.waitForLoadState();
+    await page.bringToFront();
     await expect(player.locator('.board-shell')).toBeVisible();
     await expect(player.locator('.gm-topbar, .project-sidebar')).toHaveCount(0);
     await expect(page.getByText('Players live here', { exact: true })).toBeVisible();
@@ -144,6 +221,7 @@ for (const retryMove of [false, true]) {
         return route.continue({ headers });
       });
       await player.goto('/?view=player');
+      await page.bringToFront();
       const live = page.getByText('Players live here', { exact: true });
       await expect(live).toBeVisible();
       await boardRow(page, target.name).click();
@@ -159,8 +237,6 @@ for (const retryMove of [false, true]) {
         await expect(retry).toHaveCount(0);
         await expect(live).toBeVisible();
         await boardRow(page, target.name).click();
-        await expect(bring).toBeVisible();
-        await bring.click();
         await expect(retry).toBeEnabled();
         await page.evaluate(() => { window.tableforgePlayerAckTiming.timeoutMs = 6000; });
         const put = page.waitForResponse((response) => response.request().method() === 'PUT'
@@ -187,6 +263,7 @@ test('a PUT held past the acknowledgement timeout still saves', async ({ page, c
   const held = new Promise((resolve) => { release = resolve; });
   try {
     await player.goto('/?view=player');
+    await page.bringToFront();
     await expect(page.getByText('Players live here', { exact: true })).toBeVisible();
     await page.route(`**/api/projects/${project.id}`, async (route) => {
       if (route.request().method() === 'PUT' && route.request().postDataJSON().state.playerBoardId === target.id) await held;
@@ -236,6 +313,55 @@ test('a failed PUT restores the saved board and later edits preserve the rollbac
   }
 });
 
+test('an aborted move shows a dismissible notice off-board and keeps the retry on its target', async ({ page, context, request }) => {
+  await waitForNoPlayers(request);
+  const third = makeBoard('Third room');
+  const { project, target } = await openCampaign(page, request, 'Failed move after switching', [third]);
+  const player = await context.newPage();
+  let abortMove;
+  const held = new Promise((resolve) => { abortMove = resolve; });
+  try {
+    await player.goto('/?view=player');
+    await page.bringToFront();
+    await expect(page.getByText('Players live here', { exact: true })).toBeVisible();
+    const isMovePut = (req) => req.method() === 'PUT' && req.postDataJSON()?.state.playerBoardId === target.id;
+    await page.route(`**/api/projects/${project.id}`, async (route) => {
+      if (!isMovePut(route.request())) return route.continue();
+      await held;
+      return route.abort();
+    });
+    await boardRow(page, target.name).click();
+    const put = page.waitForRequest(isMovePut);
+    await page.getByRole('button', { name: 'Bring players here' }).click();
+    await put;
+    await boardRow(page, third.name).click();
+    abortMove();
+
+    const notice = page.locator('.gm-topbar').getByRole('status');
+    await expect(notice).toHaveText("Couldn't move players to Next room. Players are still on Starting room.");
+    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Bring players here' })).toBeEnabled();
+    await page.getByRole('button', { name: 'Dismiss player move notice' }).click();
+    await expect(notice).toHaveCount(0);
+    await boardRow(page, target.name).click();
+    await expect(page.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    expect(await savedBoard(request, project.id)).toBe(project.state.playerBoardId);
+
+    for (const width of [1440, 1100]) {
+      await page.setViewportSize({ width, height: 1000 });
+      const message = await notice.boundingBox();
+      const topbar = await page.locator('.gm-topbar').boundingBox();
+      const inspector = await page.locator('.gm-shell .sidebar').boundingBox();
+      expect(message.y + message.height).toBeLessThanOrEqual(topbar.y + topbar.height);
+      expect(message.y + message.height).toBeLessThanOrEqual(inspector.y);
+    }
+  } finally {
+    abortMove();
+    await player.close();
+    await request.delete(`/api/projects/${project.id}`);
+  }
+});
+
 test('player documents with a copied session id have independent presence', async ({ page, context, request }) => {
   await waitForNoPlayers(request);
   const { project } = await openCampaign(page, request, 'Independent player tabs');
@@ -245,6 +371,7 @@ test('player documents with a copied session id have independent presence', asyn
       await display.addInitScript(() => sessionStorage.setItem('tableforge-player-id', 'a'.repeat(32)));
       await display.goto('/?view=player');
     }
+    await page.bringToFront();
     const count = async () => (await (await request.get('/api/players')).json()).players.length;
     await expect.poll(count).toBe(2);
     const closed = displays[0].waitForEvent('close');

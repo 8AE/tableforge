@@ -8,25 +8,27 @@ async function readLocations(signal = AbortSignal.timeout(2500)) {
   return players.map(({ projectId, boardId }) => [projectId, boardId]);
 }
 
-export function usePlayerMove({ projectId, boardId, savedBoardId, projects, publish }) {
-  const [locations, setLocations] = useState([]);
+export function usePlayerMove({ projectId, boardId, savedBoardId, projects, locations, updateLocations, publish }) {
   const [attempt, setAttempt] = useState(null);
   const [saving, setSaving] = useState(false);
   const inFlight = useRef(false);
   const waiting = attempt?.status === 'pending';
+  const pollingForAck = waiting && Boolean(attempt.deadline);
 
   useEffect(() => {
+    if (!pollingForAck) return;
     const controller = new AbortController();
     let timer;
     async function poll() {
+      const startedAt = performance.now();
       try {
         const next = await readLocations(AbortSignal.any([controller.signal, AbortSignal.timeout(2500)]));
-        if (!controller.signal.aborted) setLocations(next);
+        if (!controller.signal.aborted) updateLocations(next, startedAt);
       } catch {
         // Keep the last presence snapshot until the next successful read.
       }
       if (!controller.signal.aborted) {
-        timer = setTimeout(poll, waiting ? playerAckTiming(window.tableforgePlayerAckTiming).pollMs : 1000);
+        timer = setTimeout(poll, playerAckTiming(window.tableforgePlayerAckTiming).pollMs);
       }
     }
     poll();
@@ -34,17 +36,13 @@ export function usePlayerMove({ projectId, boardId, savedBoardId, projects, publ
       controller.abort();
       clearTimeout(timer);
     };
-  }, [waiting]);
-
-  useEffect(() => {
-    setAttempt((current) => current?.boardId === boardId ? current : null);
-  }, [boardId]);
+  }, [pollingForAck, updateLocations]);
 
   const liveLocation = confirmedLocation(locations);
   const confirmedBoardId = liveLocation?.[0] === projectId ? liveLocation[1] : null;
   useEffect(() => {
     if (!attempt || confirmedBoardId !== attempt.boardId) return;
-    if (attempt.status === 'timed-out' || (attempt.status === 'pending' && !saving)) setAttempt(null);
+    if (!saving || attempt.status === 'timed-out') setAttempt(null);
   }, [attempt, confirmedBoardId, saving]);
 
   useEffect(() => {
@@ -59,7 +57,9 @@ export function usePlayerMove({ projectId, boardId, savedBoardId, projects, publ
     if (inFlight.current || waiting) return;
     inFlight.current = true;
     setSaving(true);
-    const move = { boardId: targetId, status: 'pending' };
+    const targetName = projects.find(({ id }) => id === projectId)
+      ?.state.boards.find(({ id }) => id === targetId)?.name;
+    const move = { boardId: targetId, targetName, status: 'pending' };
     setAttempt(move);
     try {
       const currentLocations = await readLocations().catch(() => locations);
@@ -82,9 +82,22 @@ export function usePlayerMove({ projectId, boardId, savedBoardId, projects, publ
     }
   }
 
+  const action = playerAction(locations, projectId, boardId, attempt, savedBoardId);
+  const offBoard = attempt && attempt.boardId !== boardId;
+  const failed = attempt?.status === 'save-failed' || attempt?.status === 'timed-out';
+  let notice = null;
+  if (failed && (action === 'failed' || (offBoard && !attempt.noticeDismissed))) {
+    let message = offBoard
+      ? `Couldn't move players to ${attempt.targetName || 'the requested board'}.`
+      : attempt.status === 'timed-out' ? "Couldn't reach the player view." : "Couldn't move players.";
+    if (attempt.previousBoardName) message += ` Players are still on ${attempt.previousBoardName}.`;
+    notice = { message, dismissible: offBoard };
+  }
+
   return {
-    action: playerAction(locations, projectId, boardId, attempt, savedBoardId),
-    previousBoardName: attempt?.boardId === boardId && attempt.status === 'timed-out' ? attempt.previousBoardName : null,
+    action,
+    notice,
+    dismissNotice: () => setAttempt((current) => current === attempt ? { ...current, noticeDismissed: true } : current),
     movePlayers,
     busy: saving || waiting,
     confirmedBoardId,

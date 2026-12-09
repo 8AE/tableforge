@@ -1,3 +1,21 @@
+export function sameLocations(previous, next) {
+  const previousKeys = new Set(previous.map((location) => JSON.stringify(location)));
+  const nextKeys = new Set(next.map((location) => JSON.stringify(location)));
+  return previousKeys.size === nextKeys.size && [...nextKeys].every((key) => previousKeys.has(key));
+}
+
+export function parsePlayerLocations(header) {
+  if (header === null) return null;
+  try {
+    const locations = JSON.parse(decodeURIComponent(header));
+    return Array.isArray(locations) && locations.every((pair) => Array.isArray(pair)
+      && pair.length === 2 && (pair.every((id) => typeof id === 'string') || pair.every((id) => id === null)))
+      ? locations : null;
+  } catch {
+    return null;
+  }
+}
+
 export function playerAckTiming(timing) {
   const { timeoutMs, pollMs } = timing ?? {};
   return {
