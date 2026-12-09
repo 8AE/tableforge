@@ -40,7 +40,6 @@ import { Panel } from './Panel';
 import { LayerSwitcher, Topbar } from './Topbar';
 import { ProjectSidebar } from './ProjectSidebar';
 import { usePlayerMove } from '../hooks/usePlayerMove';
-import { confirmedLocation } from '../lib/playerPresence';
 import { TokenCreateModal, TokenLibraryModal } from './TokenLibrary';
 import { areTokenAndBoardCompatible, boardGridLabel, boxesOverlap, defaultLighting, getBoard, getBoardEntity, GRID_HEX_50FT, incompatibleTokenGridMessage, isHexBoard, makeBoard, normalizeDoors, normalizeLibraryToken, normalizeWall, offsetEntity, offsetDrawing, revealBox, tokenFootprint, uid, updateActiveBoard } from '../lib/board';
 import { InkarnateImporter } from './InkarnateImporter';
@@ -50,7 +49,7 @@ import { useImportAttempt } from '../hooks/useImportAttempt';
 import { ImportFeedback } from './ImportFeedback';
 import { LightSourcesFields, TokenLightingFields, WorldLightingFields } from './LightingControls';
 
-export function DungeonMasterPortal({ state, projects = [], playerLocations, updatePlayerLocations, openProjectId, setState, leaveProject, publishProjectToPlayers, deleteBoard, importFiveEToolsMaps, importBestiaryToken, undo, redo, canUndo, canRedo, importDungeonScrawl, importInkarnate }) {
+export function DungeonMasterPortal({ state, projects = [], openProjectId, setState, leaveProject, publishProjectToPlayers, deleteBoard, importFiveEToolsMaps, importBestiaryToken, undo, redo, canUndo, canRedo, importDungeonScrawl, importInkarnate }) {
   const [tool, setTool] = useState('select');
   const [activeLayer, setActiveLayer] = useState('token');
   const [layerNotice, setLayerNotice] = useState('');
@@ -64,6 +63,7 @@ export function DungeonMasterPortal({ state, projects = [], playerLocations, upd
   const [drawingsExpanded, setDrawingsExpanded] = useState(true);
   const [activeSidebarTab, setActiveSidebarTab] = useState('journal');
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
+  const [isInspectorHidden, setIsInspectorHidden] = useState(() => window.localStorage.getItem('tableforge-inspector-hidden') === 'true');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => window.localStorage.getItem('tableforge-project-sidebar-collapsed') === 'true');
   const [sidebarWidth, setSidebarWidth] = useState(() => {
     const saved = Number(window.localStorage.getItem('tableforge-dm-sidebar-width'));
@@ -85,10 +85,9 @@ export function DungeonMasterPortal({ state, projects = [], playerLocations, upd
   const board = getBoard(state, state.activeBoardId);
   const boardNavigationFocus = useRef(false);
   const shellRef = useRef(null);
-  const liveLocation = confirmedLocation(playerLocations);
   const playerMove = usePlayerMove({
-    projectId: openProjectId, boardId: board.id, locations: playerLocations, projects,
-    publish: publishProjectToPlayers, updateLocations: updatePlayerLocations,
+    projectId: openProjectId, boardId: board.id, savedBoardId: state.playerBoardId, projects,
+    publish: publishProjectToPlayers,
   });
   const tokenLibrary = state.tokenLibrary || [];
   const imageAssets = assets.filter((asset) => asset.type === 'image' && !isThumbnailAsset(asset));
@@ -101,9 +100,16 @@ export function DungeonMasterPortal({ state, projects = [], playerLocations, upd
       return !collapsed;
     });
   };
+  const toggleInspector = () => {
+    setIsInspectorHidden((hidden) => {
+      window.localStorage.setItem('tableforge-inspector-hidden', String(!hidden));
+      return !hidden;
+    });
+  };
   const openBoardSettings = (id) => {
     setState((current) => ({ ...current, activeBoardId: id }), { skipHistory: true });
     setActiveSidebarTab('settings');
+    if (isInspectorHidden) toggleInspector();
   };
 
   const startSidebarResize = (event) => {
@@ -826,6 +832,11 @@ export function DungeonMasterPortal({ state, projects = [], playerLocations, upd
         toggleSidebar();
         return;
       }
+      if (!mod && !event.altKey && event.key.toLowerCase() === 'i') {
+        event.preventDefault();
+        toggleInspector();
+        return;
+      }
       if (!mod && !event.altKey && toolByKey[event.key.toLowerCase()]) {
         event.preventDefault();
         activateTool(toolByKey[event.key.toLowerCase()]);
@@ -888,13 +899,13 @@ export function DungeonMasterPortal({ state, projects = [], playerLocations, upd
           <ImportFeedback feedback={assetAttempts.feedback} />
         </div>
       )}
-      <div className="gm-shell" style={sidebarStyle} ref={shellRef}>
+      <div className={`gm-shell${isInspectorHidden ? ' inspector-hidden' : ''}`} style={sidebarStyle} ref={shellRef}>
         <ProjectSidebar
           name={projects.find((project) => project.id === openProjectId)?.name}
           boards={state.boards}
           boardId={board.id}
-          playerBoardId={state.playerBoardId}
-          confirmedBoardId={liveLocation?.[0] === openProjectId ? liveLocation[1] : null}
+          startingBoardId={playerMove.hasPlayers ? null : state.playerBoardId}
+          confirmedBoardId={playerMove.confirmedBoardId}
           collapsed={isSidebarCollapsed}
           onToggle={toggleSidebar}
           onHome={leaveProject}
@@ -912,15 +923,17 @@ export function DungeonMasterPortal({ state, projects = [], playerLocations, upd
           onDuplicate={duplicateBoard}
           onDelete={requestDeleteBoard}
           onPublish={playerMove.movePlayers}
-          canPublish={playerLocations.length > 0 && !playerMove.pending}
-          retryBoardId={playerMove.retryBoardId}
+          canPublish={!playerMove.busy}
         />
         <Topbar
           board={board}
           revealBoardNavigation={revealBoardNavigation}
           action={playerMove.action}
           previousBoardName={playerMove.previousBoardName}
-          onPublishBoard={() => playerMove.movePlayers(playerMove.retryBoardId || board.id)}
+          onPublishBoard={() => playerMove.movePlayers(board.id)}
+          moveBusy={playerMove.busy}
+          inspectorHidden={isInspectorHidden}
+          onToggleInspector={toggleInspector}
           onUndo={undo}
           onRedo={redo}
           canUndo={canUndo}
@@ -1000,7 +1013,7 @@ export function DungeonMasterPortal({ state, projects = [], playerLocations, upd
         </div>
       </section>
 
-      <aside className="sidebar" aria-label="Board inspector">
+      <aside className="sidebar" aria-label="Board inspector" hidden={isInspectorHidden}>
         <button
           className="sidebar-resize-handle"
           type="button"

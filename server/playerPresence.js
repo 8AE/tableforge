@@ -2,8 +2,12 @@ export const PLAYER_TTL_MS = 7500;
 
 export function createPlayerPresence({ now = Date.now, capacity = 32 } = {}) {
   const clients = new Map();
+  const departures = new Map();
 
   function prune(time) {
+    for (const [id, { seenAt }] of departures) {
+      if (time - seenAt >= PLAYER_TTL_MS) departures.delete(id);
+    }
     for (const [id, player] of clients) {
       if (time - player.seenAt >= PLAYER_TTL_MS) clients.delete(id);
     }
@@ -13,10 +17,19 @@ export function createPlayerPresence({ now = Date.now, capacity = 32 } = {}) {
     report(clientId, projectId, boardId, version) {
       const seenAt = now();
       prune(seenAt);
-      if (clients.get(clientId)?.version > version) return;
+      if (departures.get(clientId)?.version >= version || clients.get(clientId)?.version > version) return;
+      departures.delete(clientId);
       clients.delete(clientId);
       if (clients.size >= capacity) clients.delete(clients.keys().next().value);
       clients.set(clientId, { projectId, boardId, seenAt, version });
+    },
+    remove(clientId, version) {
+      const seenAt = now();
+      prune(seenAt);
+      if (clients.get(clientId)?.version > version || departures.get(clientId)?.version >= version) return;
+      clients.delete(clientId);
+      if (departures.size >= capacity) departures.delete(departures.keys().next().value);
+      departures.set(clientId, { version, seenAt });
     },
     read() {
       prune(now());

@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronDown, ExternalLink, Redo2, RefreshCw, Undo2, Users } from 'lucide-react';
+import { ChevronDown, ExternalLink, PanelRight, Redo2, RefreshCw, Undo2, Users } from 'lucide-react';
 import { boardGridLabel } from '../lib/board';
 
 const layerOptions = [
@@ -29,16 +29,14 @@ export function startPlayerDrag(event) {
   event.dataTransfer.effectAllowed = 'move';
 }
 
-export function Topbar({ board, revealBoardNavigation, action, previousBoardName, onPublishBoard, onUndo, onRedo, canUndo, canRedo }) {
+export function Topbar({ board, revealBoardNavigation, action, previousBoardName, onPublishBoard, onUndo, onRedo, canUndo, canRedo, moveBusy, inspectorHidden, onToggleInspector }) {
   const playerUrl = `${window.location.origin}${window.location.pathname}?view=player`;
   const pending = action === 'pending';
   const failed = action === 'failed';
-  const disconnected = action === 'no-player-view';
-  const notice = disconnected
-    ? 'No player view is open. Use Open player view first.'
-    : previousBoardName
-      ? `Couldn't reach the player view. Players are still on ${previousBoardName}.`
-      : "Couldn't reach the player view.";
+  const inspectorLabel = inspectorHidden ? 'Show inspector' : 'Hide inspector';
+  const notice = previousBoardName
+    ? `Couldn't reach the player view. Players are still on ${previousBoardName}.`
+    : "Couldn't move players. Try again.";
 
   return (
     <header className="topbar gm-topbar">
@@ -55,16 +53,20 @@ export function Topbar({ board, revealBoardNavigation, action, previousBoardName
           <button className="btn btn-icon" type="button" title="Redo (Ctrl/Cmd+Shift+Z)" aria-label="Redo" onClick={onRedo} disabled={!canRedo}><Redo2 size={16} /></button>
         </div>
         <a className="btn btn-secondary" href={playerUrl} target="_blank" rel="noreferrer"><ExternalLink size={16} /> Open player view</a>
+        <button className="btn btn-icon" type="button" title={`${inspectorLabel} (I)`} aria-label={inspectorLabel}
+          aria-expanded={!inspectorHidden} onClick={onToggleInspector}><PanelRight size={16} /></button>
         <div className="player-action" aria-live="polite">
-          {action === 'confirmed' ? (
-            <span className="players-tag"><Users size={16} /> Players live here</span>
+          {(action === 'confirmed' || action === 'will-start') ? (
+            <span className={`players-tag${action === 'will-start' ? ' players-tag-neutral' : ''}`}>
+              <Users size={16} /> {action === 'confirmed' ? 'Players live here' : 'Players will start here'}
+            </span>
           ) : (
             <button
               type="button"
               className="btn btn-primary"
               aria-busy={pending}
-              aria-describedby={failed || disconnected ? 'player-action-notice' : undefined}
-              disabled={pending || disconnected}
+              aria-describedby={failed ? 'player-action-notice' : undefined}
+              disabled={moveBusy}
               draggable={action === 'ready'}
               onDragStart={startPlayerDrag}
               onClick={onPublishBoard}
@@ -73,8 +75,8 @@ export function Topbar({ board, revealBoardNavigation, action, previousBoardName
               {pending ? 'Moving players…' : failed ? 'Try again' : 'Bring players here'}
             </button>
           )}
-          {(failed || disconnected) && (
-            <div id="player-action-notice" className={failed ? 'player-action-error' : 'player-action-hint'}>{notice}</div>
+          {failed && (
+            <div id="player-action-notice" className="player-action-error">{notice}</div>
           )}
         </div>
       </div>

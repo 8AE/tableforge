@@ -1,5 +1,10 @@
-export const PLAYER_ACK_POLL_MS = 400;
-export const PLAYER_ACK_TIMEOUT_MS = 10000;
+export function playerAckTiming(timing) {
+  const { timeoutMs, pollMs } = timing ?? {};
+  return {
+    timeoutMs: Number.isFinite(timeoutMs) ? Math.min(30000, Math.max(1000, timeoutMs)) : 10000,
+    pollMs: Number.isFinite(pollMs) ? Math.max(50, pollMs) : 400,
+  };
+}
 
 export function confirmedLocation(locations) {
   const [first] = locations;
@@ -8,15 +13,16 @@ export function confirmedLocation(locations) {
     : null;
 }
 
-export function playerAction(locations, projectId, boardId, attempt) {
-  if (attempt?.status === 'pending') return 'pending';
-  if (attempt?.status === 'failed') return 'failed';
-  if (!locations.length) return 'no-player-view';
+export function playerAction(locations, projectId, boardId, attempt, savedBoardId) {
+  const currentAttempt = attempt?.boardId === boardId ? attempt : null;
+  if (currentAttempt?.status === 'save-failed') return 'failed';
+  if (currentAttempt?.status === 'pending') return 'pending';
   const location = confirmedLocation(locations);
-  return location?.[0] === projectId && location[1] === boardId ? 'confirmed' : 'ready';
+  if (location?.[0] === projectId && location[1] === boardId) return 'confirmed';
+  if (currentAttempt?.status === 'timed-out') return 'failed';
+  return !locations.length && savedBoardId === boardId ? 'will-start' : 'ready';
 }
 
-export function playerAttemptStatus({ locations, projectId, boardId, now, deadline, publishFailed }) {
-  if (publishFailed || now >= deadline) return 'failed';
-  return playerAction(locations, projectId, boardId) === 'confirmed' ? 'confirmed' : 'pending';
+export function restorePlayerBoard(state, attemptedBoardId, previousBoardId) {
+  return state.playerBoardId === attemptedBoardId ? { ...state, playerBoardId: previousBoardId } : state;
 }

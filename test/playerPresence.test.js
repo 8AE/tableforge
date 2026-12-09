@@ -1,43 +1,58 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createPlayerPresence, PLAYER_TTL_MS } from '../server/playerPresence.js';
-import { playerAction, playerAttemptStatus } from '../src/lib/playerPresence.js';
+import { playerAction, playerAckTiming, restorePlayerBoard } from '../src/lib/playerPresence.js';
 
 const projectId = 'campaign';
 const boardId = 'target';
 const previous = [[projectId, 'previous']];
 const target = [[projectId, boardId]];
 
-test('the GM action distinguishes disconnected, ready, pending, failed and confirmed', () => {
-  assert.equal(playerAction([], projectId, boardId), 'no-player-view');
-  assert.equal(playerAction(previous, projectId, boardId), 'ready');
-  assert.equal(playerAction([...previous, ...target], projectId, boardId), 'ready');
+test('the player action scopes attempts to the viewed board and accepts late confirmation', () => {
+  const pending = { boardId, status: 'pending' };
+  const timedOut = { boardId, status: 'timed-out' };
+  assert.equal(playerAction(previous, projectId, boardId, pending), 'pending');
+  assert.equal(playerAction(previous, projectId, boardId, timedOut), 'failed');
+  assert.equal(playerAction(previous, projectId, 'other', timedOut), 'ready');
+  assert.equal(playerAction(target, projectId, boardId, timedOut), 'confirmed');
+  assert.equal(playerAction([...previous, ...target], projectId, boardId, timedOut), 'failed');
   assert.equal(playerAction([['other-campaign', boardId]], projectId, boardId), 'ready');
-  assert.equal(playerAction(previous, projectId, boardId, { status: 'pending' }), 'pending');
-  assert.equal(playerAction(target, projectId, boardId, { status: 'failed' }), 'failed');
-  assert.equal(playerAction(target, projectId, boardId), 'confirmed');
 });
 
-test('a saved player board alone does not confirm the top bar action', () => {
-  const state = { playerBoardId: boardId };
-  assert.equal(playerAction([], projectId, state.playerBoardId), 'no-player-view');
-  assert.equal(playerAction(previous, projectId, state.playerBoardId), 'ready');
-  assert.equal(playerAction(target, projectId, state.playerBoardId), 'confirmed');
+test('a saved board is a neutral starting location until players confirm it', () => {
+  assert.equal(playerAction([], projectId, boardId, null, boardId), 'will-start');
+  assert.equal(playerAction([], projectId, 'another', null, boardId), 'ready');
+  assert.equal(playerAction(previous, projectId, boardId, null, boardId), 'ready');
+  assert.equal(playerAction(target, projectId, boardId, null, boardId), 'confirmed');
 });
 
-test('a failed attempt can succeed on retry once every live player reports the target', () => {
-  const attempt = { projectId, boardId, now: 5, deadline: 10 };
-  assert.equal(playerAttemptStatus({ ...attempt, locations: [...previous, ...target] }), 'pending');
-  assert.equal(playerAttemptStatus({ ...attempt, locations: target, publishFailed: true }), 'failed');
-  assert.equal(playerAttemptStatus({ ...attempt, locations: target }), 'confirmed');
+test('a failed save restores the previous player board while preserving later edits', () => {
+  const state = { playerBoardId: boardId, activeBoardId: 'edited-board' };
+  const restored = restorePlayerBoard(state, boardId, 'previous');
+  assert.deepEqual(restored, { ...state, playerBoardId: 'previous' });
+  assert.equal(restorePlayerBoard(restored, boardId, 'older'), restored);
+  assert.equal(playerAction([], projectId, boardId, { boardId, status: 'save-failed' }, restored.playerBoardId), 'failed');
+  assert.equal(playerAction(target, projectId, boardId, { boardId, status: 'save-failed' }), 'failed');
+  assert.equal(playerAction([], projectId, 'previous', { boardId, status: 'save-failed' }, restored.playerBoardId), 'will-start');
 });
 
-test('a disappearing player can unblock the remaining player, but an empty display still times out', () => {
-  const attempt = { projectId, boardId, now: 5, deadline: 10 };
-  assert.equal(playerAttemptStatus({ ...attempt, locations: [...target, ...previous] }), 'pending');
-  assert.equal(playerAttemptStatus({ ...attempt, locations: target }), 'confirmed');
-  assert.equal(playerAttemptStatus({ ...attempt, locations: [] }), 'pending');
-  assert.equal(playerAttemptStatus({ ...attempt, locations: [], now: 10 }), 'failed');
+test('acknowledgement timing clamps overrides and falls back for non-finite values', () => {
+  assert.deepEqual(playerAckTiming(), { timeoutMs: 10000, pollMs: 400 });
+  assert.deepEqual(playerAckTiming({ timeoutMs: 5, pollMs: 10 }), { timeoutMs: 1000, pollMs: 50 });
+  assert.deepEqual(playerAckTiming({ timeoutMs: 90000, pollMs: 75 }), { timeoutMs: 30000, pollMs: 75 });
+  assert.deepEqual(playerAckTiming({ timeoutMs: NaN, pollMs: Infinity }), playerAckTiming());
+});
+
+test('departure removes only its client immediately and rejects stale heartbeats', () => {
+  const presence = createPlayerPresence({ now: () => 100 });
+  presence.report('first', projectId, boardId, 1);
+  presence.report('second', projectId, boardId, 1);
+  presence.remove('first', 2);
+  presence.report('first', projectId, boardId, 1);
+  assert.equal(presence.read().length, 1);
+  presence.report('first', projectId, boardId, 3);
+  presence.remove('first', 2);
+  assert.equal(presence.read().length, 2);
 });
 
 test('presence refreshes, follows clients across projects and prunes expired entries on read', () => {
