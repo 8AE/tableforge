@@ -11,13 +11,14 @@ test('the GM viewport and navigation controls stay beside the inspector', async 
     const board = viewport.locator('.board');
     const inspector = page.getByRole('complementary', { name: 'Board inspector' });
     const controls = page.getByRole('group', { name: 'Board navigation' });
-    const hint = page.getByText('Space + drag to pan · Alt + scroll to zoom', { exact: true });
+    const toolbar = page.getByRole('group', { name: 'Map quick access tools' });
     await expect(board).toBeVisible();
 
     const checkLayout = async () => {
       const area = await viewport.boundingBox();
       expect((await inspector.boundingBox()).x - (area.x + area.width)).toBeCloseTo(20);
-      for (const locator of [controls, hint]) {
+      expect((await controls.boundingBox()).y + (await controls.boundingBox()).height).toBeLessThan((await toolbar.boundingBox()).y);
+      for (const locator of [controls, toolbar]) {
         const { x, y, width, height } = await locator.boundingBox();
         expect(x).toBeGreaterThanOrEqual(area.x);
         expect(y).toBeGreaterThanOrEqual(area.y);

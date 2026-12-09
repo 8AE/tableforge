@@ -16,6 +16,7 @@ import {
   isPointNearWall,
   isHexBoard,
   normalizeBackground,
+  defaultGridAppearance,
   normalizeGrid,
   offsetEntity,
   offsetDrawing,
@@ -31,9 +32,13 @@ import {
   wallEndpoints,
 } from '../lib/board';
 
+const hexTokenRingPoints = '50,0 93,25 93,75 50,100 7,75 7,25';
+
 export function BoardCanvas({
   board,
   view,
+  toolbar,
+  toolOptions,
   tool,
   selected,
   setSelected,
@@ -102,7 +107,10 @@ export function BoardCanvas({
   const hexBoard = isHexBoard(board);
   const grid = normalizeGrid(board.grid);
   const gridVisible = view === 'dm' ? grid.visibleToDm : grid.visibleToPlayers;
-  const gridRgb = [1, 3, 5].map((offset) => parseInt(grid.color.slice(offset, offset + 2), 16)).join(', ');
+  const isGm = view === 'dm';
+  const gridRgb = isGm ? null : [1, 3, 5].map((offset) => parseInt(grid.color.slice(offset, offset + 2), 16)).join(', ');
+  const gridGeometry = useMemo(() => gridVisible ? renderBoardGrid(board, isGm) : null,
+    [gridVisible, isGm, board.columns, board.rows, board.tileSize, grid.mode]);
   const scale = zoom;
   const normalizedRotation = ((playerRotation % 360) + 360) % 360;
   const isRotatedSideways = normalizedRotation === 90 || normalizedRotation === 270;
@@ -149,6 +157,16 @@ export function BoardCanvas({
   // One shared, cached scene per lighting-relevant board state (see
   // getLightingScene); unrelated edits like renaming a token reuse it.
   const lightingScene = useMemo(() => getLightingScene(board, tile, view === 'player' ? player : ''), [board, tile, view, player]);
+  const lightMarkers = useMemo(() => {
+    if (!isGm || !lighting.enabled) return null;
+    const visibleSources = new Set(lightingScene.tints.map((light) => light.id));
+    return lighting.lights.filter((light) => visibleSources.has(`source-dim-${light.id}`)).map((light) => (
+      <circle key={light.id} className="light-sconce" cx={light.x * tile} cy={light.y * tile} r="5" />
+    ));
+  }, [isGm, lighting.enabled, lighting.lights, lightingScene, tile]);
+  const lightingOverlay = useMemo(() => lighting.enabled
+    ? renderLightingOverlay(lightingScene, `${board.id}-${lightingScene.key}`, width, height, lighting.darkness, view)
+    : null, [lighting.enabled, lightingScene, board.id, width, height, lighting.darkness, view]);
   const lightingKey = `${board.id}-${lightingScene.key}`;
   const tokenSight = useMemo(() => {
     if (!lighting.enabled) return {};
@@ -618,7 +636,7 @@ export function BoardCanvas({
         const { x, y } = placement.pixelDelta;
         for (const element of drag.previewElements) {
           element.style.translate = `${x}px ${y}px`;
-          if (element.classList.contains('map-token')) element.classList.add('token-dragging');
+          if (element.dataset.dragItem?.startsWith('token:')) element.classList.add('token-dragging');
         }
       }
       return;
@@ -905,19 +923,35 @@ export function BoardCanvas({
   }, tile, grid.mode);
   const liveMarquee = drag?.type === 'marquee' ? marqueeBounds(drag) : null;
 
+  const navigation = showNavigation && (
+    <div className="board-viewport-controls" role="group" aria-label="Board navigation">
+      {!isGm && <span className="board-viewport-hint">Drag to pan · Alt + scroll to zoom</span>}
+      <button className="btn btn-icon btn-sm" type="button" aria-label="Zoom out" title="Zoom out (−)" disabled={zoom <= minimumZoom} onClick={() => zoomAt((current) => current / 1.2)}><Minus size={16} aria-hidden="true" /></button>
+      <button className="btn btn-sm" type="button" aria-label={`Zoom ${Math.round(zoom * 100)} percent. Reset to 100 percent`} title="Reset zoom to 100%" onClick={() => zoomAt(1)}>{Math.round(zoom * 100)}%</button>
+      <button className="btn btn-icon btn-sm" type="button" aria-label="Zoom in" title="Zoom in (+)" disabled={zoom >= maximumZoom} onClick={() => zoomAt((current) => current * 1.2)}><Plus size={16} aria-hidden="true" /></button>
+      <button className="btn btn-icon btn-sm" type="button" aria-label="Fit board to viewport" title="Fit board (0)" onClick={fitBoard}><Scan size={16} aria-hidden="true" /></button>
+    </div>
+  );
+
   return (
     <>
-    {showNavigation && (
-      <div className="board-viewport-controls" role="group" aria-label="Board navigation">
-        <span className="board-viewport-hint">{view === 'player' ? 'Drag to pan · Alt + scroll to zoom' : 'Space + drag to pan · Alt + scroll to zoom'}</span>
-        <button className="btn btn-icon btn-sm" type="button" aria-label="Zoom out" title="Zoom out (−)" disabled={zoom <= minimumZoom} onClick={() => zoomAt((current) => current / 1.2)}><Minus size={16} aria-hidden="true" /></button>
-        <button className="btn btn-sm" type="button" aria-label={`Zoom ${Math.round(zoom * 100)} percent. Reset to 100 percent`} title="Reset zoom to 100%" onClick={() => zoomAt(1)}>{Math.round(zoom * 100)}%</button>
-        <button className="btn btn-icon btn-sm" type="button" aria-label="Zoom in" title="Zoom in (+)" disabled={zoom >= maximumZoom} onClick={() => zoomAt((current) => current * 1.2)}><Plus size={16} aria-hidden="true" /></button>
-        <button className="btn btn-icon btn-sm" type="button" aria-label="Fit board to viewport" title="Fit board (0)" onClick={fitBoard}><Scan size={16} aria-hidden="true" /></button>
+    {isGm ? (
+      <div className="gm-map-chrome">
+        {toolOptions}
+        <div className="gm-map-hud">
+          <ul className="map-legend" aria-label="Map legend">
+            {lighting.enabled && (lightingScene.brightLights.length > 0 || lightingScene.dimLights.length > 0) && <li className="legend-light">Light radius</li>}
+            {lighting.enabled && <li className="legend-fog">Unexplored</li>}
+            {board.tokens.some((token) => token.layer === 'dm') && <li className="legend-dm">DM layer</li>}
+            {board.tokens.some((token) => token.layer === 'player') && <li className="legend-player">Player layer</li>}
+          </ul>
+          {navigation}
+        </div>
+        {toolbar}
       </div>
-    )}
+    ) : navigation}
     <div
-      className={`board-shell ${fitToViewport ? 'board-shell-fit' : ''} ${view === 'player' || tool === 'pan' || spaceHeld ? 'is-pan-ready' : ''} ${isPanning ? 'is-panning' : ''}`}
+      className={`board-shell ${isGm ? 'board-shell-gm' : ''} ${fitToViewport ? 'board-shell-fit' : ''} ${view === 'player' || tool === 'pan' || spaceHeld ? 'is-pan-ready' : ''} ${isPanning ? 'is-panning' : ''}`}
       ref={shellRef}
       tabIndex={0}
       role="region"
@@ -933,21 +967,21 @@ export function BoardCanvas({
       <div className="board-stage" style={{ width: stageWidth, height: stageHeight }}>
         <div
           ref={boardRef}
-          className={`board active-layer-${activeLayer} ${hexBoard ? 'board-hex-grid' : ''} ${gridVisible ? '' : 'board-grid-hidden'} ${fitToViewport ? 'board-fit' : ''}`}
+          className={`board ${isGm ? 'board-gm' : 'board-player'} active-layer-${activeLayer} ${hexBoard ? 'board-hex-grid' : ''} ${gridVisible ? '' : 'board-grid-hidden'} ${fitToViewport ? 'board-fit' : ''}`}
           style={{
             width,
             height,
             '--tile': `${tile}px`,
-            '--grid-color': grid.color,
-            '--grid-base-color': `rgba(${gridRgb}, 0.18)`,
-            '--grid-line-color': `rgba(${gridRgb}, 0.2)`,
-            '--grid-hex-color': `rgba(${gridRgb}, 0.28)`,
-            '--grid-thickness': `${grid.thickness}px`,
+            '--authored-grid-color': isGm && grid.color !== defaultGridAppearance.color ? grid.color : undefined,
+            '--grid-rgb': gridRgb,
+            '--lighting-darkness': isGm ? undefined : lighting.darkness,
+            '--authored-grid-width': !isGm || grid.thickness !== defaultGridAppearance.thickness ? `${grid.thickness}px` : undefined,
             transform: `translate(${rotationOffset.x}px, ${rotationOffset.y}px) rotate(${normalizedRotation}deg) scale(${scale})`,
           }}
           onPointerDown={onBoardPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
+          onDragStart={isGm ? (event) => event.preventDefault() : undefined}
         >
           {background.src && (
             background.type === 'video' ? (
@@ -1006,16 +1040,13 @@ export function BoardCanvas({
               </marker>
               {lighting.enabled && <React.Fragment key={lightingKey}>{renderLightingDefs(lightingScene, lightingKey, width, height, tile)}</React.Fragment>}
             </defs>
-            {gridVisible && renderBoardGrid(board)}
+            {gridGeometry}
             {displayDrawings.map((drawing) => renderDraggedGroupItem('drawing', drawing,
               <CommittedDrawing key={drawing.id} drawing={drawing} tile={tile} gridMode={grid.mode}
                 selected={isSelected('drawing', drawing.id)} motion={boardObjectMotion.drawings[drawing.id]} />
             ))}
             {boardObjectMotion.exiting.drawings.map((drawing) => renderDrawing(drawing, tile, board, false, { className: 'player-object-exit player-svg-motion' }, `exiting-drawing-${drawing.id}`))}
             {drag?.type === 'draw' && <LiveStroke ref={liveStrokeRef} tile={tile} color={drawColor} layer={drawLayer} />}
-            {view === 'dm' && displayWalls.filter((wall) => !['dungeon-scrawl', 'inkarnate'].includes(wall.source) || activeLayer === 'walls' || isSelected('wall', wall.id)).map((wall) => renderDraggedGroupItem('wall', wall, renderLightingWall(wall, tile, selected, false, isSelected('wall', wall.id))))}
-            {displayDoors.map((door) => renderDraggedGroupItem('door', door, renderDoor(door, tile, view, isSelected('door', door.id), boardObjectMotion.doors[door.id])))}
-            {boardObjectMotion.exiting.doors.map((door) => renderDoor(door, tile, view, false, { className: 'player-object-exit player-door-motion' }, `exiting-door-${door.id}`))}
             {liveMarquee && (
               <rect
                 className="marquee-selection"
@@ -1025,9 +1056,14 @@ export function BoardCanvas({
                 height={liveMarquee.h * tile}
               />
             )}
-            {view === 'player' && board.liveMeasurement && renderLiveShape({ type: 'ruler', ...board.liveMeasurement }, tile, board)}
             {liveShape && renderLiveShape(liveShape, tile, board)}
-            {lighting.enabled && <React.Fragment key={lightingKey}>{renderLightingOverlay(lightingScene, lightingKey, width, height, lighting.darkness, view)}</React.Fragment>}
+            {isGm && <React.Fragment key={lightingKey}>{lightingOverlay}</React.Fragment>}
+            {lightMarkers}
+            {view === 'dm' && displayWalls.filter((wall) => !['dungeon-scrawl', 'inkarnate'].includes(wall.source) || activeLayer === 'walls' || isSelected('wall', wall.id)).map((wall) => renderDraggedGroupItem('wall', wall, renderLightingWall(wall, tile, selected, false, isSelected('wall', wall.id))))}
+            {displayDoors.map((door) => renderDraggedGroupItem('door', door, renderDoor(door, tile, view, isSelected('door', door.id), boardObjectMotion.doors[door.id])))}
+            {boardObjectMotion.exiting.doors.map((door) => renderDoor(door, tile, view, false, { className: 'player-object-exit player-door-motion' }, `exiting-door-${door.id}`))}
+            {view === 'player' && board.liveMeasurement && renderLiveShape({ type: 'ruler', ...board.liveMeasurement }, tile, board)}
+            {!isGm && <React.Fragment key={lightingKey}>{lightingOverlay}</React.Fragment>}
           </svg>
           {lighting.enabled && view === 'player' && lightingScene.ambient === 'dark' && (
             // Darkvision sees darkness only in shades of grey. A separate layer so
@@ -1084,15 +1120,17 @@ export function BoardCanvas({
               );
             }
             const invisibleClass = token.invisible ? 'token-invisible' : '';
-            return (
+            const hasHexFrame = isGm && isHexToken;
+            const tokenSelected = isSelected('token', token.id);
+            const tokenButton = (
             <button
               key={token.exiting ? `exiting-token-${token.id}` : token.id}
-              className={`map-token token-${token.layer} ${token.image && !isVehicle ? 'token-image' : ''} ${isVehicle ? 'vehicle-token' : ''} ${isHexToken ? 'hex50-token' : ''} ${isVehicle && view === 'player' ? 'vehicle-token-player' : ''} ${vehicleImage && isVehicle ? 'has-vehicle-image' : ''} ${!token.visible ? 'token-hidden' : ''} ${isSelected('token', token.id) ? 'selected' : ''} ${lightClass} ${invisibleClass} ${motion.className || ''}`}
-              data-drag-item={view === 'dm' ? `token:${token.id}` : undefined}
+              className={`map-token token-${token.layer} ${token.image && !isVehicle ? 'token-image' : ''} ${isVehicle ? 'vehicle-token' : ''} ${isHexToken ? 'hex50-token' : ''} ${isVehicle && view === 'player' ? 'vehicle-token-player' : ''} ${vehicleImage && isVehicle ? 'has-vehicle-image' : ''} ${!token.visible ? 'token-hidden' : ''} ${tokenSelected ? 'selected' : ''} ${lightClass} ${invisibleClass} ${motion.className || ''}`}
+              data-drag-item={isGm && !hasHexFrame ? `token:${token.id}` : undefined}
               data-light={sight?.level}
               style={{
-                left: tokenBox.left,
-                top: tokenBox.top,
+                left: hasHexFrame ? 0 : tokenBox.left,
+                top: hasHexFrame ? 0 : tokenBox.top,
                 width: tokenBox.width,
                 height: tokenBox.height,
                 backgroundColor: token.image || isVehicle ? 'transparent' : token.color,
@@ -1130,6 +1168,23 @@ export function BoardCanvas({
                 </>
               ) : fullImage ? <img decoding="async" src={thumbnail || fullImage} onError={fallBackToFullImage} alt="" draggable="false" /> : <span className="token-label">{token.label}</span>}
             </button>
+            );
+            if (!hasHexFrame) return tokenButton;
+            return (
+              <div key={token.id} className={`hex-token-frame ${token.visible ? '' : 'token-hidden'}`}
+                style={tokenBox} data-drag-item={`token:${token.id}`}>
+                <svg className="hex-token-rings" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                  {tokenSelected && <polygon className="hex-token-gap" points={hexTokenRingPoints} />}
+                  <polygon className="hex-token-outer" points={hexTokenRingPoints} />
+                  <polygon className="hex-token-inner" points={hexTokenRingPoints} />
+                </svg>
+                {tokenSelected && (
+                  <svg className="hex-token-selection" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                    <polygon points={hexTokenRingPoints} />
+                  </svg>
+                )}
+                {tokenButton}
+              </div>
             );
           })}
           {tokenPrompt && (
@@ -1231,7 +1286,7 @@ function nearestDoorEdge(localX, localY, cell) {
   ].sort((a, b) => a.distance - b.distance)[0];
 }
 
-function renderBoardGrid(board) {
+function renderBoardGrid(board, isGm) {
   if (isHexBoard(board)) {
     const cells = [];
     for (let y = -1; y <= board.rows; y += 1) {
@@ -1241,7 +1296,12 @@ function renderBoardGrid(board) {
     }
     return <g className="hex-grid-layer">{cells}</g>;
   }
-  return null;
+  if (!isGm) return null;
+  const { rows, columns, tileSize: tile } = board;
+  const lines = [];
+  for (let x = 0; x < columns; x += 1) lines.push(`M${x * tile},0v${rows * tile}`);
+  for (let y = 0; y < rows; y += 1) lines.push(`M0,${y * tile}h${columns * tile}`);
+  return <path className="square-grid-lines" d={lines.join(' ')} />;
 }
 
 // Leave room for the 250 ms project save debounce to fire during a drag.
@@ -1456,12 +1516,32 @@ function renderDoor(door, tile, view, isSelected = false, motion = {}, keyOverri
   const [start, end] = door.lightingSegment || [[0, 0], [0, 0]];
   const dx = end[0] - start[0], dy = end[1] - start[1];
   const rotation = dx || dy ? Math.atan2(dy, dx) * 180 / Math.PI : door.edge?.orientation === 'v' ? 90 : 0;
-  const doorWidth = door.source === 'dungeon-scrawl' ? Math.max(10, Math.hypot(dx, dy) * tile) : 26;
+  const hasSegment = dx !== 0 || dy !== 0;
+  const doorWidth = (view === 'dm' && hasSegment) || door.source === 'dungeon-scrawl'
+    ? Math.max(10, Math.hypot(dx, dy) * tile)
+    : 26;
+  const hinge = -doorWidth / 2;
+  const openAngle = 28;
+  const openRadians = openAngle * Math.PI / 180;
   return (
-    <g key={keyOverride || `door-${door.id}`} className={`door-icon door-${isLocked ? 'locked' : door.state} ${isSelected ? 'selected-door' : ''} ${motion.className || ''}`} style={motion.style} transform={`translate(${x} ${y}) rotate(${isOpen ? rotation + 28 : rotation})`}>
+    <g key={keyOverride || `door-${door.id}`} className={`door-icon door-${isLocked ? 'locked' : door.state} ${isSelected ? 'selected-door' : ''} ${motion.className || ''}`} style={motion.style} transform={`translate(${x} ${y}) rotate(${isOpen && view === 'player' ? rotation + 28 : rotation})`}>
       <title>{isLocked && view === 'player' ? 'Locked' : `Door: ${door.state}`}</title>
-      <rect x={-doorWidth / 2} y="-5" width={doorWidth} height="10" rx="3" />
-      <circle cx={doorWidth / 2 - 5} cy="0" r="2.2" />
+      {view === 'dm' ? (
+        <>
+          <line className="door-leaf" x1={hinge} x2={doorWidth / 2} y1="0" y2="0"
+            transform={isOpen ? `rotate(${openAngle} ${hinge} 0)` : undefined} />
+          {isOpen && (
+            <path className="door-swing"
+              d={`M${doorWidth / 2},0 A${doorWidth},${doorWidth} 0 0 1 ${hinge + doorWidth * Math.cos(openRadians)},${doorWidth * Math.sin(openRadians)}`} />
+          )}
+          <path className="door-jamb" d={`M${-doorWidth / 2},-5v10 M${doorWidth / 2},-5v10`} />
+        </>
+      ) : (
+        <>
+          <rect x={-doorWidth / 2} y="-5" width={doorWidth} height="10" rx="3" />
+          <circle cx={doorWidth / 2 - 5} cy="0" r="2.2" />
+        </>
+      )}
     </g>
   );
 }
@@ -1685,12 +1765,21 @@ function renderLightingDefs(scene, key, width, height, tile) {
 // Darkvision in darkness is dim *and* colourless.
 function renderLightingOverlay(scene, boardId, width, height, darkness, view) {
   const dimShade = Math.min(0.6, darkness * 0.52);
+  const isGm = view === 'dm';
+  const fog = <rect className="lighting-darkness" x="0" y="0" width={width} height={height} mask={`url(#shade-dark-${boardId})`} />;
   return (
-    <g className={view === 'dm' ? 'lighting-preview' : 'lighting-player'} data-ambient={scene.ambient}>
-      {scene.tints.map((light) => <polygon key={`tint-${light.id}`} className="lighting-tint" points={light.points} fill={light.color} opacity={light.intensity * 0.18} />)}
-      <rect className="lighting-dim" x="0" y="0" width={width} height={height} fill={`rgba(0, 0, 0, ${dimShade})`} mask={`url(#shade-dim-${boardId})`} />
-      <rect className="lighting-darkness" x="0" y="0" width={width} height={height} fill={`rgba(0, 0, 0, ${darkness})`} mask={`url(#shade-dark-${boardId})`} />
-    </g>
+    <>
+      <g className={isGm ? 'lighting-preview' : 'lighting-player'} data-ambient={scene.ambient}>
+        {scene.tints.map((light) => <polygon key={`tint-${light.id}`} className="lighting-tint" points={light.points} fill={light.color} opacity={light.intensity * 0.18} />)}
+        <rect className="lighting-dim" x="0" y="0" width={width} height={height} fill={`rgba(0, 0, 0, ${dimShade})`} mask={`url(#shade-dim-${boardId})`} />
+        {!isGm && fog}
+      </g>
+      {isGm && <>
+        {fog}
+        {scene.dimLights.map((light) => <polygon key={light.id} className="light-radius-ring dim-ring" points={light.points} />)}
+        {scene.brightLights.map((light) => <polygon key={light.id} className="light-radius-ring bright-ring" points={light.points} />)}
+      </>}
+    </>
   );
 }
 
