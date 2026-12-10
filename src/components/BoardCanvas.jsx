@@ -971,7 +971,7 @@ export function BoardCanvas({
             width,
             height,
             '--tile': `${tile}px`,
-            '--authored-grid-color': grid.color !== defaultGridAppearance.color ? grid.color : undefined,
+            '--authored-grid-color': grid.color || undefined,
             '--zoom': scale,
             '--lighting-darkness': isGm ? undefined : lighting.darkness,
             '--authored-grid-width': !isGm || grid.thickness !== defaultGridAppearance.thickness ? `${grid.thickness}px` : undefined,

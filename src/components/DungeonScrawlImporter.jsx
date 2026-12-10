@@ -37,7 +37,9 @@ export function DungeonScrawlImporter({ onImport, onClose, createCampaign = fals
   const chooseFile = async (file) => {
     if (!file || busy) return;
     setError('');
+    // Clear the old map and its preview together; the preview must never outlive its map.
     setDocument(null);
+    setPreview('');
     setFileName(file.name);
     if (!/\.ds$/i.test(file.name)) { setError('Choose a Dungeon Scrawl save file ending in .ds.'); return; }
     if (file.size > MAX_DS_BYTES) { setError('Choose a .ds file smaller than 50 MB.'); return; }
@@ -105,7 +107,7 @@ export function DungeonScrawlImporter({ onImport, onClose, createCampaign = fals
             {error && <p id="scrawl-file-error" className="form-error" role="alert">{error}</p>}
             <p className="map-import-status" role="status" aria-live="polite">{status}</p>
             {document?.maps.filter((item) => item.error).map((item) => <p className="form-error" key={item.id}>{item.name}: {item.error}</p>)}
-            {preview && <div className="map-import-preview scrawl-preview"><img decoding="async" src={preview} alt={`Preview of ${map.name}`} />
+            {map && preview && <div className="map-import-preview scrawl-preview"><img decoding="async" src={preview} alt={`Preview of ${map.name}`} />
               {map.doors.length > 0 && <svg viewBox={`0 0 ${map.columns} ${map.rows}`} aria-hidden="true">{map.doors.map((door, i) => <line key={i} x1={door.lightingSegment[0][0]} y1={door.lightingSegment[0][1]} x2={door.lightingSegment[1][0]} y2={door.lightingSegment[1][1]} stroke="#ad783b" strokeWidth="0.15" />)}</svg>}
             </div>}
             {map && !map.error && <p className="map-import-stats">{map.columns} × {map.rows} cells · {countLabel(map.walls.length, 'wall')} · {countLabel(map.doors.length, 'door')} · {countLabel(map.lights.length, 'light')} · {countLabel(map.imageCount, 'embedded image')}</p>}

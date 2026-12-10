@@ -233,12 +233,6 @@ label {
   background: var(--selected);
 }
 
-.fiveetools-map-option input {
-  width: auto;
-  min-height: auto;
-  margin: 0;
-}
-
 .fiveetools-map-option strong,
 .fiveetools-map-option small {
   display: block;
@@ -311,7 +305,6 @@ label {
 .import-feedback p { margin: 8px 0; }
 .import-feedback small { display: block; }
 .fiveetools-region-option { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
-.fiveetools-region-option input { width: auto; }
 .asset-feedback-toast { position: fixed; bottom: 20px; right: 20px; width: min(460px, calc(100vw - 40px)); z-index: 10000; }
 .asset-feedback-toast .import-feedback { padding-top: 32px; box-shadow: var(--shadow-md); }
 .asset-feedback-dismiss { position: absolute; right: 8px; top: 16px; }
