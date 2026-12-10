@@ -655,6 +655,7 @@ label {
 .project-sidebar-section span:first-child,
 .project-board-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .project-sidebar-section span:last-child { flex: none; }
+.project-sidebar-footer { margin-top: auto; }
 .project-board-list { overflow-y: auto; scrollbar-width: thin; }
 .project-board-row {
   position: relative;

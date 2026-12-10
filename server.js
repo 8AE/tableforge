@@ -253,6 +253,15 @@ async function readJson(file, fallback) {
   }
 }
 
+async function readSettingsFile() {
+  try {
+    const contents = await fs.readFile(settingsFile, 'utf8');
+    return JSON.parse(contents.replace(/^\uFEFF/, ''));
+  } catch {
+    return null;
+  }
+}
+
 async function syncDirectory(directory) {
   try {
     const handle = await fs.open(directory, 'r');
@@ -666,28 +675,28 @@ app.get('/api/players', (_request, response) => {
 
 app.get('/api/settings', async (_request, response, next) => {
   try {
-    response.set('Cache-Control', 'no-store').json(normalizeSettings(await readJson(settingsFile, null)));
+    response.set('Cache-Control', 'no-store').json(normalizeSettings(await readSettingsFile()));
   } catch (error) {
     next(error);
   }
 });
 
 // Only the fields that are sent change, so two windows saving different settings do not undo each other.
-app.put('/api/settings', async (request, response, next) => {
+app.put('/api/settings', async (request, response) => {
   const body = request.body;
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return response.status(400).json({ error: 'Expected a settings object.' });
   }
   const write = settingsWrites.then(async () => {
-    const merged = mergeSettings(await readJson(settingsFile, null), body);
+    const merged = mergeSettings(await readSettingsFile(), body);
     await writeJsonAtomic(settingsFile, merged);
     return merged;
   });
   settingsWrites = write.catch(() => {});
   try {
     response.json(await write);
-  } catch (error) {
-    next(error);
+  } catch {
+    response.status(500).json({ error: 'Settings could not be saved on this computer.' });
   }
 });
 
@@ -1195,9 +1204,11 @@ app.use((_request, response) => {
   response.set('Cache-Control', 'no-cache').sendFile(path.join(distDir, 'index.html'));
 });
 
-app.listen(port, host, () => {
-  console.log(`Tableforge host running on http://${host}:${port}`);
+const server = app.listen(port, host, (error) => {
+  if (error) throw error;
+  const { port: listeningPort } = server.address();
+  console.log(`Tableforge host running on http://${host}:${listeningPort}`);
   if (process.send) {
-    process.send({ type: 'ready', port, host, dataDir });
+    process.send({ type: 'ready', port: listeningPort, host, dataDir });
   }
 });

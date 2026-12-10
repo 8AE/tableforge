@@ -523,6 +523,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
       next.tileSize = 56;
       next.name = `Hex Board ${state.boards.length + 1}`;
     }
+    setIsSettingsOpen(false);
     setState((current) => ({ ...current, boards: [...current.boards, next], activeBoardId: next.id }));
   };
 
@@ -535,6 +536,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
       tokens: sourceBoard.tokens.map((token) => ({ ...token, id: uid('token') })),
       drawings: sourceBoard.drawings.map((drawing) => ({ ...drawing, id: uid('drawing') })),
     };
+    setIsSettingsOpen(false);
     setState((current) => ({ ...current, boards: [...current.boards, next], activeBoardId: next.id }));
   };
 

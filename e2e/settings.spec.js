@@ -20,7 +20,7 @@ async function openSettings(page, project) {
   await page.goto('/');
   await page.getByRole('button', { name: project.name, exact: true }).click();
   await expect(page.locator('.board')).toBeVisible();
-  await page.getByRole('navigation', { name: 'Project actions' }).getByRole('button', { name: 'Settings' }).press('Enter');
+  await page.getByRole('navigation', { name: 'App settings' }).getByRole('button', { name: 'Settings' }).press('Enter');
   await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
 }
 
@@ -29,7 +29,7 @@ test('Settings opens from the sidebar, replaces the board, and a board row bring
   await page.emulateMedia({ colorScheme: 'light' });
   await openSettings(page, project);
   await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeFocused();
-  const nav = page.getByRole('navigation', { name: 'Project actions' }).getByRole('button', { name: 'Settings' });
+  const nav = page.getByRole('navigation', { name: 'App settings' }).getByRole('button', { name: 'Settings' });
   await expect(nav).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('.board')).toBeHidden();
   await expect(page.getByRole('group', { name: 'Theme' })).toBeVisible();
@@ -51,6 +51,35 @@ test('Settings opens from the sidebar, replaces the board, and a board row bring
   await expect(boardRow).toBeFocused();
   await expect(page.locator('.settings-screen')).toHaveCount(0);
   await expect(nav).not.toHaveAttribute('aria-current', 'page');
+});
+
+test('Settings is available when the sidebar is collapsed', async ({ page, request }) => {
+  const project = await openProject(page, request, 'Settings collapsed sidebar');
+  await openSettings(page, project);
+  await page.getByRole('button', { name: 'Hide sidebar' }).click();
+  const settings = page.getByRole('navigation', { name: 'App settings' }).getByRole('button', { name: 'Settings' });
+  await expect(settings).toBeVisible();
+  await expect(settings).toHaveAttribute('title', 'Settings');
+  await expect(settings).toHaveAttribute('aria-current', 'page');
+});
+
+test('adding or duplicating a board closes Settings and shows that board', async ({ page, request }) => {
+  const project = await openProject(page, request, 'Settings board actions');
+  await openSettings(page, project);
+  const boards = page.getByRole('navigation', { name: 'Boards' });
+  await page.getByLabel('Add new board', { exact: true }).click();
+  await page.getByRole('button', { name: '5 ft Square Board' }).click();
+  await expect(page.locator('.settings-screen')).toHaveCount(0);
+  await expect(page.locator('.board')).toBeVisible();
+  await expect(boards.getByRole('button', { name: 'Board 2', exact: true })).toHaveAttribute('aria-current', 'true');
+
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
+  await boards.getByLabel('Actions for Blackstone Crossing', { exact: true }).click();
+  await page.getByRole('button', { name: 'Duplicate board' }).click();
+  await expect(page.locator('.settings-screen')).toHaveCount(0);
+  await expect(page.locator('.board')).toBeVisible();
+  await expect(boards.getByRole('button', { name: 'Blackstone Crossing Copy', exact: true })).toHaveAttribute('aria-current', 'true');
 });
 
 test('the copy button writes the address and announces success', async ({ page, request }) => {
@@ -104,7 +133,7 @@ test('the theme picker switches the app, survives a reload, and System follows t
   await page.reload();
   await expect(page.locator('body')).toHaveClass(/dark/);
   await page.getByRole('button', { name: project.name, exact: true }).click();
-  await page.getByRole('navigation', { name: 'Project actions' }).getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('navigation', { name: 'App settings' }).getByRole('button', { name: 'Settings' }).click();
   await expect(page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: 'Dark' })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: 'Light' }).click();
   await expect(page.locator('body')).toHaveClass(/light/);

@@ -60,7 +60,6 @@ export function ProjectSidebar({
         </SidebarMenu>
         <button type="button" className="project-nav-row" onClick={onLibrary}><Library size={16} /><span>Token library</span></button>
         <button type="button" className="project-nav-row" onClick={onShortcuts}><Keyboard size={16} /><span>Keyboard shortcuts</span></button>
-        <button type="button" className="project-nav-row" aria-current={settingsOpen ? 'page' : undefined} onClick={onOpenSettings}><Settings size={16} /><span>Settings</span></button>
       </nav>
       <div className="project-sidebar-section"><span title={name}>{name}</span><span>{boards.length} {boards.length === 1 ? 'board' : 'boards'}</span></div>
       <nav className="project-board-list" aria-label="Boards" hidden={collapsed}>
@@ -106,6 +105,9 @@ export function ProjectSidebar({
             </div>
           );
         })}
+      </nav>
+      <nav className="project-sidebar-footer" aria-label="App settings">
+          <button type="button" className="project-nav-row" aria-label="Settings" title="Settings" aria-current={settingsOpen ? 'page' : undefined} onClick={onOpenSettings}><Settings size={16} /><span>Settings</span></button>
       </nav>
     </aside>
   );

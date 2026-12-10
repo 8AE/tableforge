@@ -85,6 +85,12 @@
   gap: 16px;
 }
 
+label.settings-row {
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 400;
+}
+
 .settings-row > :first-child { min-width: 0; }
 .settings-row .segmented, .settings-row .toggle { flex: none; }
 
