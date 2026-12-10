@@ -23,7 +23,7 @@ Tableforge is a virtual tabletop for Dungeons & Dragons that runs in the browser
 
 **Lighting and vision (D&D 5e)**
 - Set a world light level (bright, dim or darkness), then add carried lights, placed lights, cone lights and magical darkness.
-- Walls and closed doors block light and sight. Wall overlays are visible only to the GM. The player view still shows door icons.
+- Walls and closed doors block light and sight. Wall overlays are visible only to the GM. Players see door icons unless lighting is on and fog or darkness blocks the party's view.
 - Give tokens darkvision, blindsight, truesight, Devil's Sight or tremorsense.
 - The player screen is shaded by what the party can actually see, and **Party vision** chooses which tokens they see through.
 

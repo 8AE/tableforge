@@ -167,10 +167,11 @@ for (const enabled of [false, true]) {
   test(`player walls are hidden with lighting ${enabled ? 'on' : 'off'}`, async ({ page, request }) => {
     const project = await openScene(request, `Player walls with lighting ${enabled ? 'on' : 'off'}`, (board) => {
       board.background = { ...board.background, src: art, opacity: 1, fitToBoard: true };
+      board.grid = { ...board.grid, visibleToPlayers: false };
       board.lighting = {
         ...board.lighting, enabled, ambient: 'bright',
         walls: [
-          wall('w', 10, 1, 11, 12),
+          wall('w', 10, 1, 10, 12),
           { ...wall('ds', 4, 1, 4, 12), source: 'dungeon-scrawl' },
           { ...wall('ink', 16, 1, 16, 12), source: 'inkarnate' },
         ],
@@ -188,11 +189,26 @@ for (const enabled of [false, true]) {
     await expect(player.locator('.lighting-player')).toHaveCount(enabled ? 1 : 0);
     await expect(player.locator('.player-walls, .player-wall-line, .player-wall-halo, .lighting-wall')).toHaveCount(0);
 
+    if (!enabled) {
+      for (const colorScheme of ['light', 'dark']) {
+        await page.emulateMedia({ colorScheme });
+        await expect(async () => {
+          const board = await player.boundingBox();
+          // Cross the wall at column 10, halfway down row 3, clear of doors and tokens.
+          const x = board.x + 10 * board.width / 20;
+          const y = board.y + 3.5 * board.height / 14;
+          const row = await pixels(page, Array.from({ length: 41 }, (_, i) => [x - 20 + i, y]));
+          expect(row, colorScheme).toEqual(Array.from({ length: 41 }, () => [30, 60, 200]));
+        }).toPass({ timeout: 5000 });
+      }
+    }
+
     await page.goto('/');
     await page.getByRole('button', { name: project.name, exact: true }).click();
     const gmWalls = page.locator('.board-gm .lighting-wall line:not(.wall-halo)');
     await expect(gmWalls).toHaveCount(1);
-    await expect(gmWalls.first()).toBeVisible();
+    const wallHeight = await gmWalls.first().evaluate(line => line.getBoundingClientRect().height);
+    expect(wallHeight).toBeGreaterThan(50);
   });
 }
 
