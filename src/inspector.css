@@ -327,7 +327,12 @@ body.dark .tok-dark-text .tok-face { color: var(--tok-inner); }
   color: var(--ink3-fill);
 }
 
+/* Rows scrolled out of view skip paint. Every board change (each token drag
+   frame, for example) re-layerizes the whole page, and with hundreds of
+   painted rows that work dominated drag frames on slow CPUs. */
 .lrow {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 40px;
   position: relative;
   display: flex;
   align-items: center;
@@ -410,11 +415,10 @@ body.dark .tok-dark-text .tok-face { color: var(--tok-inner); }
 .lrow > .btn-icon { flex: none; }
 .lrow > .btn-icon:not(.btn-danger) { color: var(--ink3); }
 .lrow:is(.lrow-selected, :hover) > .btn-icon:not(.btn-danger) { color: var(--ink3-fill); }
-.lrow-delete { opacity: 0; pointer-events: none; }
-.lrow:is(:hover, :focus-within) .lrow-delete { opacity: 1; pointer-events: auto; }
-
-@media (hover: none) {
-  .lrow-delete { opacity: 1; pointer-events: auto; }
+/* Hidden with transparent colours, not opacity: 0. A row of opacity: 0
+   buttons cost a page layout on every token drag frame. It stays focusable. */
+@media (hover: hover) {
+  .lrow:not(:hover, :focus-within) .lrow-delete { pointer-events: none; border-color: transparent; background: transparent; color: transparent; }
 }
 
 .inspector-footer {
