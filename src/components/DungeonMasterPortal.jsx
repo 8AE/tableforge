@@ -33,6 +33,7 @@ import { BoardCanvas } from './BoardCanvas';
 import { ToolGrid, toolByKey } from './ToolGrid';
 import { GridSettings } from './GridSettings';
 import { KeyboardShortcutsDialog } from './KeyboardShortcutsDialog';
+import { DecimalInput } from './DecimalInput';
 import { DialogHeader } from './Dialog';
 import { FiveEToolsMapImporter } from './FiveEToolsMapImporter';
 import { Panel } from './Panel';
@@ -90,6 +91,22 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
   const MapImporter = mapImportKind === 'inkarnate' ? InkarnateImporter : DungeonScrawlImporter;
   const [isFiveEToolsMapImportOpen, setIsFiveEToolsMapImportOpen] = useState(false);
   const [isBackgroundPickerOpen, setIsBackgroundPickerOpen] = useState(false);
+  const backgroundPickerRef = useRef(null);
+  const backgroundPickerToggleRef = useRef(null);
+  const closeBackgroundPicker = (focusToggle) => {
+    setIsBackgroundPickerOpen(false);
+    if (focusToggle) backgroundPickerToggleRef.current?.focus();
+  };
+  // An outside click closes the background picker without changing anything.
+  useEffect(() => {
+    if (!isBackgroundPickerOpen) return undefined;
+    const onPointerDown = (event) => {
+      if (backgroundPickerRef.current?.contains(event.target) || backgroundPickerToggleRef.current?.contains(event.target)) return;
+      setIsBackgroundPickerOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [isBackgroundPickerOpen]);
   const [boardDeleteTarget, setBoardDeleteTarget] = useState(null);
   const [boardDeleteError, setBoardDeleteError] = useState('');
   const board = getBoard(state, state.activeBoardId);
@@ -1181,16 +1198,21 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
                     <input type="file" accept="image/*,video/mp4,video/webm,video/quicktime" onChange={(event) => uploadAssetForUse(event, 'map', useAssetAsMap)} />
                   </label>
                   {backgroundAssets.length > 0 && (
-                    <button type="button" className="btn btn-secondary btn-sm" aria-expanded={isBackgroundPickerOpen} aria-controls="background-asset-picker" onClick={() => setIsBackgroundPickerOpen(!isBackgroundPickerOpen)}>
+                    <button ref={backgroundPickerToggleRef} type="button" className="btn btn-secondary btn-sm" aria-expanded={isBackgroundPickerOpen} aria-controls="background-asset-picker" onClick={() => setIsBackgroundPickerOpen(!isBackgroundPickerOpen)}
+                      onKeyDown={(event) => { if (event.key === 'Escape' && isBackgroundPickerOpen) { event.preventDefault(); closeBackgroundPicker(true); } }}>
                       <FolderOpen size={14} /> Choose from Project Assets
                     </button>
                   )}
                 </div>
                 {isBackgroundPickerOpen && backgroundAssets.length > 0 && (
-                  <ul id="background-asset-picker" className="background-picker" aria-label="Project backgrounds">
+                  <ul ref={backgroundPickerRef} id="background-asset-picker" className="background-picker" aria-label="Project backgrounds" onKeyDown={(event) => {
+                    if (event.key !== 'Escape') return;
+                    event.preventDefault();
+                    closeBackgroundPicker(true);
+                  }}>
                     {backgroundAssets.map((asset) => (
                       <li key={asset.id}>
-                        <button type="button" className="background-picker-option" aria-pressed={asset.path === board.background.src} title={`Use ${asset.name} as the active board background`} onClick={() => useAssetAsMap(asset)}>
+                        <button type="button" className="background-picker-option" aria-pressed={asset.path === board.background.src} title={`Use ${asset.name} as the active board background`} onClick={() => { useAssetAsMap(asset); closeBackgroundPicker(true); }}>
                           <span className="background-thumb">
                             {asset.type === 'video' ? <video src={asset.path} muted playsInline preload="metadata" /> : <img decoding="async" loading="lazy" src={asset.thumbnail || asset.path} onError={(event) => { if (event.currentTarget.getAttribute('src') !== asset.path) event.currentTarget.src = asset.path; }} alt="" />}
                           </span>
@@ -1231,11 +1253,11 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
                 <div className="split">
                   <label>
                     Scale
-                    <input type="number" step="0.05" min="0.1" max="5" value={board.background.scale} onChange={(event) => updateBackground({ scale: Number(event.target.value) })} disabled={Boolean(board.background.fitToBoard)} />
+                    <DecimalInput step="0.05" min="0.1" max="5" value={board.background.scale} onValueChange={(scale) => updateBackground({ scale })} disabled={Boolean(board.background.fitToBoard)} />
                   </label>
                   <label>
                     Opacity
-                    <input type="number" step="0.05" min="0" max="1" value={board.background.opacity} onChange={(event) => updateBackground({ opacity: Number(event.target.value) })} />
+                    <DecimalInput step="0.05" min="0" max="1" value={board.background.opacity} onValueChange={(opacity) => updateBackground({ opacity })} />
                   </label>
                 </div>
                 <div className="split">

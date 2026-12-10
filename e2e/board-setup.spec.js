@@ -46,11 +46,12 @@ test('board settings and the background layer keep every control', async ({ page
   const option = picker.getByRole('button', { name: new RegExp(asset.name) });
   await expect(option).toHaveAttribute('aria-pressed', 'false');
   await option.click();
-  await expect(option).toHaveAttribute('aria-pressed', 'true');
+  // A pick applies at once and closes the picker.
+  await expect(picker).toHaveCount(0);
+  await expect(choose).toHaveAttribute('aria-expanded', 'false');
+  await expect(choose).toBeFocused();
   await expect.poll(async () => (await savedBoard(request, project.id)).background.src).toBe(asset.path);
   await expect(panel.locator('.inspector-background-asset')).toContainText(asset.name);
-  await choose.click();
-  await expect(picker).toHaveCount(0);
 
   const fit = panel.getByLabel('Fit background to board');
   await fit.check();
@@ -59,8 +60,18 @@ test('board settings and the background layer keep every control', async ({ page
   await expect(panel.getByText('Turn off Fit to set scale and offsets.')).toBeVisible();
   await fit.uncheck();
   await expect(panel.getByText('Turn off Fit to set scale and offsets.')).toHaveCount(0);
+  // Raw while typing, two decimals on Enter, blur or a step.
   await panel.getByLabel('Scale').fill('1.5');
+  await expect(panel.getByLabel('Scale')).toHaveValue('1.5');
+  await panel.getByLabel('Scale').press('Enter');
+  await expect(panel.getByLabel('Scale')).toHaveValue('1.50');
+  await panel.getByLabel('Opacity').fill('0.75');
+  await expect(panel.getByLabel('Opacity')).toHaveValue('0.75');
+  await panel.getByLabel('Opacity').press('ArrowUp');
+  await expect(panel.getByLabel('Opacity')).toHaveValue('0.80');
   await panel.getByLabel('Opacity').fill('0.8');
+  await panel.getByLabel('Opacity').blur();
+  await expect(panel.getByLabel('Opacity')).toHaveValue('0.80');
   await panel.getByLabel('X offset').fill('12');
   await panel.getByLabel('Y offset').fill('-6');
   await expect.poll(async () => {
@@ -111,4 +122,66 @@ test('grid appearance, lighting and light sources stay reachable in their sectio
   await card.nth(0).getByRole('button', { name: 'Remove' }).click();
   await expect(card).toHaveCount(1);
   await expect.poll(async () => (await savedBoard(request, project.id)).lighting.lights.map((light) => light.kind)).toEqual(['darkness']);
+});
+
+test('the background picker closes on Escape or an outside click without changing the background', async ({ page, request }) => {
+  const { project, asset } = await openBoardSetup(page, request, 'Board setup picker');
+  const panel = setup(page);
+  const choose = panel.getByRole('button', { name: 'Choose from Project Assets' });
+  const picker = panel.getByRole('list', { name: 'Project backgrounds' });
+  await choose.click();
+  await picker.getByRole('button', { name: new RegExp(asset.name) }).focus();
+  await page.keyboard.press('Escape');
+  await expect(picker).toHaveCount(0);
+  await expect(choose).toBeFocused();
+  await choose.click();
+  await expect(picker).toBeVisible();
+  await page.mouse.click(5, 300);
+  await expect(picker).toHaveCount(0);
+  expect((await savedBoard(request, project.id)).background.src).toBe('');
+});
+
+test('a grid with no colour of its own follows the theme in both themes; a chosen colour wins', async ({ page, request }) => {
+  const { project } = await openBoardSetup(page, request, 'Board setup grid theme');
+  const board = project.state.boards[0];
+  // An older save stored the old default as though it were chosen; it reads as unset.
+  board.grid = { ...board.grid, color: '#f5f3ed', visibleToDm: true };
+  project.updatedAt = new Date(Date.now() + 1000).toISOString();
+  expect((await request.put('/api/projects/' + project.id, { data: project })).ok()).toBe(true);
+  await page.reload();
+  await page.getByRole('button', { name: project.name, exact: true }).click().catch(() => {});
+  await expect(page.locator('.board')).toBeVisible();
+  const lines = page.locator('.board-gm .square-grid-lines').first();
+  const themeGrid = () => page.evaluate(() => {
+    const probe = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    const board = document.querySelector('.board-gm');
+    probe.style.stroke = 'var(--ov-grid)';
+    board.querySelector('svg').append(probe);
+    const value = getComputedStyle(probe).stroke;
+    probe.remove();
+    return value;
+  });
+  for (const colorScheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme });
+    await expect(page.locator('body')).toHaveClass(new RegExp(colorScheme));
+    const expected = await themeGrid();
+    expect(expected).toBe(colorScheme === 'light' ? 'rgba(13, 13, 13, 0.09)' : 'rgba(255, 255, 255, 0.07)');
+    await expect(lines).toHaveCSS('stroke', expected);
+  }
+  await page.getByRole('tab', { name: 'Board setup' }).click();
+  const panel = setup(page);
+  await panel.getByRole('button', { name: 'Grid appearance' }).click();
+  await expect(panel.getByLabel('Grid color hex')).toHaveValue('');
+  await expect(panel.getByLabel('Grid color hex')).toHaveAttribute('placeholder', 'Theme');
+  await panel.getByLabel('Grid color hex').fill('#336699');
+  await panel.getByLabel('Grid color hex').press('Enter');
+  for (const colorScheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme });
+    await expect(lines).toHaveCSS('stroke', 'rgb(51, 102, 153)');
+  }
+  // Clearing the field hands the grid back to the theme.
+  await panel.getByLabel('Grid color hex').fill('');
+  await panel.getByLabel('Grid color hex').press('Enter');
+  await expect.poll(async () => (await savedBoard(request, project.id)).grid.color).toBe('');
+  await expect(lines).toHaveCSS('stroke', await themeGrid());
 });

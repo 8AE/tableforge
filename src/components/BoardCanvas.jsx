@@ -17,6 +17,7 @@ import {
   isHexBoard,
   normalizeBackground,
   defaultGridAppearance,
+  legacyDefaultGridColor,
   normalizeGrid,
   offsetEntity,
   offsetDrawing,
@@ -108,7 +109,8 @@ export function BoardCanvas({
   const grid = normalizeGrid(board.grid);
   const gridVisible = view === 'dm' ? grid.visibleToDm : grid.visibleToPlayers;
   const isGm = view === 'dm';
-  const gridRgb = isGm ? null : [1, 3, 5].map((offset) => parseInt(grid.color.slice(offset, offset + 2), 16)).join(', ');
+  const playerGridColor = grid.color || legacyDefaultGridColor;
+  const gridRgb = isGm ? null : [1, 3, 5].map((offset) => parseInt(playerGridColor.slice(offset, offset + 2), 16)).join(', ');
   const gridGeometry = useMemo(() => gridVisible ? renderBoardGrid(board, isGm) : null,
     [gridVisible, isGm, board.columns, board.rows, board.tileSize, grid.mode]);
   const scale = zoom;
@@ -972,7 +974,7 @@ export function BoardCanvas({
             width,
             height,
             '--tile': `${tile}px`,
-            '--authored-grid-color': isGm && grid.color !== defaultGridAppearance.color ? grid.color : undefined,
+            '--authored-grid-color': isGm && grid.color ? grid.color : undefined,
             '--grid-rgb': gridRgb,
             '--lighting-darkness': isGm ? undefined : lighting.darkness,
             '--authored-grid-width': !isGm || grid.thickness !== defaultGridAppearance.thickness ? `${grid.thickness}px` : undefined,
