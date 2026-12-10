@@ -75,9 +75,16 @@ async function precedes(page, first, second) {
   ), second)).toBe(true);
 }
 
-async function expectPrivateTV(page) {
+async function expectPrivateTV(page, { opaqueCount = 0, privateIds = [] } = {}) {
   await expect(page.locator('.spell-effect-labels, .spell-effects-layer [aria-label], .spell-effects-layer title')).toHaveCount(0);
-  await expect(page.locator('.spell-effects-layer .fx').first()).toHaveAttribute('aria-hidden', 'true');
+  const layers = page.locator('.spell-effects-layer');
+  const occluders = page.locator('.spell-occluder-layer');
+  await expect(occluders.locator('.fx')).toHaveCount(opaqueCount);
+  await expect(layers.locator('.fx').first()).toHaveAttribute('aria-hidden', 'true');
+  await expect(occluders.locator('[aria-label], title, [data-spell-id], [data-effect-id]')).toHaveCount(0);
+  const markup = (await layers.evaluateAll((nodes) => nodes.map((node) => node.outerHTML))).join('');
+  expect(markup).not.toMatch(/Fireball|20(?:-foot| ft)|Detect Magic|Wall of Force|Fog Cloud|\bDarkness\b|fog-cloud|area-(?:one|two|three)/i);
+  for (const id of privateIds) expect(markup).not.toContain(id);
   expect(await page.content()).not.toMatch(/Fireball|20 ft|Detect Magic|Wall of Force/i);
 }
 
@@ -300,7 +307,7 @@ test('TV occluders cover tokens, stop at a wall, and stay inside the seen region
   const project = await seed(request, 'Opaque spell occluders', (board) => {
     board.effects = [
       { id: 'void', spellId: 'darkness', x: 4.5, y: 5.5 },
-      { id: 'cloud', spellId: 'fog-cloud', x: 10.5, y: 5.5 },
+      { id: 'secret-occluder-effect', spellId: 'fog-cloud', x: 10.5, y: 5.5 },
     ];
     board.tokens = [
       token('In darkness', 4, 5, { image: flatArt(tokenColor) }),
@@ -319,6 +326,7 @@ test('TV occluders cover tokens, stop at a wall, and stay inside the seen region
     await expect(tv.locator('.spell-occluder-layer .fx-fill')).toHaveCount(2);
     await expect(tv.locator('.spell-occluder-layer .fx-edge, :is(.drawing-layer, .lighting-player-layer) .fx')).toHaveCount(0);
     await expect(tv.locator('.map-token img')).toHaveCount(3);
+    await expectPrivateTV(tv, { opaqueCount: 2 });
     const [dark, fog, outside, acrossWall] = await pixels(tv, spots);
     nearColor(dark, [0, 0, 0]);
     nearColor(fog, [185, 185, 198]);
@@ -339,7 +347,34 @@ test('TV occluders cover tokens, stop at a wall, and stay inside the seen region
   await expect(tv.locator('.map-token img')).toHaveCount(1);
   const [unseenFog] = await pixels(tv, [spots[1]]);
   await updateBoard(request, project, (board) => { board.effects[1].visibleToPlayers = false; });
-  await expect(tv.locator('.spell-occluder-layer .fx-fog')).toHaveCount(0);
+  await expect(tv.locator('.fx-fog')).toHaveCount(0);
+  await expectPrivateTV(tv, { opaqueCount: 1, privateIds: ['secret-occluder-effect'] });
   const [fogBaseline] = await pixels(tv, [spots[1]]);
   expect(unseenFog).toEqual(fogBaseline);
+});
+
+test('Fireball on a wall renders on one side and Darkness on a wall end covers both', async ({ page, context, request }) => {
+  const project = await seed(request, 'Spells snapped to walls', (board) => {
+    board.effects = [{ ...fireball, x: 6 }];
+    board.lighting = { ...board.lighting, enabled: false, walls: [wall('vertical', 6, 0, 6, 14)] };
+  });
+  await openGm(page, project);
+  const tv = await context.newPage();
+  await tv.goto('/?view=player');
+  for (const view of [page, tv]) {
+    await expect(view.locator('.spell-effects-layer')).toHaveAttribute('data-map-tone', 'light');
+    const [left, right] = await pixels(view, [[5.25, 5.5], [6.75, 5.5]]);
+    nearColor(left, [238, 202, 187]);
+    nearColor(right, [255, 255, 255]);
+  }
+
+  await updateBoard(request, project, (board) => {
+    board.effects = [{ id: 'endpoint-occluder', spellId: 'darkness', x: 6, y: 5.5 }];
+    board.lighting.walls = [wall('vertical', 6, 5.5, 6, 14)];
+  });
+  await expectPrivateTV(tv, { opaqueCount: 1, privateIds: ['endpoint-occluder'] });
+  await expect(tv.locator('.spell-occluder-layer .fx-void .fx-fill')).toHaveCount(1);
+  const [left, right] = await pixels(tv, [[5.25, 5.5], [6.75, 5.5]]);
+  nearColor(left, [0, 0, 0]);
+  nearColor(right, [0, 0, 0]);
 });

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { GRID_HEX_50FT, makeBoard, migrateState, normalizeBoard } from '../src/lib/board.js';
 import { medianMapArtTone } from '../src/lib/mapArtTone.js';
-import { effectGeometry, formatSpellEffectLabel } from '../src/lib/spellEffects.js';
+import { effectGeometry, formatSpellEffectLabel, spellGeometryCacheKey } from '../src/lib/spellEffects.js';
+import library from '../src/data/spells.json' with { type: 'json' };
 import { spells } from '../src/lib/spellLibrary.js';
 
 const tile = 42;
@@ -11,7 +12,17 @@ const fireball = normalizeEffect({ id: 'effect-a', spellId: 'fireball', x: 4.5, 
 const wall = (x1, y1, x2, y2) => ({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, freeform: true });
 const covers = ({ cells }, x, y) => cells.some(([col, row]) => col === x && row === y);
 
-test('the spell library defaults detect and ward spells to hidden except Magic Circle', () => {
+test('the ward visibility decision agrees with the detection and ward defaults', () => {
+  const topic = 'Ward and detection spells shown to players';
+  assert.deepEqual(library.meta.decisions.find((entry) => entry.topic === topic), {
+    topic,
+    decision: 'Detection and ward spells are hidden from players by default. Exceptions: Magic Circle is visible. Antimagic Field and Zone of Truth stay hidden. A per-effect toggle overrides both ways.',
+    by: 'Ahmad / figma bro',
+    date: '2026-12-10',
+  });
+  for (const [id, visible] of [['magic-circle', true], ['antimagic-field', false], ['zone-of-truth', false]]) {
+    assert.equal(spells.find((spell) => spell.id === id).effect.visible_to_players_default, visible);
+  }
   // Antimagic Field and Zone of Truth flip to hidden from the design data. Magic Circle is the explicit exception.
   const privateSpells = spells.filter((spell) => ['detect', 'ward'].includes(spell.effect_kind));
   assert.ok(privateSpells.some((spell) => spell.effect_kind === 'detect'));
@@ -36,6 +47,10 @@ test('placed effects keep structural fields and leave visibility defaults to the
     wallsBlock: false, visibleToPlayers: false,
   });
   assert.equal(normalizeEffect({ ...fireball, sizeFt: -1 }).sizeFt, undefined);
+  assert.equal(normalizeEffect({ ...fireball, casterId: 'mage' }).casterId, 'mage');
+  assert.equal(normalizeEffect({ ...fireball, casterId: ' ' }).casterId, undefined);
+  assert.equal(normalizeEffect({ ...fireball, casterId: 7 }).casterId, undefined);
+  assert.equal(normalizeEffect({ ...fireball, pointerHint: { x: 1, y: 1 } }).pointerHint, undefined);
   assert.equal(normalizeEffect({ ...fireball, variant: 'alt' }).variant, 'alt');
   assert.equal(normalizeEffect({ ...fireball, variant: 'unknown' }).variant, 'main');
   assert.equal(normalizeEffect({ ...fireball, angle: Infinity }).angle, 0);
@@ -192,4 +207,89 @@ test('spell labels share the geometry size and describe the family in the GM acc
   });
   const bigger = effectGeometry({ ...fireball, sizeFt: 25 }, makeBoard(), tile);
   assert.equal(formatSpellEffectLabel(bigger.spell, bigger.spec).size, '25 ft radius');
+});
+
+const onWall = { ...fireball, x: 6, y: 5.5 };
+const vertical = wall(6, -30, 6, 30);
+
+function wallBoard(walls) {
+  const board = makeBoard();
+  board.lighting.walls = walls;
+  return board;
+}
+
+test('Fireball keeps its normal coverage at a wall end and a closed door frame', () => {
+  const expected = effectGeometry(onWall, wallBoard([]), tile).cells;
+  const end = wallBoard([wall(6, 5.5, 6, 14)]);
+  const frame = { ...end, doors: [{ state: 'closed', lightingSegment: [[6, 5.5], [6, 6.5]] }] };
+  for (const board of [end, frame]) {
+    assert.deepEqual(effectGeometry(onWall, board, tile).cells, expected);
+  }
+});
+
+test('a caster on either side chooses the clip side and moving the caster invalidates the cache', () => {
+  const board = wallBoard([vertical]);
+  const effect = { ...onWall, casterId: 'mage' };
+  const left = { ...board, tokens: [{ id: 'mage', x: 4, y: 5 }] };
+  const right = { ...board, tokens: [{ id: 'mage', x: 7, y: 5 }] };
+  const leftClip = effectGeometry(effect, left, tile, { pointerHint: { x: 7, y: 5 } });
+  const rightClip = effectGeometry(effect, right, tile, { pointerHint: { x: 4, y: 5 } });
+  assert.ok(leftClip.cells.length && leftClip.cells.every(([col]) => col < 6));
+  assert.ok(rightClip.cells.length && rightClip.cells.every(([col]) => col >= 6));
+  assert.deepEqual(leftClip.outline, rightClip.outline);
+});
+
+test('pointer hints choose either wall side and participate in the geometry cache', () => {
+  const board = wallBoard([vertical]);
+  const left = { pointerHint: { x: 5, y: 5 } };
+  const right = { pointerHint: { x: 7, y: 5 } };
+  const l = effectGeometry(onWall, board, tile, left);
+  const r = effectGeometry(onWall, board, tile, right);
+  assert.ok(l.cells.length && l.cells.every(([col]) => col < 6));
+  assert.ok(r.cells.length && r.cells.every(([col]) => col >= 6));
+  assert.strictEqual(effectGeometry(onWall, board, tile, left), l);
+  assert.strictEqual(effectGeometry({ ...onWall, casterId: 'missing' }, board, tile, right), r);
+  const centred = { ...board, tokens: [{ id: 'mage', x: 5.5, y: 5 }] };
+  assert.deepEqual(effectGeometry({ ...onWall, casterId: 'mage' }, centred, tile, right), r);
+});
+
+test('fallback chooses the larger open area and breaks ties toward the wall normal', () => {
+  const geometry = (walls) => effectGeometry(onWall, wallBoard(walls), tile);
+  const tie = geometry([vertical]);
+  const reverseTie = geometry([wall(6, 30, 6, -30)]);
+  const biggerRight = geometry([vertical, wall(5, -30, 5, 30)]);
+  assert.ok(tie.cells.length && tie.cells.every(([col]) => col < 6));
+  assert.ok(reverseTie.cells.length && reverseTie.cells.every(([col]) => col >= 6));
+  assert.ok(biggerRight.cells.length && biggerRight.cells.every(([col]) => col >= 6));
+});
+
+test('a closed door interior nudges the cast and an open door leaves it centered', () => {
+  const board = wallBoard([]);
+  const door = { state: 'closed', lightingSegment: [[6, 4], [6, 7]] };
+  const open = effectGeometry(onWall, { ...board, doors: [{ ...door, state: 'open' }] }, tile);
+  const closed = effectGeometry(onWall, { ...board, doors: [door] }, tile);
+  assert.ok(covers(open, 5, 5) && covers(open, 6, 5));
+  assert.ok(closed.cells.length && closed.cells.every(([col]) => col < 6));
+});
+
+test('Fireball, Cone of Cold and Lightning Bolt cover cells from a wall origin', () => {
+  const board = wallBoard([vertical]);
+  for (const spellId of ['fireball', 'cone-of-cold', 'lightning-bolt']) {
+    assert.ok(effectGeometry({ ...onWall, spellId }, board, tile).cells.length > 0, spellId);
+  }
+});
+
+test('a spell geometry key stays short with 400 wall segments', () => {
+  const board = wallBoard(Array.from({ length: 400 }, (_, i) => wall(i / 7, 0, i / 7, 20)));
+  const key = spellGeometryCacheKey(onWall, board, tile);
+  assert.ok(key.length < 200, key.length);
+  assert.notEqual(spellGeometryCacheKey(onWall, { ...board, id: 'other-board' }, tile), key);
+});
+
+test('a wall crossing uses the first interior wall and nudges clear of the second', () => {
+  const board = wallBoard([vertical, wall(-30, 5.5, 30, 5.5)]);
+  const geometry = effectGeometry(onWall, board, tile, { pointerHint: { x: 5, y: 5.5 } });
+  assert.ok(geometry.cells.length > 0);
+  assert.ok(geometry.cells.every(([col, row]) => col < 6 && row <= 5));
+  assert.ok(geometry.cells.some(([, row]) => row < 5));
 });

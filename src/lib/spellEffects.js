@@ -1,4 +1,5 @@
-import { createBoundedVisionCaster, normalizeGrid } from './board.js';
+import { createBoundedVisionCaster, normalizeGrid, tokenCenter, wallEndpoints } from './board.js';
+import { castFromWallOrigin, clipPolygonHalfPlane, polygonArea } from './originNudge.js';
 import { lightBlockingWalls } from './lighting5e.js';
 import { areaSpec, cellsCovered, formatAreaSize, outline, toWorld } from './spellGeometry.js';
 import { spellById } from './spellLibrary.js';
@@ -6,6 +7,8 @@ import { spellById } from './spellLibrary.js';
 const geometryCache = new Map();
 const geometryCacheLimit = 256;
 let wallContext;
+const emptyWalls = [];
+const wallHashes = new WeakMap();
 
 function spellWalls(board, tile) {
   const { id, doors, lighting } = board;
@@ -13,8 +16,13 @@ function spellWalls(board, tile) {
   if (wallContext?.base !== base || wallContext?.doors !== doors
     || wallContext?.id !== id || wallContext?.tile !== tile) {
     const walls = lightBlockingWalls(board);
+    let doorHashes = wallHashes.get(base || emptyWalls);
+    if (!doorHashes) wallHashes.set(base || emptyWalls, doorHashes = new WeakMap());
+    const doorKey = doors || emptyWalls;
+    if (!doorHashes.has(doorKey)) doorHashes.set(doorKey, wallHash(spellWallSignature(walls)));
     wallContext = {
-      id, base, doors, tile, signature: spellWallSignature(walls),
+      id, base, doors, tile, hash: doorHashes.get(doorKey),
+      segments: walls.map((wall) => wallEndpoints(wall, tile)),
       cast: walls.length ? createBoundedVisionCaster(walls, tile, board) : null,
     };
   }
@@ -25,6 +33,61 @@ export function spellWallSignature(walls) {
   return JSON.stringify(walls.map(({ start, end, freeform }) => [
     start?.x, start?.y, end?.x, end?.y, Boolean(freeform),
   ]));
+}
+
+// Two independently mixed 32-bit hashes keep the wall portion at 16 hex digits.
+function wallHash(signature) {
+  let a = 0x811c9dc5;
+  let b = 0x9e3779b9;
+  for (let i = 0; i < signature.length; i++) {
+    const code = signature.charCodeAt(i);
+    a = Math.imul(a ^ code, 0x01000193);
+    b = Math.imul(b ^ code, 0x85ebca6b);
+    b ^= b >>> 13;
+  }
+  return [a, b].map((hash) => (hash >>> 0).toString(16).padStart(8, '0')).join('');
+}
+
+export function spellCasterCenter(effect, board) {
+  const token = effect.casterId && board.tokens?.find(({ id }) => id === effect.casterId);
+  return token ? tokenCenter(token, board) : null;
+}
+
+function geometryInputs(effect, board, tile, { pointerHint } = {}) {
+  const { id, spellId, x, y, variant, angle = 0, sizeFt, wallsBlock } = effect;
+  const spell = spellById(spellId);
+  if (!spell) return null;
+  const spec = areaSpec(spell, { variant: spell.area.alt ? variant : 'main', sizeOverrideFt: sizeFt });
+  const walls = wallsBlock !== false && spec.shape !== 'wall' ? spellWalls(board, tile) : null;
+  const grid = normalizeGrid(board.grid || { mode: board.gridMode });
+  const caster = walls?.cast ? spellCasterCenter(effect, board) : null;
+  const key = JSON.stringify([
+    id, spellId, variant, x, y, angle, sizeFt, wallsBlock !== false,
+    board.id, tile, grid.mode, grid.feetPerCell, board.columns, board.rows,
+    walls?.hash, caster?.x, caster?.y, pointerHint?.x, pointerHint?.y,
+  ]);
+  return { key, spell, spec, grid, walls, caster };
+}
+
+export function spellGeometryCacheKey(effect, board, tile, options) {
+  return geometryInputs(effect, board, tile, options)?.key;
+}
+
+// Compare the part of the clip inside the convex outline for directional areas.
+function directionalArea(clip, outline) {
+  if (!clip) return polygonArea(outline);
+  let points = clip;
+  const winding = Math.sign(
+    (outline[1][0] - outline[0][0]) * (outline[2][1] - outline[0][1])
+    - (outline[1][1] - outline[0][1]) * (outline[2][0] - outline[0][0]),
+  );
+  for (let i = 0, j = outline.length - 1; i < outline.length && points.length; j = i++) {
+    const [x, y] = outline[j];
+    const [endX, endY] = outline[i];
+    points = clipPolygonHalfPlane(points,
+      ([px, py]) => winding * ((endX - x) * (py - y) - (endY - y) * (px - x)));
+  }
+  return polygonArea(points);
 }
 
 function clippedCells(cells, clip, tile) {
@@ -77,17 +140,11 @@ function clippedCells(cells, clip, tile) {
   });
 }
 
-export function effectGeometry(effect, board, tile) {
-  const { id, spellId, x, y, variant, angle = 0, sizeFt, wallsBlock } = effect;
-  const spell = spellById(spellId);
-  if (!spell) return null;
-  const spec = areaSpec(spell, { variant: spell.area.alt ? variant : 'main', sizeOverrideFt: sizeFt });
-  const walls = wallsBlock !== false && spec.shape !== 'wall' ? spellWalls(board, tile) : null;
-  const grid = normalizeGrid(board.grid || { mode: board.gridMode });
-  const key = JSON.stringify([
-    id, spellId, variant, x, y, angle, sizeFt, wallsBlock !== false,
-    tile, grid.mode, board.columns, board.rows, walls?.signature,
-  ]);
+export function effectGeometry(effect, board, tile, options = {}) {
+  const { x, y, angle = 0 } = effect;
+  const inputs = geometryInputs(effect, board, tile, options);
+  if (!inputs) return null;
+  const { key, spell, spec, grid, walls, caster } = inputs;
   if (geometryCache.has(key)) {
     const cached = geometryCache.get(key);
     geometryCache.delete(key);
@@ -123,7 +180,16 @@ export function effectGeometry(effect, board, tile) {
     const nearCentre = (dx || dy) && dx * dx + dy * dy < 0.001 ** 2;
     const cone = spec.shape === 'cone' && !nearCentre
       ? { facing: (angle % 360) * Math.PI / 180, width: 2 * Math.atan(0.51) } : null;
-    clip = walls.cast(origin, radius, [left - padding, top - padding, right + padding, bottom + padding], cone);
+    const bounds = [left - padding, top - padding, right + padding, bottom + padding];
+    const pixels = (point) => point && { x: point.x * tile, y: point.y * tile };
+    clip = castFromWallOrigin(walls.segments, origin, tile,
+      [pixels(caster), pixels(options.pointerHint)],
+      (point, trim) => {
+        const points = walls.cast(point, radius + (trim ? 0.5 : 0), bounds, trim ? null : cone);
+        return trim && points ? trim(points) : points;
+      },
+      (points) => ['line', 'cone'].includes(spec.shape)
+        ? directionalArea(points, world) : points ? polygonArea(points) : Math.PI * radius ** 2);
   }
 
   // Hex boards draw in board pixels and skip square coverage.

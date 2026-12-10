@@ -1,4 +1,3 @@
-
 export const STORAGE_KEY = 'tableforge-board-state';
 export const CHANNEL_KEY = 'tableforge-board-sync';
 export const tileFeet = 5;
@@ -391,7 +390,7 @@ export function normalizeGrid(grid = {}) {
 
 function normalizeSpellEffect(input) {
   if (!input || typeof input !== 'object') return null;
-  const { id, spellId, x, y, angle, sizeFt, visibleToPlayers } = input;
+  const { id, spellId, x, y, angle, sizeFt, visibleToPlayers, casterId } = input;
   if (typeof id !== 'string' || !id.trim() || typeof spellId !== 'string' || !spellId.trim()
     || !Number.isFinite(x) || !Number.isFinite(y)) return null;
 
@@ -401,6 +400,7 @@ function normalizeSpellEffect(input) {
     angle: Number.isFinite(angle) ? angle : 0,
     ...(Number.isFinite(sizeFt) && sizeFt > 0 ? { sizeFt } : {}),
     ...(visibleToPlayers === undefined ? {} : { visibleToPlayers: Boolean(visibleToPlayers) }),
+    ...(typeof casterId === 'string' && casterId.trim() ? { casterId } : {}),
     wallsBlock: input.wallsBlock !== false,
   };
 }
@@ -952,7 +952,7 @@ export function createVisionPolygonCaster(walls, tile, board = {}) {
   const layout = getVisionLayout(walls || [], tile, board);
   const requestedOrigins = new Set();
   const feetPerCell = boardFeetPerCell(board);
-  return (token, radiusFeet, cone = null) => {
+  return (token, radiusFeet, cone = null, hitEpsilon = 0) => {
     const radius = (Number(radiusFeet) / feetPerCell) * tile;
     if (!radius) return '';
     const center = tokenCenter(token, board);
@@ -965,13 +965,14 @@ export function createVisionPolygonCaster(walls, tile, board = {}) {
 
     const polygons = layout.origins.get(originKey) || new Map();
     remember(layout.origins, originKey, polygons);
-    const polygonKey = geometryKey([radius, cone?.facing, cone?.width]);
+    const polygonKey = geometryKey(hitEpsilon > 0
+      ? [radius, cone?.facing, cone?.width, hitEpsilon] : [radius, cone?.facing, cone?.width]);
     let points = polygons.get(polygonKey);
     if (points !== undefined) {
       remember(polygons, polygonKey, points);
       return points;
     }
-    points = castVisionPolygon(origin, radius, cone, layout.segments);
+    points = castVisionPolygon(origin, radius, cone, layout.segments, undefined, hitEpsilon);
     polygons.set(polygonKey, points);
     layout.characters += points.length;
     // A viewer can have six sight polygons plus two carried-light radii.
@@ -997,7 +998,7 @@ export function visionPolygonPoints(token, walls, tile, radiusFeet = token.visio
 /** Cast in board pixels and return coordinate pairs, or null when no wall can clip the area. */
 export function createBoundedVisionCaster(walls, tile, board) {
   const { segments } = getVisionLayout(walls, tile, board);
-  return (origin, radius, bounds, cone) => castVisionPolygon(origin, radius, cone, segments, bounds);
+  return (origin, radius, bounds, cone) => castVisionPolygon(origin, radius, cone, segments, bounds, 1e-6 * tile);
 }
 
 // Clip the segment's parameter range to the rectangle on each axis.
@@ -1012,7 +1013,7 @@ function segmentIntersectsBounds(x, y, dx, dy, [left, top, right, bottom]) {
     <= Math.min(1, Math.max(tx1, tx2), Math.max(ty1, ty2));
 }
 
-function castVisionPolygon(origin, radius, cone, segments, bounds) {
+function castVisionPolygon(origin, radius, cone, segments, bounds, hitEpsilon) {
   // Scratch data for this radius only. Retain the finished polygon and
   // discard the origin-dependent intersection terms when the cast ends.
   const wallTerms = new Float64Array(segments.length / segmentStride * 5);
@@ -1107,7 +1108,7 @@ function castVisionPolygon(origin, radius, cone, segments, bounds) {
       const denominator = x * wallTerms[index + 1] - y * wallTerms[index];
       if (Math.abs(denominator) < 0.000001) continue;
       const hit = wallTerms[index + 4] / denominator;
-      if (hit < 0 || hit > distance) continue;
+      if (hit < 0 || hit > distance || (hitEpsilon > 0 && hit <= hitEpsilon)) continue;
       const ratio = (wallTerms[index + 2] * y - wallTerms[index + 3] * x) / denominator;
       if (ratio < 0 || ratio > 1) continue;
       distance = Math.min(distance, hit);

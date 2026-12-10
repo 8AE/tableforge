@@ -2,7 +2,7 @@ import React, { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { lightBlockingWalls } from '../lib/lighting5e.js';
 import { mapArtToneForSource } from '../lib/mapArtTone.js';
 import { boardPixelSize, normalizeGrid } from '../lib/board.js';
-import { effectGeometry, formatSpellEffectLabel, spellWallSignature } from '../lib/spellEffects.js';
+import { effectGeometry, formatSpellEffectLabel, spellCasterCenter, spellWallSignature } from '../lib/spellEffects.js';
 import { spellById } from '../lib/spellLibrary.js';
 import { layoutSpellLabels } from '../lib/spellLabelLayout.js';
 import { toWorld } from '../lib/spellGeometry.js';
@@ -31,7 +31,7 @@ function Effect({ effect, geometry, tile, isGm, hatchId, opaque }) {
   const isWall = spec.shape === 'wall';
   const occluder = !isWall && mode === 'occluder';
   const d = `M${outline.map((point) => point.join(' ')).join('L')}Z`;
-  const style = familyColors(family);
+  const style = opaque ? undefined : familyColors(family);
   const className = [
     'fx', spec.shape === 'emanation' && 'fx-emanation', isWall && 'fx-barrier',
     occluder && (spell.magicalDarkness ? 'fx-void' : 'fx-fog'),
@@ -110,7 +110,13 @@ export const SpellEffectsLayer = memo(function SpellEffectsLayer({ board, tile, 
       ))}
     </g>
   );
-}, (a, b) => a.mask === b.mask && a.opaque === b.opaque && a.isGm === b.isGm && a.backgroundSrc === b.backgroundSrc && sameGeometryInputs(a, b)
+}, (a, b) => a.board.id === b.board.id && a.mask === b.mask && a.opaque === b.opaque && a.isGm === b.isGm && a.backgroundSrc === b.backgroundSrc && sameGeometryInputs(a, b)
+  && (a.board.tokens === b.board.tokens || (a.board.effects || []).every((effect) => {
+    if (!effect.casterId) return true;
+    const previous = spellCasterCenter(effect, a.board);
+    const next = spellCasterCenter(effect, b.board);
+    return previous?.x === next?.x && previous?.y === next?.y;
+  }))
   && ((a.board.lighting?.walls === b.board.lighting?.walls && a.board.doors === b.board.doors)
     || spellWallSignature(lightBlockingWalls(a.board)) === spellWallSignature(lightBlockingWalls(b.board))));
 

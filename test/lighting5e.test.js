@@ -373,3 +373,42 @@ test('magical darkness stops at a wall corner and a closed door, then reaches th
   assert.equal(illuminationAt(at(6.8, 4.4), open), 'bright');
   assert.equal(illuminationAt(at(7.8, 5.5), open), 'bright');
 });
+
+const wallSegment = (x1, y1, x2, y2) => ({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, freeform: true });
+const spellDarkness = { id: 'spell-darkness', x: 6, y: 5.5, kind: 'darkness', radiusFeet: 15, spellLevel: 2, visible: true };
+
+test('magical darkness from a wall interior darkens one side and a wall end darkens both', () => {
+  const lighting = { ambient: 'bright', lights: [spellDarkness] };
+  const left = at(5.5, 5.5);
+  const right = at(6.5, 5.5);
+  const mid = buildLightingScene({ board: board([], { ...lighting, walls: [wallSegment(6, 5, 6, 6)] }), tile });
+  assert.equal(illuminationAt(left, mid), 'magical-darkness');
+  assert.equal(illuminationAt(right, mid), 'bright');
+  const end = buildLightingScene({ board: board([], { ...lighting, walls: [wallSegment(6, 5.5, 6, 14)] }), tile });
+  assert.equal(illuminationAt(left, end), 'magical-darkness');
+  assert.equal(illuminationAt(right, end), 'magical-darkness');
+});
+
+test('an ordinary light on a wall keeps its existing zero-distance behavior', () => {
+  const s = buildLightingScene({ board: board([], {
+    walls: [wallSegment(6, 0, 6, 14)],
+    lights: [{ id: 'wall-light', x: 6, y: 5.5, radiusFeet: 15, brightFeet: 15, visible: true }],
+  }), tile });
+  assert.equal(illuminationAt(at(5.5, 5.5), s), 'dark');
+  assert.equal(illuminationAt(at(6.5, 5.5), s), 'dark');
+});
+
+test('spell dispels respect a solid wall and closed door but work through an open door and in the same room', () => {
+  const light = { id: 'spell-light', x: 7.5, y: 5.5, radiusFeet: 20, brightFeet: 20, spellLevel: 1, visible: true };
+  const darkness = { ...spellDarkness, x: 4.5 };
+  const lights = [light, darkness];
+  const door = { state: 'closed', lightingSegment: [[6, 5], [6, 6]] };
+  const doorWalls = [wallSegment(6, 0, 6, 5), wallSegment(6, 6, 6, 14)];
+  const dispelled = (walls, doors = [], sources = lights) =>
+    buildLightingScene({ board: { ...board([], { walls, lights: sources }), doors }, tile }).dispelled.map(({ key }) => key);
+  assert.deepEqual(dispelled([wallSegment(6, 0, 6, 14)]), []);
+  assert.deepEqual(dispelled(doorWalls, [door]), []);
+  assert.deepEqual(dispelled(doorWalls, [{ ...door, state: 'open' }]), ['light:spell-light']);
+  assert.deepEqual(dispelled([]), ['light:spell-light']);
+  assert.deepEqual(dispelled([wallSegment(6, 0, 6, 14)], [], [{ ...light, x: 3.5 }, darkness]), ['light:spell-light']);
+});
