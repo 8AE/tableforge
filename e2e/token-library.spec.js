@@ -18,7 +18,8 @@ async function openCampaign(page, request, name) {
   return project;
 }
 
-const openLibrary = (page) => page.getByRole('navigation', { name: 'Project actions' }).getByRole('button', { name: 'Token library', exact: true }).click();
+const libraryOpener = (page) => page.getByRole('navigation', { name: 'Project actions' }).getByRole('button', { name: 'Token library', exact: true });
+const openLibrary = (page) => libraryOpener(page).click();
 
 async function readLibrary(request, id) {
   const { projects } = await (await request.get('/api/projects')).json();
@@ -96,11 +97,74 @@ test('token library lists, filters, edits in a side panel and deletes saved toke
   await row('Wolf').getByText('Wolf', { exact: true }).click();
   await dialog.getByRole('complementary', { name: 'Edit Wolf' }).getByRole('button', { name: 'Delete', exact: true }).click();
   await expect(row('Wolf')).toHaveCount(0);
+  await expect(row('Brom').getByRole('button', { name: 'Edit', exact: true })).toBeFocused();
   await expect.poll(async () => (await readLibrary(request, project.id)).map((token) => token.id)).toEqual(['lib-goblin', 'lib-brom']);
 
   await row('Brom').getByRole('button', { name: 'Remove from library', exact: true }).click();
   await expect.poll(async () => (await readLibrary(request, project.id)).map((token) => token.id)).toEqual(['lib-goblin']);
   await expect(dialog.getByRole('tab', { name: 'Saved Tokens 1' })).toBeVisible();
+});
+
+test('the token library keeps Tab inside and gives focus back to its button on close', async ({ page, request }) => {
+  await openCampaign(page, request, 'Token library focus');
+  const opener = libraryOpener(page);
+  await opener.click();
+  const dialog = page.getByRole('dialog', { name: 'Token library', exact: true });
+  await expect(dialog).toBeVisible();
+  await expect.poll(() => dialog.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+  for (let i = 0; i < 40; i += 1) {
+    await page.keyboard.press('Tab');
+    expect(await dialog.evaluate((node) => node.contains(document.activeElement)), 'Tab ' + i).toBe(true);
+  }
+  for (let i = 0; i < 40; i += 1) {
+    await page.keyboard.press('Shift+Tab');
+    expect(await dialog.evaluate((node) => node.contains(document.activeElement)), 'Shift+Tab ' + i).toBe(true);
+  }
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(opener).toBeFocused();
+
+  await opener.click();
+  await dialog.getByRole('button', { name: 'Close token library', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(opener).toBeFocused();
+});
+
+test('the overlaid editor traps Tab in the dialog and restores focus after deletion', async ({ page, request }) => {
+  await page.setViewportSize({ width: 900, height: 844 });
+  await openCampaign(page, request, 'Overlaid token editor focus');
+  await openLibrary(page);
+  const dialog = page.getByRole('dialog', { name: 'Token library', exact: true });
+  const row = (name) => dialog.getByRole('row').filter({ hasText: name });
+  const edit = (name) => row(name).getByRole('button', { name: 'Edit', exact: true });
+  const deleteToken = dialog.getByRole('button', { name: 'Delete', exact: true });
+  await edit('Brom').click();
+  await expect(dialog.locator('.tokenlib-main')).toHaveAttribute('inert', '');
+  await expect(dialog.getByRole('textbox', { name: 'Name' })).toBeFocused();
+
+  const saved = dialog.getByRole('tab', { name: /^Saved Tokens/ });
+  const done = dialog.getByRole('button', { name: 'Done', exact: true });
+  await done.focus();
+  await page.keyboard.press('Tab');
+  await expect(saved).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(done).toBeFocused();
+
+  for (const key of ['Tab', 'Shift+Tab']) {
+    for (let i = 0; i < 24; i += 1) {
+      await page.keyboard.press(key);
+      expect(await dialog.evaluate((node) => node.contains(document.activeElement)
+        && !document.activeElement.closest('[inert]')), key + ' ' + i).toBe(true);
+    }
+  }
+
+  await deleteToken.click();
+  await expect(edit('Wolf')).toBeFocused();
+  const search = dialog.getByRole('textbox', { name: 'Search saved tokens' });
+  await search.fill('Wolf');
+  await edit('Wolf').click();
+  await deleteToken.click();
+  await expect(search).toBeFocused();
 });
 
 test('token library tabs switch with the keyboard and Escape closes the panel, then the dialog', async ({ page, request }) => {
@@ -148,7 +212,9 @@ test('the token library fits small and large windows', async ({ page, request })
     expect(box.y).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(width);
     expect(box.y + box.height).toBeLessThanOrEqual(height);
-    await expect(dialog.getByRole('columnheader', { name: 'Vision' })).toBeVisible({ visible: vision });
+    const visionHeader = dialog.locator('th.tokenlib-vision');
+    if (vision) await expect(visionHeader).toBeVisible();
+    else await expect(visionHeader).toBeHidden();
     const remove = dialog.getByRole('row').filter({ hasText: 'Brom' }).getByRole('button', { name: 'Remove from library', exact: true });
     await expect(remove).toBeInViewport();
     await expect(dialog.getByRole('button', { name: 'Done', exact: true })).toBeInViewport();
@@ -188,9 +254,9 @@ test('saved tokens keep their actions and Done on screen at every width', async 
   await openLibrary(page);
   const dialog = page.getByRole('dialog', { name: 'Token library', exact: true });
   await expect(dialog).toBeVisible();
-  const row = dialog.getByRole('row').filter({ hasText: 'Horned Devil' });
+  const row = dialog.locator('tr[data-token-id="lib-devil"]');
   await expect(row.locator('td.tokenlib-vision')).toHaveAttribute('title', /Tremorsense 30 ft/);
-  const edit = row.getByRole('button', { name: 'Edit', exact: true });
+  const edit = row.locator('.tokenlib-edit');
   const panel = dialog.getByRole('complementary', { name: 'Edit Horned Devil' });
   const done = panel.getByRole('button', { name: 'Done', exact: true });
   const table = dialog.locator('.tokenlib-main');
@@ -207,11 +273,17 @@ test('saved tokens keep their actions and Done on screen at every width', async 
     expect(await inView(row.getByRole('button', { name: 'Remove from library' })), `Remove at ${width}px`).toBe(true);
   };
 
-  for (const width of [1300, 1101, 900, 850, 800, 390, 360]) {
+  for (const width of [1300, 1101, 961, 960, 900, 850, 800, 390, 360]) {
     await page.setViewportSize({ width, height: 844 });
     await tableFits(width);
     await edit.click();
     await expect(edit).toHaveAttribute('aria-pressed', 'true');
+    await expect(dialog.locator('th.tokenlib-vision')).toBeHidden();
+    for (const column of ['size', 'layer']) {
+      const header = dialog.locator(`th.tokenlib-${column}`);
+      if (width <= 960) await expect(header).toBeHidden();
+      else await expect(header).toBeVisible();
+    }
     await expect(done).toBeVisible();
     expect(await inView(done), `Done on screen at ${width}px`).toBe(true);
     if (width > 960) {

@@ -32,6 +32,7 @@ import { BoardCanvas } from './BoardCanvas';
 import { ToolGrid, toolByKey } from './ToolGrid';
 import { GridSettings } from './GridSettings';
 import { KeyboardShortcutsDialog } from './KeyboardShortcutsDialog';
+import { Dialog, DialogHeader } from './Dialog';
 import { FiveEToolsMapImporter } from './FiveEToolsMapImporter';
 import { Panel } from './Panel';
 import { InspectorItemRow } from './InspectorItems';
@@ -77,6 +78,11 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
     return Number.isFinite(saved) && saved >= 300 ? saved : 380;
   });
   const [libraryMode, setLibraryMode] = useState(null);
+  const libraryOpenerRef = useRef(null);
+  const openTokenLibrary = (event) => {
+    libraryOpenerRef.current = event.currentTarget;
+    setLibraryMode('manage');
+  };
   const [pendingTokenCell, setPendingTokenCell] = useState(null);
   const [isCreateTokenOpen, setIsCreateTokenOpen] = useState(false);
   const [vehicleImageAdjustTokenId, setVehicleImageAdjustTokenId] = useState(null);
@@ -933,7 +939,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
           collapsed={isSidebarCollapsed}
           onToggle={toggleSidebar}
           onHome={leaveProject}
-          onLibrary={() => setLibraryMode('manage')}
+          onLibrary={openTokenLibrary}
           onShortcuts={() => setIsShortcutsOpen(true)}
           addOptions={[
             ['5 ft Square Board', () => addBoard('square-5ft')],
@@ -1443,7 +1449,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
               </Panel>
 
               <Panel title="Token library" collapsible icon={<Library size={16} />}>
-                <button className="command btn btn-secondary" title="Open the project-wide token library" onClick={() => setLibraryMode('manage')}>
+                <button className="command btn btn-secondary" title="Open the project-wide token library" onClick={openTokenLibrary}>
                   <Library size={16} /> Open token library ({tokenLibrary.length})
                 </button>
               </Panel>
@@ -1519,6 +1525,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
       {libraryMode && (
         <TokenLibraryModal
           mode={libraryMode}
+          opener={libraryMode === 'manage' ? libraryOpenerRef.current : undefined}
           board={board}
           tokenLibrary={tokenLibrary}
           selectedToken={selectedToken}
@@ -1573,40 +1580,37 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
       )}
 
       {isFiveEToolsMapImportOpen && (
-        <div className="library-overlay" role="dialog" aria-modal="true" aria-label="Import from 5e.tools">
-          <div className="library-modal map-import-modal">
-            <header className="library-modal-header">
-              <div>
-                <strong>Import from 5e.tools</strong>
-                <span>Import one map or every selected DM and player map from a campaign book.</span>
-              </div>
-              <button className="btn btn-icon" title="Close map import" onClick={() => setIsFiveEToolsMapImportOpen(false)}><X size={18} /></button>
-            </header>
-            <FiveEToolsMapImporter
-              baseUrl={state.fiveEToolsBaseUrl || 'https://5e.tools/'}
-              onBaseUrlChange={updateFiveEToolsBaseUrl}
-              onImportMaps={importFiveEToolsMapSelection}
-            />
+        <div className="dialog-scrim">
+          <div className="dialog fiveetools-dialog" role="dialog" aria-modal="true" aria-label="Import from 5e.tools">
+            <DialogHeader title="Import from 5e.tools" caption="Import one map or every selected DM and player map from a campaign book."
+              closeLabel="Close map import" onClose={() => setIsFiveEToolsMapImportOpen(false)} />
+            <div className="dialog-body">
+              <FiveEToolsMapImporter
+                baseUrl={state.fiveEToolsBaseUrl || 'https://5e.tools/'}
+                onBaseUrlChange={updateFiveEToolsBaseUrl}
+                onImportMaps={importFiveEToolsMapSelection}
+              />
+            </div>
           </div>
         </div>
       )}
 
       {boardDeleteTarget && (
-        <div className="project-conflict-overlay" role="dialog" aria-modal="true" aria-label="Delete board">
-          <div className="project-conflict-modal">
-            <strong>Delete Board</strong>
+        <Dialog label="Delete board" onClose={() => setBoardDeleteTarget(null)}>
+          <header className="dialog-header"><div className="dialog-title"><h2>Delete Board</h2></div></header>
+          <div className="dialog-body">
             <p>
               Delete '{boardDeleteTarget.name}'? This will remove the board, including its tokens, drawings, walls, lighting, and map configuration.
             </p>
             {boardDeleteError && <p className="form-error">{boardDeleteError}</p>}
-            <div className="project-conflict-actions">
-              <button className="command btn btn-danger" onClick={confirmDeleteBoard} autoFocus>
-                Delete Board
-              </button>
-              <button className="command btn btn-secondary" onClick={() => setBoardDeleteTarget(null)}>Cancel</button>
-            </div>
           </div>
-        </div>
+          <footer className="dialog-footer">
+            <button type="button" className="btn btn-secondary" onClick={() => setBoardDeleteTarget(null)} autoFocus>Cancel</button>
+            <button type="button" className="btn btn-danger-solid" onClick={confirmDeleteBoard}>
+              Delete Board
+            </button>
+          </footer>
+        </Dialog>
       )}
 
     </>

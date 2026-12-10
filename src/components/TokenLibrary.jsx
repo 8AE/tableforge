@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
-import { Copy, Image, Images, Pencil, Plus, RotateCw, Search, Trash2, X } from 'lucide-react';
+import { Copy, Image, Images, Pencil, Plus, RotateCw, Search, Trash2 } from 'lucide-react';
 import { areTokenAndBoardCompatible, incompatibleTokenGridMessage, isHexBoard } from '../lib/board';
 
 import { fetchFiveEToolsMonsterFromUrl, searchFiveEToolsMonsters, searchOpen5eMonsters, monsterResultToLibraryToken } from '../lib/fiveEToolsMonsters';
@@ -9,6 +9,7 @@ import { ImportFeedback } from './ImportFeedback';
 import { describeSenses } from '../lib/lighting5e';
 import { SenseFields } from './LightingControls';
 import { layerLabel, TokenAvatar } from './TokenAvatar';
+import { Dialog, DialogHeader } from './Dialog';
 
 const typeColors = {
   aberration: '#8b5cf6',
@@ -49,19 +50,6 @@ function tokenKindText(token) {
 
 function LayerTag({ layer }) {
   return <span className={`tag tag-${layer === 'dm' ? 'dm' : 'player'}`}>{layerLabel(layer)}</span>;
-}
-
-function DialogHeader({ title, caption, children, closeLabel, onClose }) {
-  return (
-    <header className="tokenlib-header">
-      <div className="tokenlib-title">
-        <h2>{title}</h2>
-        <p>{caption}</p>
-      </div>
-      {children}
-      <button type="button" className="btn btn-icon" aria-label={closeLabel} title={closeLabel} onClick={onClose}><X size={18} /></button>
-    </header>
-  );
 }
 
 function ImagePickerRow({ token, imageAssets, isUploadingAsset, onUploadImage, onApplyImage }) {
@@ -183,7 +171,7 @@ function TokenEditPanel({ token, imageAssets, isUploadingAsset, onUploadImage, o
         <SenseFields token={token} onUpdate={onUpdate} />
         <p className="tokenlib-note">Library token settings apply to future imports.</p>
       </div>
-      <footer className="tokenlib-footer tokenlib-panel-footer">
+      <footer className="tokenlib-panel-footer">
         <button type="button" className="btn btn-danger" title="Remove this token from the library" onClick={onDelete}><Trash2 size={16} /> Delete</button>
         <button type="button" className="btn btn-primary" onClick={onDone}>Done</button>
       </footer>
@@ -224,6 +212,7 @@ export function TokenLibraryModal({
   onDeleteToken,
   onAddLibraryToken,
   onClose,
+  opener,
 }) {
   const [activeTab, setActiveTab] = useState(mode === 'create' ? 'search' : 'saved');
   const [librarySearch, setLibrarySearch] = useState('');
@@ -249,10 +238,11 @@ export function TokenLibraryModal({
   // At the overlay width the edit panel covers the table, so it takes focus,
   // the table goes inert, and closing returns focus to that row's Edit button.
   const panelCoversTable = useMediaQuery(PANEL_OVERLAY_QUERY) && Boolean(editingToken);
+  const tableSectionRef = useRef(null);
   const panelRef = useRef(null);
   const returnFocusTo = useRef(null);
-  const closeEditor = () => {
-    returnFocusTo.current = editingTokenId;
+  const closeEditor = (id) => {
+    returnFocusTo.current = { id };
     setEditingTokenId(null);
   };
   useEffect(() => {
@@ -260,9 +250,10 @@ export function TokenLibraryModal({
   }, [panelCoversTable, editingTokenId]);
   useEffect(() => {
     if (editingToken || !returnFocusTo.current) return;
-    const id = returnFocusTo.current;
+    const { id } = returnFocusTo.current;
     returnFocusTo.current = null;
-    document.querySelector(`.tokenlib-table tr[data-token-id="${CSS.escape(id)}"] .tokenlib-edit`)?.focus();
+    const edit = id && tableSectionRef.current?.querySelector(`.tokenlib-table tr[data-token-id="${CSS.escape(id)}"] .tokenlib-edit`);
+    (edit || tableSectionRef.current?.querySelector('.tokenlib-search input'))?.focus();
   }, [editingToken]);
   const isPlacing = mode === 'pick' || mode === 'create';
   const isDirectUrl = source === '5etools' && importMethod === 'url';
@@ -274,8 +265,7 @@ export function TokenLibraryModal({
       if (event.key !== 'Escape') return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      returnFocusTo.current = editingToken.id;
-      setEditingTokenId(null);
+      closeEditor(editingToken.id);
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
@@ -288,6 +278,12 @@ export function TokenLibraryModal({
       .filter(Boolean)
       .some((text) => String(text).toLowerCase().includes(searchText));
   });
+
+  const deleteEditedToken = () => {
+    const index = filteredTokens.findIndex((token) => token.id === editingToken.id);
+    closeEditor((filteredTokens[index + 1] || filteredTokens[index - 1])?.id);
+    onDeleteToken(editingToken.id);
+  };
 
   const clearSearch = () => {
     searchAttempts.clear();
@@ -366,255 +362,110 @@ export function TokenLibraryModal({
       : `${tokenLibrary.length} saved token${tokenLibrary.length === 1 ? '' : 's'} in this project`;
 
   return (
-    <div className="tokenlib-scrim">
-      <div className="tokenlib" role="dialog" aria-modal="true" aria-label="Token library">
-        <DialogHeader title={title} caption={caption} closeLabel="Close token library" onClose={onClose}>
-          <div className="tokenlib-tabs" role="tablist" aria-label="Token library sections">
-            {tabs.map(([id, label], index) => (
-              <button
-                key={id}
-                ref={(element) => { tabRefs.current[id] = element; }}
-                id={`${tabIds}-tab-${id}`}
-                type="button"
-                className="tab"
-                role="tab"
-                aria-selected={activeTab === id}
-                aria-controls={`${tabIds}-panel`}
-                tabIndex={activeTab === id ? 0 : -1}
-                disabled={Boolean(savingKey)}
-                onClick={() => showTab(id)}
-                onKeyDown={(event) => onTabKeyDown(event, index)}
-              >
-                {label}{id === 'saved' && <span className="tokenlib-count">{tokenLibrary.length}</span>}
-              </button>
-            ))}
-          </div>
-        </DialogHeader>
+    <Dialog className="tokenlib" label="Token library" onClose={onClose} returnFocusTo={opener}>
+      <DialogHeader title={title} caption={caption} closeLabel="Close token library" onClose={onClose}>
+        <div className="tokenlib-tabs" role="tablist" aria-label="Token library sections">
+          {tabs.map(([id, label], index) => (
+            <button
+              key={id}
+              ref={(element) => { tabRefs.current[id] = element; }}
+              id={`${tabIds}-tab-${id}`}
+              type="button"
+              className="tab"
+              role="tab"
+              aria-selected={activeTab === id}
+              aria-controls={`${tabIds}-panel`}
+              tabIndex={activeTab === id ? 0 : -1}
+              disabled={Boolean(savingKey)}
+              onClick={() => showTab(id)}
+              onKeyDown={(event) => onTabKeyDown(event, index)}
+            >
+              {label}{id === 'saved' && <span className="tokenlib-count">{tokenLibrary.length}</span>}
+            </button>
+          ))}
+        </div>
+      </DialogHeader>
 
-        <div className="tokenlib-body" id={`${tabIds}-panel`} role="tabpanel" aria-labelledby={`${tabIds}-tab-${activeTab}`}>
-          {activeTab === 'saved' && (
-            <>
-              <section className="tokenlib-main" inert={panelCoversTable || undefined}>
-                <div className="tokenlib-toolbar">
-                  <label className="field tokenlib-search">
-                    <Search size={16} aria-hidden="true" />
-                    <input
-                      autoFocus={focusInput}
-                      aria-label="Search saved tokens"
-                      placeholder="Search saved tokens by name, type, CR, or source..."
-                      value={librarySearch}
-                      onChange={(event) => setLibrarySearch(event.target.value)}
-                    />
-                  </label>
-                  {isManaging && (
-                    <button
-                      type="button"
-                      className="btn btn-secondary"
-                      title={selectedToken ? 'Save the selected board token into this library' : 'Select a token on the board first'}
-                      onClick={onSaveSelectedToken}
-                      disabled={!selectedToken}
-                    >
-                      <Copy size={16} /> Save selected board token
-                    </button>
-                  )}
-                </div>
-                <div className="tokenlib-table-wrap">
-                  {filteredTokens.length > 0 ? (
-                    <table className="tokenlib-table">
-                      <thead>
-                        <tr>
-                          <th>Token</th>
-                          <th className="tokenlib-size">Size</th>
-                          <th className="tokenlib-vision">Vision</th>
-                          <th className="tokenlib-layer">Layer</th>
-                          <th className="tokenlib-actions-head">Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {filteredTokens.map((token) => {
-                          const compatible = areTokenAndBoardCompatible(token, board);
-                          const isEditing = editingToken?.id === token.id;
-                          const vision = describeSenses(token);
-                          return (
-                            <tr key={token.id} data-token-id={token.id} className={isEditing ? 'is-selected' : undefined}
-                              onClick={isManaging ? (event) => { if (!event.target.closest('button, a, input, label')) setEditingTokenId(token.id); } : undefined}>
-                              <td>
-                                <div className="tokenlib-token">
-                                  <TokenAvatar label={token.label} color={token.color} image={token.image} thumbnail={token.thumbnail} badge={false} size={32} />
-                                  <div>
-                                    <strong>{token.label}</strong>
-                                    {token.meta && <small>{metaLine(token.meta)}</small>}
-                                  </div>
-                                </div>
-                              </td>
-                              <td className="tokenlib-soft tokenlib-size">{tokenKindText(token)}</td>
-                              <td className="tokenlib-soft tokenlib-vision" title={vision}>{vision}</td>
-                              <td className="tokenlib-layer"><LayerTag layer={token.layer} /></td>
-                              <td>
-                                <div className="tokenlib-actions">
-                                  <button
-                                    type="button"
-                                    className="btn btn-secondary btn-sm"
-                                    title={compatible ? (isPlacing ? 'Place this token on the selected cell' : 'Add this token to the active board') : incompatibleTokenGridMessage(token, board)}
-                                    disabled={!compatible}
-                                    onClick={() => onImportToken(token)}
-                                  >
-                                    <Plus size={15} /> {isPlacing ? 'Place' : 'Import'}
-                                  </button>
-                                  {isManaging && (
-                                    <>
-                                      <button type="button" className="btn btn-sm tokenlib-edit" title="Edit this library token" aria-pressed={isEditing} onClick={() => setEditingTokenId(token.id)}>
-                                        <Pencil size={15} /> Edit
-                                      </button>
-                                      <button type="button" className="btn btn-icon btn-sm tokenlib-remove" aria-label="Remove from library" title="Remove this token from the library" onClick={() => onDeleteToken(token.id)}>
-                                        <Trash2 size={15} />
-                                      </button>
-                                    </>
-                                  )}
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  ) : (
-                    <div className="tokenlib-empty">
-                      <strong>{tokenLibrary.length ? 'No tokens match your search' : 'No saved tokens yet'}</strong>
-                      <span>
-                        {tokenLibrary.length
-                          ? 'Try a different name, creature type, or source.'
-                          : 'Save a selected board token or find monsters from 5e.tools and Open 5e.'}
-                      </span>
-                    </div>
-                  )}
-                </div>
-              </section>
-              {isManaging && (editingToken ? (
-                <TokenEditPanel
-                  token={editingToken}
-                  imageAssets={imageAssets}
-                  isUploadingAsset={isUploadingAsset}
-                  onUploadImage={onUploadImage}
-                  onUpdate={(patch) => onUpdateToken(editingToken.id, patch)}
-                  onDelete={() => { onDeleteToken(editingToken.id); setEditingTokenId(null); }}
-                  onDone={closeEditor}
-                  panelRef={panelRef}
-                />
-              ) : (
-                <aside className="tokenlib-panel tokenlib-panel-empty" aria-label="Edit token">
-                  <p className="tokenlib-eyebrow">Edit token</p>
-                  <p className="tokenlib-note">Select a token to edit it.</p>
-                </aside>
-              ))}
-            </>
-          )}
-
-          {activeTab === 'search' && (
-            <section className="tokenlib-main">
-              <div className="tokenlib-search-controls">
-                <div className="tokenlib-segments">
-                  <div className="segmented" role="group" aria-label="Monster source">
-                    <button type="button" className="segment" aria-pressed={source === '5etools'} disabled={Boolean(savingKey)} onClick={() => { setSource('5etools'); setFocusInput(true); clearSearch(); }}>5e.tools</button>
-                    <button type="button" className="segment" aria-pressed={source === 'open5e'} disabled={Boolean(savingKey)} onClick={() => { setSource('open5e'); setFocusInput(true); clearSearch(); }}>Open 5e</button>
-                  </div>
-                  {source === '5etools' && (
-                    <div className="segmented" role="group" aria-label="5etools import method">
-                      <button type="button" className="segment" aria-pressed={importMethod === 'search'} disabled={Boolean(savingKey)} onClick={() => { setImportMethod('search'); setFocusInput(true); clearSearch(); }}>Search by name</button>
-                      <button type="button" className="segment" aria-pressed={importMethod === 'url'} disabled={Boolean(savingKey)} onClick={() => { setImportMethod('url'); setFocusInput(true); clearSearch(); }}>Paste creature URL</button>
-                    </div>
-                  )}
-                </div>
-                {source === '5etools' && !isDirectUrl && (
-                  <label className="tokenlib-base-url">
-                    5e.tools base URL
-                    <input value={fiveEToolsBaseUrl || 'https://5e.tools/'} disabled={Boolean(savingKey)} onChange={(event) => { onChangeFiveEToolsBaseUrl(event.target.value); clearSearch(); }} />
-                  </label>
-                )}
-                {source === 'open5e' && <p className="tokenlib-note">Searches the public Open 5e API (api.open5e.com) — SRD and open-license monsters.</p>}
-                <div className="tokenlib-toolbar">
-                  {isDirectUrl ? (
-                    <label className="tokenlib-url">
-                      Full creature URL
-                      <input
-                        autoFocus={focusInput}
-                        type="url"
-                        placeholder="https://5e.tools/bestiary.html#goblin_mm"
-                        value={creatureUrl}
-                        disabled={Boolean(savingKey)}
-                        onChange={(event) => { setCreatureUrl(event.target.value); clearSearch(); }}
-                        onKeyDown={(event) => { if (event.key === 'Enter') runSearch(); }}
-                      />
-                    </label>
-                  ) : (
-                    <label className="field tokenlib-search">
-                      <Search size={16} aria-hidden="true" />
-                      <input
-                        autoFocus={focusInput}
-                        aria-label="Monster or NPC name"
-                        placeholder="Goblin, dragon, bandit..."
-                        value={query}
-                        disabled={Boolean(savingKey)} onChange={(event) => { setQuery(event.target.value); clearSearch(); }}
-                        onKeyDown={(event) => { if (event.key === 'Enter') runSearch(); }}
-                      />
-                    </label>
-                  )}
-                  <button type="button" className="btn btn-secondary" aria-busy={isSearching} onClick={runSearch} disabled={isSearching || Boolean(savingKey)}>
-                    {isDirectUrl ? isSearching ? 'Loading...' : 'Load creature' : isSearching ? 'Searching...' : 'Search'}
+      <div className="tokenlib-body" id={`${tabIds}-panel`} role="tabpanel" aria-labelledby={`${tabIds}-tab-${activeTab}`}>
+        {activeTab === 'saved' && (
+          <>
+            <section ref={tableSectionRef} className="tokenlib-main" inert={panelCoversTable || undefined}>
+              <div className="tokenlib-toolbar">
+                <label className="field tokenlib-search">
+                  <Search size={16} aria-hidden="true" />
+                  <input
+                    autoFocus={focusInput}
+                    aria-label="Search saved tokens"
+                    placeholder="Search saved tokens by name, type, CR, or source..."
+                    value={librarySearch}
+                    onChange={(event) => setLibrarySearch(event.target.value)}
+                  />
+                </label>
+                {isManaging && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    title={selectedToken ? 'Save the selected board token into this library' : 'Select a token on the board first'}
+                    onClick={onSaveSelectedToken}
+                    disabled={!selectedToken}
+                  >
+                    <Copy size={16} /> Save selected board token
                   </button>
-                </div>
-                {isDirectUrl && <p className="tokenlib-note">Open a monster or NPC in 5eTools and paste its full address, including the part after #. Public sites and locally hosted installations are supported.</p>}
-                <ImportFeedback feedback={searchAttempts.feedback} />
-                <ImportFeedback feedback={saveAttempts.feedback} />
+                )}
               </div>
               <div className="tokenlib-table-wrap">
-                {results.length > 0 && (
+                {filteredTokens.length > 0 ? (
                   <table className="tokenlib-table">
                     <thead>
                       <tr>
-                        <th>Monster</th>
-                        <th>CR</th>
-                        <th>AC</th>
-                        <th>HP</th>
-                        <th>Source</th>
+                        <th>Token</th>
+                        <th className="tokenlib-size">Size</th>
+                        <th className="tokenlib-vision">Vision</th>
+                        <th className="tokenlib-layer">Layer</th>
                         <th className="tokenlib-actions-head">Actions</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {results.map((result) => {
-                        const existing = findSavedResult(result);
-                        const alreadySaved = savedKeys.has(result.key) || Boolean(existing);
-                        const compatible = !isPlacing || areTokenAndBoardCompatible(existing || { tokenKind: 'creature' }, board);
-                        const showArt = result.image && !previewErrors.has(result.key);
+                      {filteredTokens.map((token) => {
+                        const compatible = areTokenAndBoardCompatible(token, board);
+                        const isEditing = editingToken?.id === token.id;
+                        const vision = describeSenses(token);
                         return (
-                          <tr key={result.key}>
+                          <tr key={token.id} data-token-id={token.id} className={isEditing ? 'is-selected' : undefined}
+                            onClick={isManaging ? (event) => { if (!event.target.closest('button, a, input, label')) setEditingTokenId(token.id); } : undefined}>
                             <td>
                               <div className="tokenlib-token">
-                                <TokenAvatar label={result.name} color={monsterTypeColor(result.type)} badge={false} size={32}
-                                  image={showArt ? `/api/5etools/image?url=${encodeURIComponent(result.image)}` : undefined}
-                                  onImageError={() => setPreviewErrors((keys) => new Set([...keys, result.key]))} />
+                                <TokenAvatar label={token.label} color={token.color} image={token.image} thumbnail={token.thumbnail} badge={false} size={32} />
                                 <div>
-                                  <strong>{result.name}</strong>
-                                  {previewErrors.has(result.key) && <small>Artwork preview unavailable. Save will retry the download and report the cause.</small>}
-                                  <small>{[result.sizeName, result.type].filter(Boolean).join(' ')}{result.visionFeet ? ` · darkvision ${result.visionFeet} ft` : ''}</small>
+                                  <strong>{token.label}</strong>
+                                  {token.meta && <small>{metaLine(token.meta)}</small>}
                                 </div>
                               </div>
                             </td>
-                            <td className="tokenlib-soft">{result.cr || '?'}</td>
-                            <td className="tokenlib-soft">{result.ac || '?'}</td>
-                            <td className="tokenlib-soft">{result.hp || '?'}</td>
-                            <td className="tokenlib-soft">{result.source}</td>
+                            <td className="tokenlib-soft tokenlib-size">{tokenKindText(token)}</td>
+                            <td className="tokenlib-soft tokenlib-vision" title={vision}>{vision}</td>
+                            <td className="tokenlib-layer"><LayerTag layer={token.layer} /></td>
                             <td>
                               <div className="tokenlib-actions">
                                 <button
                                   type="button"
-                                  className="btn btn-secondary btn-sm" aria-busy={savingKey === result.key}
-                                  title={!compatible ? incompatibleTokenGridMessage(existing || { tokenKind: 'creature' }, board) : isPlacing ? alreadySaved ? 'Place the saved library token on the selected cell' : 'Save this creature to the library and place it on the selected cell' : alreadySaved ? 'Already saved to the library' : 'Save this monster into the project token library'}
-                                  disabled={!compatible || (!isPlacing && alreadySaved) || Boolean(savingKey)}
-                                  onClick={() => saveResult(result)}
+                                  className="btn btn-secondary btn-sm"
+                                  title={compatible ? (isPlacing ? 'Place this token on the selected cell' : 'Add this token to the active board') : incompatibleTokenGridMessage(token, board)}
+                                  disabled={!compatible}
+                                  onClick={() => onImportToken(token)}
                                 >
-                                  <Plus size={15} /> {savingKey === result.key ? 'Saving...' : isPlacing ? alreadySaved ? 'Place' : 'Save & place' : alreadySaved ? 'Saved' : 'Save'}
+                                  <Plus size={15} /> {isPlacing ? 'Place' : 'Import'}
                                 </button>
+                                {isManaging && (
+                                  <>
+                                    <button type="button" className="btn btn-sm tokenlib-edit" title="Edit this library token" aria-pressed={isEditing} onClick={() => setEditingTokenId(token.id)}>
+                                      <Pencil size={15} /> Edit
+                                    </button>
+                                    <button type="button" className="btn btn-icon btn-sm tokenlib-remove" aria-label="Remove from library" title="Remove this token from the library" onClick={() => onDeleteToken(token.id)}>
+                                      <Trash2 size={15} />
+                                    </button>
+                                  </>
+                                )}
                               </div>
                             </td>
                           </tr>
@@ -622,19 +473,162 @@ export function TokenLibraryModal({
                       })}
                     </tbody>
                   </table>
-                )}
-                {!results.length && !isSearching && !searchAttempts.feedback && (
+                ) : (
                   <div className="tokenlib-empty">
-                    <strong>{isDirectUrl ? 'Import a creature from its URL' : 'Search for monsters and NPCs'}</strong>
-                    <span>{isDirectUrl ? 'Load the exact creature and source book from the link, then save it to your library.' : 'Results show CR, AC, HP, and source so you can pick the right stat block before saving it.'}</span>
+                    <strong>{tokenLibrary.length ? 'No tokens match your search' : 'No saved tokens yet'}</strong>
+                    <span>
+                      {tokenLibrary.length
+                        ? 'Try a different name, creature type, or source.'
+                        : 'Save a selected board token or find monsters from 5e.tools and Open 5e.'}
+                    </span>
                   </div>
                 )}
               </div>
             </section>
-          )}
-        </div>
+            {isManaging && (editingToken ? (
+              <TokenEditPanel
+                token={editingToken}
+                imageAssets={imageAssets}
+                isUploadingAsset={isUploadingAsset}
+                onUploadImage={onUploadImage}
+                onUpdate={(patch) => onUpdateToken(editingToken.id, patch)}
+                onDelete={deleteEditedToken}
+                onDone={() => closeEditor(editingToken.id)}
+                panelRef={panelRef}
+              />
+            ) : (
+              <aside className="tokenlib-panel tokenlib-panel-empty" aria-label="Edit token">
+                <p className="tokenlib-eyebrow">Edit token</p>
+                <p className="tokenlib-note">Select a token to edit it.</p>
+              </aside>
+            ))}
+          </>
+        )}
+
+        {activeTab === 'search' && (
+          <section className="tokenlib-main">
+            <div className="tokenlib-search-controls">
+              <div className="tokenlib-segments">
+                <div className="segmented" role="group" aria-label="Monster source">
+                  <button type="button" className="segment" aria-pressed={source === '5etools'} disabled={Boolean(savingKey)} onClick={() => { setSource('5etools'); setFocusInput(true); clearSearch(); }}>5e.tools</button>
+                  <button type="button" className="segment" aria-pressed={source === 'open5e'} disabled={Boolean(savingKey)} onClick={() => { setSource('open5e'); setFocusInput(true); clearSearch(); }}>Open 5e</button>
+                </div>
+                {source === '5etools' && (
+                  <div className="segmented" role="group" aria-label="5etools import method">
+                    <button type="button" className="segment" aria-pressed={importMethod === 'search'} disabled={Boolean(savingKey)} onClick={() => { setImportMethod('search'); setFocusInput(true); clearSearch(); }}>Search by name</button>
+                    <button type="button" className="segment" aria-pressed={importMethod === 'url'} disabled={Boolean(savingKey)} onClick={() => { setImportMethod('url'); setFocusInput(true); clearSearch(); }}>Paste creature URL</button>
+                  </div>
+                )}
+              </div>
+              {source === '5etools' && !isDirectUrl && (
+                <label className="tokenlib-base-url">
+                  5e.tools base URL
+                  <input value={fiveEToolsBaseUrl || 'https://5e.tools/'} disabled={Boolean(savingKey)} onChange={(event) => { onChangeFiveEToolsBaseUrl(event.target.value); clearSearch(); }} />
+                </label>
+              )}
+              {source === 'open5e' && <p className="tokenlib-note">Searches the public Open 5e API (api.open5e.com) — SRD and open-license monsters.</p>}
+              <div className="tokenlib-toolbar">
+                {isDirectUrl ? (
+                  <label className="tokenlib-url">
+                    Full creature URL
+                    <input
+                      autoFocus={focusInput}
+                      type="url"
+                      placeholder="https://5e.tools/bestiary.html#goblin_mm"
+                      value={creatureUrl}
+                      disabled={Boolean(savingKey)}
+                      onChange={(event) => { setCreatureUrl(event.target.value); clearSearch(); }}
+                      onKeyDown={(event) => { if (event.key === 'Enter') runSearch(); }}
+                    />
+                  </label>
+                ) : (
+                  <label className="field tokenlib-search">
+                    <Search size={16} aria-hidden="true" />
+                    <input
+                      autoFocus={focusInput}
+                      aria-label="Monster or NPC name"
+                      placeholder="Goblin, dragon, bandit..."
+                      value={query}
+                      disabled={Boolean(savingKey)} onChange={(event) => { setQuery(event.target.value); clearSearch(); }}
+                      onKeyDown={(event) => { if (event.key === 'Enter') runSearch(); }}
+                    />
+                  </label>
+                )}
+                <button type="button" className="btn btn-secondary" aria-busy={isSearching} onClick={runSearch} disabled={isSearching || Boolean(savingKey)}>
+                  {isDirectUrl ? isSearching ? 'Loading...' : 'Load creature' : isSearching ? 'Searching...' : 'Search'}
+                </button>
+              </div>
+              {isDirectUrl && <p className="tokenlib-note">Open a monster or NPC in 5eTools and paste its full address, including the part after #. Public sites and locally hosted installations are supported.</p>}
+              <ImportFeedback feedback={searchAttempts.feedback} />
+              <ImportFeedback feedback={saveAttempts.feedback} />
+            </div>
+            <div className="tokenlib-table-wrap">
+              {results.length > 0 && (
+                <table className="tokenlib-table">
+                  <thead>
+                    <tr>
+                      <th>Monster</th>
+                      <th>CR</th>
+                      <th>AC</th>
+                      <th>HP</th>
+                      <th>Source</th>
+                      <th className="tokenlib-actions-head">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {results.map((result) => {
+                      const existing = findSavedResult(result);
+                      const alreadySaved = savedKeys.has(result.key) || Boolean(existing);
+                      const compatible = !isPlacing || areTokenAndBoardCompatible(existing || { tokenKind: 'creature' }, board);
+                      const showArt = result.image && !previewErrors.has(result.key);
+                      return (
+                        <tr key={result.key}>
+                          <td>
+                            <div className="tokenlib-token">
+                              <TokenAvatar label={result.name} color={monsterTypeColor(result.type)} badge={false} size={32}
+                                image={showArt ? `/api/5etools/image?url=${encodeURIComponent(result.image)}` : undefined}
+                                onImageError={() => setPreviewErrors((keys) => new Set([...keys, result.key]))} />
+                              <div>
+                                <strong>{result.name}</strong>
+                                {previewErrors.has(result.key) && <small>Artwork preview unavailable. Save will retry the download and report the cause.</small>}
+                                <small>{[result.sizeName, result.type].filter(Boolean).join(' ')}{result.visionFeet ? ` · darkvision ${result.visionFeet} ft` : ''}</small>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="tokenlib-soft">{result.cr || '?'}</td>
+                          <td className="tokenlib-soft">{result.ac || '?'}</td>
+                          <td className="tokenlib-soft">{result.hp || '?'}</td>
+                          <td className="tokenlib-soft">{result.source}</td>
+                          <td>
+                            <div className="tokenlib-actions">
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm" aria-busy={savingKey === result.key}
+                                title={!compatible ? incompatibleTokenGridMessage(existing || { tokenKind: 'creature' }, board) : isPlacing ? alreadySaved ? 'Place the saved library token on the selected cell' : 'Save this creature to the library and place it on the selected cell' : alreadySaved ? 'Already saved to the library' : 'Save this monster into the project token library'}
+                                disabled={!compatible || (!isPlacing && alreadySaved) || Boolean(savingKey)}
+                                onClick={() => saveResult(result)}
+                              >
+                                <Plus size={15} /> {savingKey === result.key ? 'Saving...' : isPlacing ? alreadySaved ? 'Place' : 'Save & place' : alreadySaved ? 'Saved' : 'Save'}
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              )}
+              {!results.length && !isSearching && !searchAttempts.feedback && (
+                <div className="tokenlib-empty">
+                  <strong>{isDirectUrl ? 'Import a creature from its URL' : 'Search for monsters and NPCs'}</strong>
+                  <span>{isDirectUrl ? 'Load the exact creature and source book from the link, then save it to your library.' : 'Results show CR, AC, HP, and source so you can pick the right stat block before saving it.'}</span>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
       </div>
-    </div>
+    </Dialog>
   );
 }
 
@@ -671,10 +665,10 @@ export function TokenCreateModal({ board, initialDraft, imageAssets, isUploading
 
   const isVehicle = draft.tokenKind === 'vehicle';
   return (
-    <div className="tokenlib-scrim">
-      <div className="tokenlib tokenlib-create" role="dialog" aria-modal="true" aria-label="New token">
+    <div className="dialog-scrim">
+      <div className="dialog" role="dialog" aria-modal="true" aria-label="New token">
         <DialogHeader title="New Token" caption="Configure the token, then place it on the selected cell." closeLabel="Cancel" onClose={onCancel} />
-        <div className="tokenlib-create-body">
+        <div className="dialog-body">
           {!hexBoard && (
             <div className="tokenlib-create-import">
               <button type="button" className="btn btn-secondary" onClick={() => onImportFromFiveETools(draft)}><Search size={16} /> Import from 5eTools</button>
@@ -712,7 +706,7 @@ export function TokenCreateModal({ board, initialDraft, imageAssets, isUploading
             onApplyImage={(path, thumbnail = '') => setDraft({ ...draft, image: path, thumbnail, vehicle: { ...draft.vehicle, backgroundImage: path } })}
           />
         </div>
-        <footer className="tokenlib-footer">
+        <footer className="dialog-footer">
           <button type="button" className="btn btn-secondary" onClick={onCancel}>Cancel</button>
           <button type="button" className="btn btn-primary" onClick={() => onCreate(draft)}><Plus size={16} /> Place token</button>
         </footer>

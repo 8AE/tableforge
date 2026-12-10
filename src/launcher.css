@@ -1,0 +1,380 @@
+/* Projects launcher: the first screen, listing campaigns on this host. */
+.project-launcher {
+  position: relative;
+  width: 100%;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 120px 24px 72px;
+  overflow-y: auto;
+  color: var(--ink);
+  background: var(--canvas);
+}
+
+/* With an update card showing, the launcher scrolls far enough that the card
+   (fixed bottom-left) never sits over the New project row at the end of the list. */
+.project-launcher:has(~ .update-notice) {
+  padding-bottom: 240px;
+}
+
+.launcher-github {
+  position: absolute;
+  top: 16px;
+  right: 20px;
+}
+
+.launcher-content {
+  width: min(880px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+}
+
+.project-brand-mark {
+  flex: none;
+  color: var(--ink);
+}
+
+.launcher-heading {
+  text-align: center;
+}
+
+.launcher-heading h1 {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 34px;
+  letter-spacing: -0.02em;
+}
+
+.launcher-heading p {
+  margin: 6px 0 0;
+  color: var(--ink2);
+  font-size: 14px;
+}
+
+.launcher-card {
+  position: relative;
+  width: 100%;
+  padding: 8px 16px 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+}
+
+.launcher-imports {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+  padding: 12px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.launcher-file-button {
+  position: relative;
+  display: inline-flex;
+  margin-bottom: 0;
+  margin-left: auto;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.launcher-file-button:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.launcher-file-button[aria-disabled] {
+  color: var(--ink4);
+  cursor: default;
+}
+
+.launcher-file-button input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.launcher-message {
+  margin: 8px;
+  color: var(--ink2);
+  font-size: 13px;
+}
+
+.launcher-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0;
+  padding: 32px 24px;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--r-card);
+  color: var(--ink3);
+  font-size: 13px;
+  text-align: center;
+}
+
+.launcher-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 4px;
+  border-radius: 50%;
+  background: var(--sunken);
+  color: var(--ink3);
+}
+
+.launcher-empty strong {
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.launcher-empty p {
+  max-width: 300px;
+  margin: 0;
+  line-height: 18px;
+}
+
+.launcher-empty .btn {
+  margin-top: 6px;
+}
+
+.launcher-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.launcher-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 0 10px;
+  border-radius: 10px;
+}
+
+.launcher-row:is(:hover, :focus-within) {
+  background: var(--hover);
+}
+
+.launcher-open {
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0;
+  border: 0;
+  color: var(--ink);
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.launcher-open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.launcher-open:focus-visible {
+  outline: none;
+}
+
+.launcher-open:focus-visible::after {
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+
+.launcher-row-icon,
+.launcher-row-chevron {
+  flex: none;
+  color: var(--ink3);
+}
+
+.launcher-row-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.launcher-row-meta {
+  flex: none;
+  color: var(--ink3);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.launcher-row:is(:hover, :focus-within) :is(.launcher-row-icon, .launcher-row-chevron, .launcher-row-meta) {
+  color: var(--ink3-fill);
+}
+
+.launcher-menu {
+  position: relative;
+  flex: none;
+}
+
+.launcher-row:has([aria-expanded="true"]) {
+  z-index: 2;
+}
+
+.launcher-menu-trigger {
+  color: var(--ink2);
+}
+
+.launcher-menu-trigger[aria-expanded="true"] {
+  background: var(--selected);
+}
+
+.launcher-menu-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 5;
+  min-width: 200px;
+  display: grid;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+
+.launcher-menu-list [role="menuitem"] {
+  height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  color: var(--ink);
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.launcher-menu-list [role="menuitem"] svg {
+  flex: none;
+  color: var(--ink2);
+}
+
+.launcher-menu-list [role="menuitem"] small {
+  margin-left: auto;
+  color: var(--ink3);
+  font-size: 12px;
+}
+
+.launcher-menu-list [role="menuitem"]:is(:hover, :focus-visible) {
+  outline: none;
+  background: var(--hover);
+}
+
+.launcher-menu-list [role="menuitem"]:is(:hover, :focus-visible) small {
+  color: var(--ink3-fill);
+}
+
+.launcher-menu-list [role="menuitem"]:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--focus);
+}
+
+.launcher-menu-list .launcher-menu-danger,
+.launcher-menu-list .launcher-menu-danger svg {
+  color: var(--danger);
+}
+
+.launcher-menu-list hr {
+  width: auto;
+  height: 1px;
+  margin: 6px -6px;
+  border: 0;
+  background: var(--border);
+}
+
+.launcher-rename {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 0;
+}
+
+.launcher-rename input {
+  flex: 1;
+  min-width: 0;
+}
+
+.launcher-create {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 18px;
+  padding: 0 8px;
+}
+
+.launcher-create label {
+  flex: 1 1 240px;
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  color: var(--ink3);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.launcher-create .btn {
+  height: 38px;
+}
+
+.project-build-info {
+  position: static;
+  margin-top: auto;
+  padding-top: 40px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink3);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+.update-check-link {
+  padding: 0;
+  border: 0;
+  color: var(--ink);
+  background: transparent;
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+@media (max-width: 640px) {
+  .project-launcher { padding-top: 72px; }
+  .launcher-file-button { margin-left: 0; }
+}

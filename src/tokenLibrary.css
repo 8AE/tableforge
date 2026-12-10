@@ -1,56 +1,9 @@
 /* Token library and New token dialogs. */
-.tokenlib-scrim {
-  position: fixed;
-  inset: 0;
-  z-index: 70;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  background: var(--scrim);
-}
 
 .tokenlib {
   width: min(1360px, 100%);
   height: min(840px, calc(100dvh - 48px));
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  color: var(--ink);
-  border: 1px solid var(--border);
-  border-radius: var(--r-dialog);
-  background: var(--surface);
-  box-shadow: var(--shadow-lg);
-}
-
-.tokenlib label {
-  margin: 0;
-}
-
-.tokenlib-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-  padding: 20px 20px 0 24px;
-}
-
-.tokenlib-title {
-  flex: 1 1 240px;
-  min-width: 0;
-}
-
-.tokenlib-title h2 {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 24px;
-  letter-spacing: -0.01em;
-}
-
-.tokenlib-title p {
-  margin: 2px 0 0;
-  color: var(--ink3);
-  font-size: 13px;
+  max-height: none;
 }
 
 .tokenlib-tabs {
@@ -337,7 +290,7 @@
   display: none;
 }
 
-.tokenlib-footer {
+.tokenlib-panel-footer {
   display: flex;
   gap: 8px;
   padding: 14px 20px;
@@ -348,30 +301,10 @@
   flex: 1;
 }
 
-.tokenlib-create {
-  width: min(480px, 100%);
-  height: auto;
-  max-height: calc(100dvh - 48px);
-}
-
-.tokenlib-create-body {
-  min-height: 0;
-  display: grid;
-  gap: 14px;
-  overflow-y: auto;
-  margin-top: 12px;
-  padding: 16px 24px;
-  border-top: 1px solid var(--border);
-}
-
 .tokenlib-create-import {
   display: grid;
   justify-items: start;
   gap: 6px;
-}
-
-.tokenlib-create .tokenlib-footer {
-  justify-content: flex-end;
 }
 
 /* Below 1300 px the Vision column is hidden so the actions and side panel keep their room. */
@@ -416,10 +349,9 @@
   }
 }
 
-/* Phones: the dialog reaches 8px from the window edge. It grows into the
-   overlay's padding with negative margins, so no overlay rule is needed. */
+/* Grow 16px into the shared scrim's 24px padding on each side. */
 @media (max-width: 600px) {
-  .tokenlib:not(.tokenlib-create) {
+  .dialog-scrim:has(> .tokenlib) > .tokenlib {
     width: calc(100% + 32px);
     height: calc(100dvh - 16px);
     margin: -16px;

@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useFileDrop } from '../lib/useFileDrop';
-import { ExternalLink, FileUp, X } from 'lucide-react';
+import { ExternalLink } from 'lucide-react';
+import { DialogHeader } from './Dialog';
+import { countLabel, ImportNotes, MapDropzone } from './MapImportParts';
 import { MAX_DS_BYTES } from '../lib/dungeonScrawl.js';
 
 export function DungeonScrawlImporter({ onImport, onClose, createCampaign = false }) {
@@ -13,6 +15,7 @@ export function DungeonScrawlImporter({ onImport, onClose, createCampaign = fals
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState('');
+  const [fileName, setFileName] = useState('');
   const fileRef = useRef(null);
   const workerRef = useRef(null);
   const dialogRef = useRef(null);
@@ -34,7 +37,11 @@ export function DungeonScrawlImporter({ onImport, onClose, createCampaign = fals
   const chooseFile = async (file) => {
     if (!file || busy) return;
     setError('');
+    // Clear the old map and its preview together; the preview must never outlive its map.
     setDocument(null);
+    setPreview('');
+    setStatus('');
+    setFileName(file.name);
     if (!/\.ds$/i.test(file.name)) { setError('Choose a Dungeon Scrawl save file ending in .ds.'); return; }
     if (file.size > MAX_DS_BYTES) { setError('Choose a .ds file smaller than 50 MB.'); return; }
     setBusy(true);
@@ -88,46 +95,41 @@ export function DungeonScrawlImporter({ onImport, onClose, createCampaign = fals
     else if (!event.shiftKey && window.document.activeElement === last) { event.preventDefault(); first?.focus(); }
   };
 
+  const fileInvalid = Boolean(error && !document);
   return (
-    <div className="library-overlay" role="dialog" aria-modal="true" aria-labelledby="scrawl-title" onKeyDown={handleKeyDown} ref={dialogRef}>
-      <div className="library-modal scrawl-import-modal" aria-busy={busy}>
-        <header className="library-modal-header">
-          <div><strong id="scrawl-title">Import from Dungeon Scrawl</strong><span>Your map, walls, doors and lights, ready for the table.</span></div>
-          <button className="btn btn-icon" type="button" onClick={onClose} disabled={busy} aria-label="Close Dungeon Scrawl import"><X size={18} /></button>
-        </header>
-        <div className="scrawl-import-content">
-          <p>Build your map in <a href="https://app.dungeonscrawl.com/" target="_blank" rel="noreferrer">Dungeon Scrawl <ExternalLink size={13} /></a>, choose <strong>File → Save</strong>, then import the <strong>.ds</strong> file here.</p>
-          <div className="scrawl-dropzone dropzone" {...fileDrop}>
-            <FileUp size={28} aria-hidden="true" />
-            <label htmlFor="scrawl-file">Choose a .ds file or drop it here</label>
-            <input ref={fileRef} id="scrawl-file" type="file" aria-invalid={Boolean(error && !document)} aria-describedby={error && !document ? "scrawl-file-error" : undefined} accept=".ds" disabled={busy} onChange={(event) => { chooseFile(event.target.files?.[0]); event.target.value = ''; }} />
-            <small>Square-grid maps · up to 50 MB · no image export needed</small>
+    <div className="dialog-scrim" onKeyDown={handleKeyDown} ref={dialogRef}>
+      <div className="dialog map-import-dialog" role="dialog" aria-modal="true" aria-labelledby="scrawl-title" aria-busy={busy}>
+        <DialogHeader title="Import from Dungeon Scrawl" caption="Your map, walls, doors and lights, ready for the table." titleId="scrawl-title"
+          closeLabel="Close Dungeon Scrawl import" closeDisabled={busy} onClose={onClose} />
+        <div className="map-import-body">
+          <div className="map-import-column">
+            <MapDropzone id="scrawl-file" label="Choose a .ds file or drop it here" hint="Square-grid maps · up to 50 MB · no image export needed" accept=".ds"
+              fileName={fileName} invalid={fileInvalid} errorId="scrawl-file-error" busy={busy} fileRef={fileRef} fileDrop={fileDrop} onFile={chooseFile} />
+            {error && <p id="scrawl-file-error" className="form-error" role="alert">{error}</p>}
+            <p className="map-import-status" role="status" aria-live="polite">{status}</p>
+            {document?.maps.filter((item) => item.error).map((item) => <p className="form-error" key={item.id}>{item.name}: {item.error}</p>)}
+            {map && preview && <div className="map-import-preview scrawl-preview"><img decoding="async" src={preview} alt={`Preview of ${map.name}`} />
+              {map.doors.length > 0 && <svg viewBox={`0 0 ${map.columns} ${map.rows}`} aria-hidden="true">{map.doors.map((door, i) => <line key={i} x1={door.lightingSegment[0][0]} y1={door.lightingSegment[0][1]} x2={door.lightingSegment[1][0]} y2={door.lightingSegment[1][1]} stroke="#ad783b" strokeWidth="0.15" />)}</svg>}
+            </div>}
+            {map && !map.error && <p className="map-import-stats">{map.columns} × {map.rows} cells · {countLabel(map.walls.length, 'wall')} · {countLabel(map.doors.length, 'door')} · {countLabel(map.lights.length, 'light')} · {countLabel(map.imageCount, 'embedded image')}</p>}
           </div>
-          {error && <p id="scrawl-file-error" className="form-error" role="alert">{error}</p>}
-          <p className="scrawl-status" role="status" aria-live="polite">{status}</p>
-          {document && (
-            <>
-              {document.maps.length > 1 && <label>Map in this file<select value={selectedId} disabled={busy} onChange={(event) => { const next = document.maps.find((item) => item.id === event.target.value); setSelectedId(next.id); setName(next.name); }}>
-                {document.maps.map((item) => <option key={item.id} value={item.id} disabled={Boolean(item.error)}>{item.name}{item.error ? ' (unavailable)' : ''}</option>)}
-              </select></label>}
-              {document.maps.filter((item) => item.error).map((item) => <p className="form-error" key={item.id}>{item.name}: {item.error}</p>)}
-              {preview && <div className="scrawl-preview"><img decoding="async" src={preview} alt={`Preview of ${map.name}`} />
-                {map.doors.length > 0 && <svg viewBox={`0 0 ${map.columns} ${map.rows}`} aria-hidden="true">{map.doors.map((door, i) => <line key={i} x1={door.lightingSegment[0][0]} y1={door.lightingSegment[0][1]} x2={door.lightingSegment[1][0]} y2={door.lightingSegment[1][1]} stroke="#ad783b" strokeWidth="0.15" />)}</svg>}
-              </div>}
-              {map && !map.error && <>
-                <p className="scrawl-stats">{map.columns} × {map.rows} cells · {map.walls.length} walls · {map.doors.length} doors · {map.lights.length} lights · {map.imageCount} embedded images</p>
-                <label>Board name<input value={name} maxLength={120} disabled={busy} onChange={(event) => setName(event.target.value)} /></label>
-                {createCampaign && <label>Campaign name<input value={campaignName} maxLength={120} disabled={busy} onChange={(event) => setCampaignName(event.target.value)} /></label>}
-                <label className="check-row"><input className="checkbox" type="checkbox" checked={lightingEnabled} disabled={busy} onChange={(event) => setLightingEnabled(event.target.checked)} />Enable dynamic lighting</label>
-                <p className="empty-note">{lightingEnabled ? 'Players see lit areas and token vision. Add a token with vision to explore unlit rooms.' : 'The whole map is visible. Imported walls and lights are ready when you enable lighting.'} {!map.lights.length && 'This map has no saved light sources.'}</p>
-                {map.warnings.length > 0 && <div className="scrawl-warnings"><strong>Import notes</strong><ul>{map.warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul></div>}
-              </>}
-            </>
-          )}
+          <div className="map-import-column">
+            <p className="map-import-intro">Build your map in <a href="https://app.dungeonscrawl.com/" target="_blank" rel="noreferrer">Dungeon Scrawl <ExternalLink size={13} aria-hidden="true" /></a>, choose <strong>File → Save</strong>, then import the <strong>.ds</strong> file here.</p>
+            {document && document.maps.length > 1 && <label>Map in this file<select value={selectedId} disabled={busy} onChange={(event) => { const next = document.maps.find((item) => item.id === event.target.value); setSelectedId(next.id); setName(next.name); }}>
+              {document.maps.map((item) => <option key={item.id} value={item.id} disabled={Boolean(item.error)}>{item.name}{item.error ? ' (unavailable)' : ''}</option>)}
+            </select></label>}
+            {map && !map.error && <>
+              <label>Board name<input value={name} maxLength={120} disabled={busy} onChange={(event) => setName(event.target.value)} /></label>
+              {createCampaign && <label>Campaign name<input value={campaignName} maxLength={120} disabled={busy} onChange={(event) => setCampaignName(event.target.value)} /></label>}
+              <label className="check-row"><input className="checkbox" type="checkbox" checked={lightingEnabled} disabled={busy} onChange={(event) => setLightingEnabled(event.target.checked)} />Enable dynamic lighting</label>
+              <p className="dialog-note">{lightingEnabled ? 'Players see lit areas and token vision. Add a token with vision to explore unlit rooms.' : 'The whole map is visible. Imported walls and lights are ready when you enable lighting.'} {!map.lights.length && 'This map has no saved light sources.'}</p>
+              <ImportNotes warnings={map.warnings} />
+            </>}
+          </div>
         </div>
-        <footer className="scrawl-actions">
-          <button className="command btn btn-secondary" type="button" onClick={onClose} disabled={busy}>Cancel</button>
-          <button className="command btn btn-primary" type="button" aria-busy={busy} disabled={busy || !map || Boolean(map.error)} onClick={importMap}>{busy ? 'Working…' : createCampaign ? 'Create campaign with this map' : 'Import as new board'}</button>
+        <footer className="dialog-footer">
+          <button className="btn btn-secondary" type="button" onClick={onClose} disabled={busy}>Cancel</button>
+          <button className="btn btn-primary" type="button" aria-busy={busy} disabled={busy || !map || Boolean(map.error)} onClick={importMap}>{busy ? 'Working…' : createCampaign ? 'Create campaign with this map' : 'Import as new board'}</button>
         </footer>
       </div>
     </div>
