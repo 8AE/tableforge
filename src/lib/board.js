@@ -7,12 +7,15 @@ export const gridModes = {
   [GRID_SQUARE_5FT]: { label: '5 ft square grid', feetPerCell: 5, shape: 'square' },
   [GRID_HEX_50FT]: { label: '50 ft hex grid', feetPerCell: 50, shape: 'hex', orientation: 'pointy-top' },
 };
+// color '' means the board has no grid colour of its own and follows the theme.
 export const defaultGridAppearance = {
   visibleToDm: true,
   visibleToPlayers: true,
-  color: '#f5f3ed',
+  color: '',
   thickness: 1,
 };
+// Boards saved before the theme grid stored this default as though it were chosen.
+export const legacyDefaultGridColor = '#f5f3ed';
 export const defaultLighting = {
   enabled: false,
   darkness: 1,
@@ -366,6 +369,11 @@ export function tokenFootprint(token = {}) {
   return { width: size, height: size };
 }
 
+function normalizeGridColor(color) {
+  const hex = (color.length === 4 ? `#${[...color.slice(1)].map((digit) => digit.repeat(2)).join('')}` : color).toLowerCase();
+  return hex === legacyDefaultGridColor ? '' : hex;
+}
+
 export function normalizeGrid(grid = {}) {
   const input = grid && typeof grid === 'object' ? grid : {};
   const mode = Object.hasOwn(gridModes, input.mode) ? input.mode : GRID_SQUARE_5FT;
@@ -381,9 +389,7 @@ export function normalizeGrid(grid = {}) {
     orientation: gridModes[mode].orientation || 'orthogonal',
     visibleToDm: typeof input.visibleToDm === 'boolean' ? input.visibleToDm : defaultGridAppearance.visibleToDm,
     visibleToPlayers: typeof input.visibleToPlayers === 'boolean' ? input.visibleToPlayers : defaultGridAppearance.visibleToPlayers,
-    color: validColor
-      ? (color.length === 4 ? `#${[...color.slice(1)].map((digit) => digit.repeat(2)).join('')}` : color).toLowerCase()
-      : defaultGridAppearance.color,
+    color: validColor ? normalizeGridColor(color) : defaultGridAppearance.color,
     thickness: Number.isFinite(numericThickness) ? Math.min(4, Math.max(0.5, numericThickness)) : defaultGridAppearance.thickness,
   };
 }

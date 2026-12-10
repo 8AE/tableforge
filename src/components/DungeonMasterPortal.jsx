@@ -4,6 +4,7 @@ import { prepareUploadedImage } from '../lib/canvasImage';
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Brush,
+  Check,
   Circle,
   Clipboard,
   Copy,
@@ -32,6 +33,7 @@ import { BoardCanvas } from './BoardCanvas';
 import { ToolGrid, toolByKey } from './ToolGrid';
 import { GridSettings } from './GridSettings';
 import { KeyboardShortcutsDialog } from './KeyboardShortcutsDialog';
+import { DecimalInput } from './DecimalInput';
 import { Dialog, DialogHeader } from './Dialog';
 import { FiveEToolsMapImporter } from './FiveEToolsMapImporter';
 import { Panel } from './Panel';
@@ -93,6 +95,23 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
   const [mapImportKind, setMapImportKind] = useState(false);
   const MapImporter = mapImportKind === 'inkarnate' ? InkarnateImporter : DungeonScrawlImporter;
   const [isFiveEToolsMapImportOpen, setIsFiveEToolsMapImportOpen] = useState(false);
+  const [isBackgroundPickerOpen, setIsBackgroundPickerOpen] = useState(false);
+  const backgroundPickerRef = useRef(null);
+  const backgroundPickerToggleRef = useRef(null);
+  const closeBackgroundPicker = (focusToggle) => {
+    setIsBackgroundPickerOpen(false);
+    if (focusToggle) backgroundPickerToggleRef.current?.focus();
+  };
+  // An outside click closes the background picker without changing anything.
+  useEffect(() => {
+    if (!isBackgroundPickerOpen) return undefined;
+    const onPointerDown = (event) => {
+      if (backgroundPickerRef.current?.contains(event.target) || backgroundPickerToggleRef.current?.contains(event.target)) return;
+      setIsBackgroundPickerOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [isBackgroundPickerOpen]);
   const [boardDeleteTarget, setBoardDeleteTarget] = useState(null);
   const [boardDeleteError, setBoardDeleteError] = useState('');
   const board = getBoard(state, state.activeBoardId);
@@ -1147,7 +1166,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
           )}
 
           {boardSetupOpen && (
-            <div id="inspector-panel-settings" role="tabpanel" aria-labelledby="inspector-tab-settings">
+            <div id="inspector-panel-settings" className="board-setup" role="tabpanel" aria-labelledby="inspector-tab-settings">
               <Panel title="Board settings" collapsible icon={<Grid2X2 size={16} />}>
                 <label>
                   Name
@@ -1177,31 +1196,48 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
               </Panel>
 
               <Panel title="Background layer" collapsible icon={<Image size={16} />}>
-                <label className="inspector-file-button btn btn-secondary btn-sm">
-                  <Image size={16} />
-                  {isUploadingAsset ? 'Uploading background...' : 'Background media'}
-                  <input type="file" accept="image/*,video/mp4,video/webm,video/quicktime" onChange={(event) => uploadAssetForUse(event, 'map', useAssetAsMap)} />
-                </label>
-                {backgroundAssets.length > 0 && (
-                  <details className="asset-picker">
-                    <summary className="btn btn-secondary btn-sm"><FolderOpen size={14} /> Choose from Project Assets</summary>
-                    <div className="asset-picker-grid">
-                      {backgroundAssets.map((asset) => (
-                        <button key={asset.id} title={`Use ${asset.name} as the active board background`} onClick={() => useAssetAsMap(asset)}>
-                          {asset.type === 'video' ? <video src={asset.path} muted playsInline preload="metadata" /> : <img decoding="async" loading="lazy" src={asset.thumbnail || asset.path} onError={(event) => { if (event.currentTarget.getAttribute('src') !== asset.path) event.currentTarget.src = asset.path; }} alt="" />}
-                          <span>{asset.name}</span>
+                <div className="inspector-button-row">
+                  <label className="inspector-file-button btn btn-secondary btn-sm">
+                    <Image size={16} />
+                    {isUploadingAsset ? 'Uploading background...' : 'Background media'}
+                    <input type="file" accept="image/*,video/mp4,video/webm,video/quicktime" onChange={(event) => uploadAssetForUse(event, 'map', useAssetAsMap)} />
+                  </label>
+                  {backgroundAssets.length > 0 && (
+                    <button ref={backgroundPickerToggleRef} type="button" className="btn btn-secondary btn-sm" aria-expanded={isBackgroundPickerOpen} aria-controls="background-asset-picker" onClick={() => setIsBackgroundPickerOpen(!isBackgroundPickerOpen)}
+                      onKeyDown={(event) => { if (event.key === 'Escape' && isBackgroundPickerOpen) { event.preventDefault(); closeBackgroundPicker(true); } }}>
+                      <FolderOpen size={14} /> Choose from Project Assets
+                    </button>
+                  )}
+                </div>
+                {isBackgroundPickerOpen && backgroundAssets.length > 0 && (
+                  <ul ref={backgroundPickerRef} id="background-asset-picker" className="background-picker" aria-label="Project backgrounds" onKeyDown={(event) => {
+                    if (event.key !== 'Escape') return;
+                    event.preventDefault();
+                    closeBackgroundPicker(true);
+                  }}>
+                    {backgroundAssets.map((asset) => (
+                      <li key={asset.id}>
+                        <button type="button" className="background-picker-option" aria-pressed={asset.path === board.background.src} title={`Use ${asset.name} as the active board background`} onClick={() => { useAssetAsMap(asset); closeBackgroundPicker(true); }}>
+                          <span className="background-thumb">
+                            {asset.type === 'video' ? <video src={asset.path} muted playsInline preload="metadata" /> : <img decoding="async" loading="lazy" src={asset.thumbnail || asset.path} onError={(event) => { if (event.currentTarget.getAttribute('src') !== asset.path) event.currentTarget.src = asset.path; }} alt="" />}
+                          </span>
+                          <span className="inspector-asset-name">
+                            <strong>{asset.name}</strong>
+                            <small>{asset.type === 'video' ? 'Video' : 'Image'}</small>
+                          </span>
+                          {asset.path === board.background.src && <Check size={16} aria-hidden="true" className="background-picker-check" />}
                         </button>
-                      ))}
-                    </div>
-                  </details>
+                      </li>
+                    ))}
+                  </ul>
                 )}
                 {board.background.src && (
                   <div className="inspector-background-asset">
-                    <div className="project-asset-preview">
+                    <span className="background-thumb">
                       {board.background.type === 'video' ? <Film size={16} /> : (
                         <img src={backgroundAsset?.thumbnail || board.background.src} alt="" loading="lazy" />
                       )}
-                    </div>
+                    </span>
                     <div className="inspector-asset-name">
                       <strong title={backgroundName}>{backgroundName}</strong>
                       <small>{board.background.type === 'video' ? 'Video' : 'Image'}</small>
@@ -1222,11 +1258,11 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
                 <div className="split">
                   <label>
                     Scale
-                    <input type="number" step="0.05" min="0.1" max="5" value={board.background.scale} onChange={(event) => updateBackground({ scale: Number(event.target.value) })} disabled={Boolean(board.background.fitToBoard)} />
+                    <DecimalInput step="0.05" min="0.1" max="5" value={board.background.scale} onValueChange={(scale) => updateBackground({ scale })} disabled={Boolean(board.background.fitToBoard)} />
                   </label>
                   <label>
                     Opacity
-                    <input type="number" step="0.05" min="0" max="1" value={board.background.opacity} onChange={(event) => updateBackground({ opacity: Number(event.target.value) })} />
+                    <DecimalInput step="0.05" min="0" max="1" value={board.background.opacity} onValueChange={(opacity) => updateBackground({ opacity })} />
                   </label>
                 </div>
                 <div className="split">
@@ -1267,8 +1303,10 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
                   <input className="checkbox" type="checkbox" checked={Boolean(board.lighting?.snapWallsToGrid)} onChange={(event) => updateLighting({ snapWallsToGrid: event.target.checked })} />
                   Snap lighting walls to grid
                 </label>
-                <button className="command btn btn-secondary" title="Remove all manually revealed lighting areas" onClick={clearLightReveals}><Eraser size={16} /> Clear reveal areas</button>
-                <button className="command btn btn-secondary" title="Remove all lighting walls from this board" onClick={clearLightWalls}><Eraser size={16} /> Clear light walls</button>
+                <div className="inspector-button-row">
+                  <button type="button" className="btn btn-secondary btn-sm" title="Remove all manually revealed lighting areas" onClick={clearLightReveals}><Eraser size={14} /> Clear reveal areas</button>
+                  <button type="button" className="btn btn-secondary btn-sm" title="Remove all lighting walls from this board" onClick={clearLightWalls}><Eraser size={14} /> Clear light walls</button>
+                </div>
               </Panel>
 
               <Panel title="Light sources" collapsible defaultOpen={false}
