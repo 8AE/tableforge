@@ -36,6 +36,8 @@ Tableforge is a virtual tabletop for Dungeons & Dragons that runs in the browser
 
 Tableforge needs Node 22.12 or later (Vite 7 requires it).
 
+To run Tableforge in its own window, see [Desktop app and development](#desktop-app-and-development).
+
 ```bash
 npm install
 npm run host
@@ -59,14 +61,48 @@ npm run build
 npm run preview
 ```
 
-Projects are saved on the host, one folder per project with a `project.json` and its uploaded images and audio. Server mode uses `./data`. The desktop app uses `%APPDATA%/Tableforge/data` on Windows, `~/Library/Application Support/Tableforge/data` on macOS and `~/.config/Tableforge/data` on Linux. Copy that folder to move projects.
+Projects are saved on the host, one folder per project with a `project.json` and its uploaded images and audio. Server mode uses `./data`. The packaged desktop app uses `%APPDATA%/Tableforge/data` on Windows, `~/Library/Application Support/Tableforge/data` on macOS and `~/.config/tableforge/data` on Linux. Copy that folder to move projects.
 
 New to the app? The [DM tutorial](docs/tableforge-dm-tutorial.pdf) walks through a first session.
 
 ## Desktop app and development
 
-The Electron wrapper in `desktop/` starts the local server and opens the app in a window. Build the client first (`npm run build`), then run `npm run desktop:start`. Package with `npm run desktop:dist-win`, `npm run desktop:dist-mac` or `npm run desktop:dist-linux`. Code signing is configured in `electron-builder.yml`.
+### Run the desktop app
 
-Desktop builds check GitHub Releases for updates after launch and install them in the app. Windows installers and the Linux AppImage update in place. The macOS builds from CI are unsigned, so Mac users get a link to the release page instead of an in-place update, and so do portable and `.deb` builds. Set `TABLEFORGE_DISABLE_UPDATES=1` to turn this off.
+Use Node 22.12 or later and npm. Install Electron and electron-builder with the other dev dependencies using `npm install` or `npm ci`.
+
+```bash
+npm install
+npm run build
+npm run desktop:start
+```
+
+Build first to create `dist/`, which the desktop server serves. When you launch the app, Electron opens a window and starts the server on `127.0.0.1`, using port 3000 or the next free port. Set `TABLEFORGE_DESKTOP_PORT` to choose a different starting port.
+
+With the packaged app, you'll find `data/` and `theme.json` in the [Tableforge userData folder](#getting-started). When you run from source, look in Electron's default `userData` folder (`~/.config/Electron` on Linux).
+
+### Build installers
+
+Install dependencies as shown above, then build the web files:
+
+```bash
+npm run build
+```
+
+Run the script for your build machine's OS. Find the packages in `release/`.
+
+- Windows: `npm run desktop:dist-win` builds an x64 NSIS installer and a portable `.exe`. The config supports x64 and arm64.
+- macOS: On a Mac, run `npm run desktop:dist-mac` for a universal `.dmg` and `.zip`.
+- Linux: Run `npx electron-builder build --linux AppImage --x64 --publish never` (the CI command) to build the x64 AppImage in `release/`. `npm run desktop:dist-linux` also targets a `.deb`, which fails because `package.json` lacks an author email.
+
+For an unpacked app in `release/`, run `npm run desktop:build` after the web build.
+
+On macOS, use Xcode 26 or later for the Icon Composer bundle. With older Xcode, point `mac.icon` to `desktop/assets/icon.icns` in `electron-builder.yml`. See the [desktop icon notes](desktop/assets/README.md).
+
+The notarization step runs only when you set `APPLE_ID`, `APPLE_APP_SPECIFIC_PASSWORD` and `APPLE_TEAM_ID`.
+
+### Auto-updates
+
+Desktop builds check GitHub Releases for updates after launch. Windows installer builds and the Linux AppImage install updates in place. If you use an unsigned macOS build from CI, a portable Windows build or a `.deb` build, the app gives you a link to the release page. Set `TABLEFORGE_DISABLE_UPDATES=1` to disable update checks.
 
 For development, `npm run dev` starts the Vite dev server and `npm test` runs the tests. Built with React, Vite, Express and Electron.
