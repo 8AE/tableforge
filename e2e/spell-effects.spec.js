@@ -303,15 +303,16 @@ test('Magic Circle defaults to visible and Antimagic Field can override its hidd
   await expect(page.locator('.spell-effects-layer .fx')).toHaveCount(1);
 });
 
-test('TV occluders cover tokens, stop at a wall, and stay inside the seen region', async ({ page, context, request }) => {
+test('TV occluders cover monsters, leave party tokens visible, stop at a wall, and stay inside the seen region', async ({ page, context, request }) => {
   const project = await seed(request, 'Opaque spell occluders', (board) => {
     board.effects = [
       { id: 'void', spellId: 'darkness', x: 4.5, y: 5.5 },
       { id: 'secret-occluder-effect', spellId: 'fog-cloud', x: 10.5, y: 5.5 },
     ];
     board.tokens = [
-      token('In darkness', 4, 5, { image: flatArt(tokenColor) }),
-      token('In fog', 10, 5, { image: flatArt(tokenColor) }),
+      token('In darkness', 4, 5, { image: flatArt(tokenColor), visionEnabled: false }),
+      token('In fog', 10, 5, { image: flatArt(tokenColor), visionEnabled: false }),
+      token('Party in darkness', 5, 5, { image: flatArt(tokenColor) }),
       token('Outside', 12, 5, { image: flatArt(tokenColor) }),
     ];
     board.lighting = { ...board.lighting, ambient: 'bright', darkness: 0.8, walls: [wall('cloud-stop', 12, 0, 12, 14)] };
@@ -320,30 +321,31 @@ test('TV occluders cover tokens, stop at a wall, and stay inside the seen region
   const tv = await context.newPage();
   await tv.goto('/?view=player');
   await openGm(page, project);
-  const spots = [[4.5, 5.5], [10.5, 5.5], [12.5, 5.5], [13.5, 5.5]];
+  const spots = [[4.5, 5.5], [10.5, 5.5], [12.5, 5.5], [13.5, 5.5], [5.5, 5.5]];
   const blue = [62, 167, 255];
   const check = async () => {
     await expect(tv.locator('.spell-occluder-layer .fx-fill')).toHaveCount(2);
     await expect(tv.locator('.spell-occluder-layer .fx-edge, :is(.drawing-layer, .lighting-player-layer) .fx')).toHaveCount(0);
-    await expect(tv.locator('.map-token img')).toHaveCount(3);
+    await expect(tv.locator('.map-token img')).toHaveCount(4);
     await expectPrivateTV(tv, { opaqueCount: 2 });
-    const [dark, fog, outside, acrossWall] = await pixels(tv, spots);
+    const [dark, fog, outside, acrossWall, party] = await pixels(tv, spots);
     nearColor(dark, [0, 0, 0]);
     nearColor(fog, [185, 185, 198]);
     nearColor(outside, blue);
     nearColor(acrossWall, [255, 255, 255]);
+    nearColor(party, blue);
   };
   await check();
   await updateBoard(request, project, (board) => { board.lighting.enabled = true; });
   await expect(tv.locator('.spell-occluder-layer .spell-effects-layer')).toHaveAttribute('mask', /^url\(#seen-/);
   await check();
   await openGm(page, project);
-  await expect(page.locator('.map-token img')).toHaveCount(3);
+  await expect(page.locator('.map-token img')).toHaveCount(4);
   const [gmDark, gmFog] = await pixels(page, spots.slice(0, 2));
   nearColor(gmDark, blue);
   nearColor(gmFog, blue);
 
-  await updateBoard(request, project, (board) => { board.tokens = board.tokens.slice(2); });
+  await updateBoard(request, project, (board) => { board.tokens = board.tokens.slice(3); });
   await expect(tv.locator('.map-token img')).toHaveCount(1);
   const [unseenFog] = await pixels(tv, [spots[1]]);
   await updateBoard(request, project, (board) => { board.effects[1].visibleToPlayers = false; });
@@ -351,6 +353,23 @@ test('TV occluders cover tokens, stop at a wall, and stay inside the seen region
   await expectPrivateTV(tv, { opaqueCount: 1, privateIds: ['secret-occluder-effect'] });
   const [fogBaseline] = await pixels(tv, [spots[1]]);
   expect(unseenFog).toEqual(fogBaseline);
+});
+
+test('a per-player TV lifts only that player’s party tokens above Darkness', async ({ page, request }) => {
+  await seed(request, 'Per-player spell occluder', (board) => {
+    board.effects = [{ id: 'void', spellId: 'darkness', x: 5.5, y: 5.5 }];
+    board.tokens = [
+      token('Sam’s token', 4, 5, { controlledBy: 'Sam', image: flatArt(tokenColor) }),
+      token('Alex’s token', 5, 5, { controlledBy: 'Alex', image: flatArt(tokenColor) }),
+    ];
+    board.lighting = { ...board.lighting, enabled: true, ambient: 'bright', partyVision: 'per-player' };
+  });
+  await page.goto('/?view=player&player=Sam');
+  await expect(page.locator('.spell-occluder-layer .fx-fill')).toHaveCount(1);
+  await expect(page.locator('.map-token img')).toHaveCount(2);
+  const [sam, alex] = await pixels(page, [[4.5, 5.5], [5.5, 5.5]]);
+  nearColor(sam, [62, 167, 255]);
+  nearColor(alex, [0, 0, 0]);
 });
 
 test('Fireball on a wall renders on one side and Darkness on a wall end covers both', async ({ page, context, request }) => {

@@ -972,7 +972,8 @@ details:not([open]) > .project-sidebar-menu { display: none; }
   vector-effect: non-scaling-stroke;
 }
 
-.drawing-layer {
+.drawing-layer,
+.tv-door-layer {
   position: absolute;
   inset: 0;
   z-index: 2;
@@ -1154,6 +1155,9 @@ details:not([open]) > .project-sidebar-menu { display: none; }
   fill: var(--ov-door-open);
 }
 
+.board-player .tv-door-layer { z-index: 10; }
+.board-player .context-menu { z-index: 11; }
+
 .door-alert {
   position: absolute;
   z-index: 10;
@@ -1183,6 +1187,8 @@ details:not([open]) > .project-sidebar-menu { display: none; }
   line-height: 1.05;
   box-shadow: var(--ov-token-shadow);
 }
+
+.board-player .map-token.tv-party-token { z-index: 9; }
 
 .map-token .token-label {
   display: block;

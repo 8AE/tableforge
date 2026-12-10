@@ -232,6 +232,7 @@ test('a caster on either side chooses the clip side and moving the caster invali
   const effect = { ...onWall, casterId: 'mage' };
   const left = { ...board, tokens: [{ id: 'mage', x: 4, y: 5 }] };
   const right = { ...board, tokens: [{ id: 'mage', x: 7, y: 5 }] };
+  assert.notEqual(spellGeometryCacheKey(effect, left, tile), spellGeometryCacheKey(effect, right, tile));
   const leftClip = effectGeometry(effect, left, tile, { pointerHint: { x: 7, y: 5 } });
   const rightClip = effectGeometry(effect, right, tile, { pointerHint: { x: 4, y: 5 } });
   assert.ok(leftClip.cells.length && leftClip.cells.every(([col]) => col < 6));
@@ -277,6 +278,21 @@ test('Fireball, Cone of Cold and Lightning Bolt cover cells from a wall origin',
   for (const spellId of ['fireball', 'cone-of-cold', 'lightning-bolt']) {
     assert.ok(effectGeometry({ ...onWall, spellId }, board, tile).cells.length > 0, spellId);
   }
+});
+
+test('Thunderwave at a wall origin covers 12 cells in either aimed direction', () => {
+  const board = wallBoard([wall(-30, 6, 30, 6)]);
+  const effect = { ...onWall, spellId: 'thunderwave', x: 6, y: 6 };
+  for (const angle of [270, 90]) {
+    const { cells } = effectGeometry({ ...effect, angle }, board, tile);
+    assert.equal(cells.length, 12);
+    assert.ok(cells.every(([, row]) => angle === 270 ? row < 6 : row >= 6));
+  }
+  const centered = { ...effect, spellId: 'fireball' };
+  const north = effectGeometry({ ...centered, angle: 270 }, board, tile).cells;
+  const south = effectGeometry({ ...centered, angle: 90 }, board, tile).cells;
+  assert.ok(north.length && north.every(([, row]) => row >= 6));
+  assert.deepEqual(south, north);
 });
 
 test('a spell geometry key stays short with 400 wall segments', () => {

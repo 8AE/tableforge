@@ -412,3 +412,47 @@ test('spell dispels respect a solid wall and closed door but work through an ope
   assert.deepEqual(dispelled([]), ['light:spell-light']);
   assert.deepEqual(dispelled([wallSegment(6, 0, 6, 14)], [], [{ ...light, x: 3.5 }, darkness]), ['light:spell-light']);
 });
+
+test('diagnostic: lighting scene with six light spells, three darkness zones and 400 walls', (t) => {
+  const lights = [
+    ...Array.from({ length: 6 }, (_, i) => ({
+      id: `light-${i}`, x: 5 + i * 4, y: 10, radiusFeet: 25, brightFeet: 20, spellLevel: 0,
+    })),
+    ...Array.from({ length: 3 }, (_, i) => ({
+      id: `darkness-${i}`, kind: 'darkness', x: 7 + i * 8, y: 10, radiusFeet: 20, spellLevel: 2,
+    })),
+  ];
+  const cold = [];
+  const warm = [];
+  const samples = 40;
+  const warmup = 5;
+  for (let i = 0; i < samples + warmup; i += 1) {
+    const walls = Array.from({ length: 400 }, (_, j) => {
+      if (j === 0) return wallSegment(8, 4, 8, 16);
+      const x = (j % 40) + i / 100;
+      const y = 16 + Math.floor(j / 40) * 2;
+      return wallSegment(x, y, x + 0.75, y);
+    });
+    const initial = { ...board([pc('viewer', 5, 13)], { walls, lights }), id: `dispel-perf-${i}` };
+    const moved = { ...initial, tokens: [{ ...initial.tokens[0], x: 6 }] };
+    let start = performance.now();
+    const first = getLightingScene(initial, tile);
+    const coldTime = performance.now() - start;
+    start = performance.now();
+    const second = getLightingScene(moved, tile);
+    const warmTime = performance.now() - start;
+    assert.notEqual(first.key, second.key);
+    assert.equal(first.dispelled.length, 6);
+    assert.deepEqual(first.dispelled, second.dispelled);
+    if (i >= warmup) {
+      cold.push(coldTime);
+      warm.push(warmTime);
+    }
+  }
+  const median = (samples) => {
+    const sorted = samples.sort((a, b) => a - b);
+    const mid = sorted.length / 2;
+    return ((sorted[mid - 1] + sorted[mid]) / 2).toFixed(2);
+  };
+  t.diagnostic(`Median of ${samples} builds: cold ${median(cold)} ms, warm (viewer moved) ${median(warm)} ms`);
+});

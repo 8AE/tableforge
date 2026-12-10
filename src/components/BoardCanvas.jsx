@@ -6,7 +6,7 @@ import { shouldKeepStrokePoint, simplifyStroke, STROKE_SIMPLIFICATION_EPSILON } 
 import { tokenInitials, tokenInitialsTone } from '../lib/playerTokens';
 import { getTokenDragPlacement } from '../lib/tokenDrag';
 import { useDevicePixelRatio } from '../hooks/useDevicePixelRatio';
-import { doorPerception, doorWall, getLightingScene, isPartyViewer, lightingMaskRecipe, tokenAwareness } from '../lib/lighting5e';
+import { doorPerception, doorWall, getLightingScene, isPartyViewer, lightingMaskRecipe, tokenAwareness, viewerTokensFor } from '../lib/lighting5e';
 import {
   boardPixelSize,
   cellCenterPixels,
@@ -192,14 +192,17 @@ export function BoardCanvas({
     ? renderLightingDefs(lightingScene, lightingKey, width, height, tile, !isGm)
     : null, [lighting.enabled, lightingScene, lightingKey, width, height, tile, isGm]);
   const seenMask = !isGm && lighting.enabled ? `url(#seen-${lightingKey})` : undefined;
-  const spellEffects = board.effects?.length > 0 && (
+  const spellBackgroundSrc = background.type === 'image' ? background.src : '';
+  const spellEffects = useMemo(() => board.effects?.length > 0 && (
     <SpellEffectsLayer board={board} tile={tile} isGm={isGm}
-      backgroundSrc={background.type === 'image' ? background.src : ''} mask={seenMask} />
-  );
+      backgroundSrc={spellBackgroundSrc} mask={seenMask} />
+  ), [board, tile, isGm, spellBackgroundSrc, seenMask]);
   const tvEffects = isGm ? null : spellEffects;
   const lightingOverlay = useMemo(() => lighting.enabled
     ? renderLightingOverlay(lightingScene, lightingKey, width, height, lighting.darkness, view, tvEffects)
     : null, [lighting.enabled, lightingScene, lightingKey, width, height, lighting.darkness, view, tvEffects]);
+  const tvPartyIds = useMemo(() => new Set(isGm ? [] : viewerTokensFor(board, player).map(({ id }) => id)),
+    [board, isGm, player]);
   const tokenSight = useMemo(() => {
     if (!lighting.enabled) return {};
     return Object.fromEntries(dmTokens.map((token) => [token.id, tokenAwareness(token, board, tile, lightingScene)]));
@@ -953,6 +956,10 @@ export function BoardCanvas({
     drawings: displayDrawings,
     doors: displayDoors,
   }, tile, grid.mode);
+  const renderedDoors = <>
+    {displayDoors.map((door) => renderDraggedGroupItem('door', door, renderDoor(door, tile, view, isSelected('door', door.id), strokeZoom, boardObjectMotion.doors[door.id])))}
+    {boardObjectMotion.exiting.doors.map((door) => renderDoor(door, tile, view, false, strokeZoom, { className: 'player-object-exit player-door-motion' }, `exiting-door-${door.id}`))}
+  </>;
   const liveMarquee = drag?.type === 'marquee' ? marqueeBounds(drag) : null;
 
   const navigation = showNavigation && (
@@ -1095,9 +1102,7 @@ export function BoardCanvas({
             {lightMarkers}
             {(isGm || !lighting.enabled) && spellEffects}
             {view === 'dm' && displayWalls.filter((wall) => !importedWallSources.includes(wall.source) || activeLayer === 'walls' || isSelected('wall', wall.id)).map((wall) => renderDraggedGroupItem('wall', wall, renderLightingWall(wall, tile, selected, false, isSelected('wall', wall.id), Boolean(background.src))))}
-            {displayDoors.map((door) => renderDraggedGroupItem('door', door, renderDoor(door, tile, view, isSelected('door', door.id), strokeZoom, boardObjectMotion.doors[door.id])))}
-            {boardObjectMotion.exiting.doors.map((door) => renderDoor(door, tile, view, false, strokeZoom, { className: 'player-object-exit player-door-motion' }, `exiting-door-${door.id}`))}
-            {view === 'player' && board.liveMeasurement && renderLiveShape({ type: 'ruler', ...board.liveMeasurement }, tile, board)}
+            {isGm && renderedDoors}
           </svg>
           {lighting.enabled && view === 'player' && lightingScene.ambient === 'dark' && (
             // Darkvision sees darkness only in shades of grey. A separate layer so
@@ -1166,7 +1171,7 @@ export function BoardCanvas({
             const tokenButton = (
             <button
               key={token.exiting ? `exiting-token-${token.id}` : token.id}
-              className={`map-token token-${token.layer} ${token.image && !isVehicle ? 'token-image' : ''} ${isVehicle ? 'vehicle-token' : ''} ${isHexToken ? 'hex50-token' : ''} ${isVehicle && view === 'player' ? 'vehicle-token-player' : ''} ${vehicleImage && isVehicle ? 'has-vehicle-image' : ''} ${!token.visible ? 'token-hidden' : ''} ${tokenSelected ? 'selected' : ''} ${lightClass} ${invisibleClass} ${motion.className || ''}`}
+              className={`map-token token-${token.layer} ${tvPartyIds.has(token.id) ? 'tv-party-token' : ''} ${token.image && !isVehicle ? 'token-image' : ''} ${isVehicle ? 'vehicle-token' : ''} ${isHexToken ? 'hex50-token' : ''} ${isVehicle && view === 'player' ? 'vehicle-token-player' : ''} ${vehicleImage && isVehicle ? 'has-vehicle-image' : ''} ${!token.visible ? 'token-hidden' : ''} ${tokenSelected ? 'selected' : ''} ${lightClass} ${invisibleClass} ${motion.className || ''}`}
               data-drag-item={isGm && !hasHexFrame ? `token:${token.id}` : undefined}
               data-light={sight?.level}
               style={{
@@ -1236,6 +1241,12 @@ export function BoardCanvas({
           {!isGm && board.effects?.length > 0 && (
             <svg className="spell-occluder-layer" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
               <SpellEffectsLayer board={board} tile={tile} isGm={false} opaque mask={seenMask} />
+            </svg>
+          )}
+          {!isGm && (displayDoors.length > 0 || boardObjectMotion.exiting.doors.length > 0 || board.liveMeasurement) && (
+            <svg className="tv-door-layer" width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
+              {renderedDoors}
+              {board.liveMeasurement && renderLiveShape({ type: 'ruler', ...board.liveMeasurement }, tile, board)}
             </svg>
           )}
           {isGm && <SpellEffectLabels board={board} tile={tile} scale={scale} strokeZoom={strokeZoom} />}

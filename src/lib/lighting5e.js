@@ -16,6 +16,7 @@
 // other (Daylight, 3rd, dispels Darkness, 2nd; Darkness dispels Light).
 import { boardFeetPerCell, normalizeGrid, normalizePointLight, tokenCenter, tokenFootprint, createVisionPolygonCaster, wallEndpoints } from './board.js';
 import { castFromWallOrigin, originHitEpsilon, polygonArea } from './originNudge.js';
+import { wallHash, wallSignature } from './wallSignature.js';
 
 export const LIGHT_LEVELS = ['dark', 'dim', 'bright'];
 export const AMBIENT_OPTIONS = [
@@ -376,6 +377,37 @@ function zonesIntersect(a, b, eps) {
   return false;
 }
 
+const dispelOverlapCache = new Map();
+const DISPEL_OVERLAP_CACHE_SIZE = 256;
+
+function dispelSourceKey({ key, kind, level, x, y, radiusFeet, cone }) {
+  return [key, kind, level, x, y, radiusFeet, cone?.facing, cone?.width];
+}
+
+function clearlyOverlapInOpenSpace(a, b, segments, tile, pixelsPerFoot, eps) {
+  if (a.cone || b.cone) return false;
+  const ar = a.radiusFeet * pixelsPerFoot;
+  const br = b.radiusFeet * pixelsPerFoot;
+  const ax = a.x * tile;
+  const ay = a.y * tile;
+  const bx = b.x * tile;
+  const by = b.y * tile;
+  // The unobstructed polygons contain the nominal circles. Leave thin overlaps
+  // to the polygon test, which applies its own edge tolerance.
+  if (Math.min(ar, br, (ar + br - Math.hypot(ax - bx, ay - by)) / 2) <= eps * 8) return false;
+  // Cover both casts' ray bounds, including their padding and wall-hit tolerance.
+  const outer = (radius) => radius * CIRCUMSCRIBE + RANGE_EPSILON_FEET * pixelsPerFoot + eps;
+  const ra = outer(ar);
+  const rb = outer(br);
+  const left = Math.min(ax - ra, bx - rb);
+  const right = Math.max(ax + ra, bx + rb);
+  const top = Math.min(ay - ra, by - rb);
+  const bottom = Math.max(ay + ra, by + rb);
+  return !segments.some(({ x1, y1, x2, y2 }) =>
+    Math.max(x1, x2) >= left && Math.min(x1, x2) <= right
+    && Math.max(y1, y2) >= top && Math.min(y1, y2) <= bottom);
+}
+
 /**
  * A carried light that mustn't show (or dispel anything) until the party can
  * see its carrier: GM-layer tokens, and invisible creatures the party isn't.
@@ -436,9 +468,26 @@ export function buildLightingScene({
     }
     return zoneCache.get(spell.key);
   };
+  const feetPerCell = boardFeetPerCell(board);
+  let overlapContext;
   const overlap = (a, b) => {
     if (!walls.length && !a.cone && !b.cone) return true;
-    return zonesIntersect(getZone(a), getZone(b), eps);
+    const intersect = () => zonesIntersect(getZone(a), getZone(b), eps);
+    if (createCaster !== createVisionPolygonCaster) return intersect();
+    overlapContext ??= [board.id, tile, feetPerCell, wallHash(wallSignature(walls))];
+    const key = JSON.stringify([overlapContext, dispelSourceKey(a), dispelSourceKey(b)]);
+    const cached = dispelOverlapCache.get(key);
+    if (cached !== undefined) {
+      dispelOverlapCache.delete(key);
+      dispelOverlapCache.set(key, cached);
+      return cached;
+    }
+    const result = clearlyOverlapInOpenSpace(a, b, segments, tile, tile / feetPerCell, eps) || intersect();
+    dispelOverlapCache.set(key, result);
+    if (dispelOverlapCache.size > DISPEL_OVERLAP_CACHE_SIZE) {
+      dispelOverlapCache.delete(dispelOverlapCache.keys().next().value);
+    }
+    return result;
   };
   const base = (dispelled) => assembleScene({ board, tile, cast, darknessCast, viewerTokens, player, dispelled });
   let dispelled = resolveSpellDispels(board, (token) => !isHiddenCarrier(token), overlap);

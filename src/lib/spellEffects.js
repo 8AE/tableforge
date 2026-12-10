@@ -3,6 +3,9 @@ import { castFromWallOrigin, clipPolygonHalfPlane, polygonArea } from './originN
 import { lightBlockingWalls } from './lighting5e.js';
 import { areaSpec, cellsCovered, formatAreaSize, outline, toWorld } from './spellGeometry.js';
 import { spellById } from './spellLibrary.js';
+import { wallHash, wallSignature } from './wallSignature.js';
+
+export { wallSignature as spellWallSignature } from './wallSignature.js';
 
 const geometryCache = new Map();
 const geometryCacheLimit = 256;
@@ -19,7 +22,7 @@ function spellWalls(board, tile) {
     let doorHashes = wallHashes.get(base || emptyWalls);
     if (!doorHashes) wallHashes.set(base || emptyWalls, doorHashes = new WeakMap());
     const doorKey = doors || emptyWalls;
-    if (!doorHashes.has(doorKey)) doorHashes.set(doorKey, wallHash(spellWallSignature(walls)));
+    if (!doorHashes.has(doorKey)) doorHashes.set(doorKey, wallHash(wallSignature(walls)));
     wallContext = {
       id, base, doors, tile, hash: doorHashes.get(doorKey),
       segments: walls.map((wall) => wallEndpoints(wall, tile)),
@@ -27,25 +30,6 @@ function spellWalls(board, tile) {
     };
   }
   return wallContext;
-}
-
-export function spellWallSignature(walls) {
-  return JSON.stringify(walls.map(({ start, end, freeform }) => [
-    start?.x, start?.y, end?.x, end?.y, Boolean(freeform),
-  ]));
-}
-
-// Two independently mixed 32-bit hashes keep the wall portion at 16 hex digits.
-function wallHash(signature) {
-  let a = 0x811c9dc5;
-  let b = 0x9e3779b9;
-  for (let i = 0; i < signature.length; i++) {
-    const code = signature.charCodeAt(i);
-    a = Math.imul(a ^ code, 0x01000193);
-    b = Math.imul(b ^ code, 0x85ebca6b);
-    b ^= b >>> 13;
-  }
-  return [a, b].map((hash) => (hash >>> 0).toString(16).padStart(8, '0')).join('');
 }
 
 export function spellCasterCenter(effect, board) {
@@ -182,13 +166,14 @@ export function effectGeometry(effect, board, tile, options = {}) {
       ? { facing: (angle % 360) * Math.PI / 180, width: 2 * Math.atan(0.51) } : null;
     const bounds = [left - padding, top - padding, right + padding, bottom + padding];
     const pixels = (point) => point && { x: point.x * tile, y: point.y * tile };
+    const directional = spec.shape === 'line' || spec.shape === 'cone' || (spec.shape === 'cube' && spec.selfOrigin);
     clip = castFromWallOrigin(walls.segments, origin, tile,
       [pixels(caster), pixels(options.pointerHint)],
       (point, trim) => {
         const points = walls.cast(point, radius + (trim ? 0.5 : 0), bounds, trim ? null : cone);
         return trim && points ? trim(points) : points;
       },
-      (points) => ['line', 'cone'].includes(spec.shape)
+      (points) => directional
         ? directionalArea(points, world) : points ? polygonArea(points) : Math.PI * radius ** 2);
   }
 
