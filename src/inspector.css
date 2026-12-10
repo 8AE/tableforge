@@ -421,11 +421,10 @@ body.dark .tok-dark-text .tok-face { color: var(--tok-inner); }
 .lrow > .btn-icon { flex: none; }
 .lrow > .btn-icon:not(.btn-danger) { color: var(--ink3); }
 .lrow:is(.lrow-selected, :hover) > .btn-icon:not(.btn-danger) { color: var(--ink3-fill); }
-.lrow-delete { opacity: 0; pointer-events: none; }
-.lrow:is(:hover, :focus-within) .lrow-delete { opacity: 1; pointer-events: auto; }
-
-@media (hover: none) {
-  .lrow-delete { opacity: 1; pointer-events: auto; }
+/* Hidden with transparent colours, not opacity: 0. A row of opacity: 0
+   buttons cost a page layout on every token drag frame. It stays focusable. */
+@media (hover: hover) {
+  .lrow:not(:hover, :focus-within) .lrow-delete { pointer-events: none; border-color: transparent; background: transparent; color: transparent; }
 }
 
 .inspector-footer {
