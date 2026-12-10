@@ -325,7 +325,7 @@ test('an aborted move shows a dismissible notice off-board and keeps the retry o
   const notice = page.locator('.player-action-error');
   const board = page.locator('.board-shell');
   const inspector = page.getByRole('complementary', { name: 'Board inspector' });
-  const tabs = inspector.locator('.sidebar-tabs');
+  const tabs = inspector.getByRole('tablist', { name: 'Dungeon master controls' });
   const layout = () => Promise.all([board.boundingBox(), inspector.boundingBox()]);
   const expectNoOverlap = async (control) => {
     const [message, box] = await Promise.all([notice.boundingBox(), control.boundingBox()]);

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 import {
   AMBIENT_OPTIONS,
   CONE_5E_DEGREES,
@@ -192,22 +192,34 @@ export function LightSourcesFields({ board, onChange }) {
 
 
 /** Party vision and 5e senses; shared by the board token panel and the token library. */
-export function SenseFields({ token, onUpdate }) {
+export function SenseFields({ token, onUpdate, inspector = false }) {
+  const visionHelpId = useId();
+  const visionHelp = "Players see what this token sees when it's on the player layer (its senses shade the player screen)";
+  const truesight = (<FeetInput label="Truesight (ft)" title="Sees normally in normal and magical darkness within this range" value={token.truesightFeet} onChange={(truesightFeet) => onUpdate({ truesightFeet, lightingRules: '5e' })} />);
   return (
     <>
-      <label className="check-row" title="Players see what this token sees when it's on the player layer (its senses shade the player screen)">
-        <input className="checkbox" type="checkbox" checked={token.visionEnabled !== false} onChange={(event) => onUpdate({ visionEnabled: event.target.checked })} />
-        Party vision
-      </label>
+      {inspector ? (
+        <label className="inspector-toggle-row">
+          <span>Party vision <small id={visionHelpId}>{visionHelp}.</small></span>
+          <input className="toggle" type="checkbox" aria-label="Party vision" aria-describedby={visionHelpId}
+            checked={token.visionEnabled !== false} onChange={(event) => onUpdate({ visionEnabled: event.target.checked })} />
+        </label>
+      ) : (
+        <label className="check-row" title={visionHelp}>
+          <input className="checkbox" type="checkbox" checked={token.visionEnabled !== false} onChange={(event) => onUpdate({ visionEnabled: event.target.checked })} />
+          Party vision
+        </label>
+      )}
       <div className="split">
         <FeetInput label="Darkvision (ft)" title="Sees dim light as bright and darkness as dim (in grey) within this range" value={token.darkvisionFeet} onChange={(darkvisionFeet) => onUpdate({ darkvisionFeet, visionFeet: darkvisionFeet, lightingRules: '5e' })} />
         <FeetInput label="Blindsight (ft)" title="Perceives surroundings without sight within this range" value={token.blindsightFeet} onChange={(blindsightFeet) => onUpdate({ blindsightFeet, lightingRules: '5e' })} />
       </div>
       <div className="split">
         <FeetInput label="Tremorsense (ft)" title="Senses where creatures touching the ground are within this range, without seeing them (walls block it)" value={token.tremorsenseFeet} onChange={(tremorsenseFeet) => onUpdate({ tremorsenseFeet, lightingRules: '5e' })} />
+        {inspector && truesight}
       </div>
-      <div className="split">
-        <FeetInput label="Truesight (ft)" title="Sees normally in normal and magical darkness within this range" value={token.truesightFeet} onChange={(truesightFeet) => onUpdate({ truesightFeet, lightingRules: '5e' })} />
+      <div className={inspector ? undefined : 'split'}>
+        {!inspector && truesight}
         <label className="check-row" title={`Sees normally in dim light and in normal or magical darkness to ${DEVILS_SIGHT_FEET} ft`}>
           <input className="checkbox" type="checkbox" checked={Boolean(token.devilsSight)} onChange={(event) => onUpdate({ devilsSight: event.target.checked, lightingRules: '5e' })} />
           Devil's Sight
@@ -234,17 +246,11 @@ export function TokenLightingFields({ board, token, onUpdate }) {
   const showLegacy = shouldExplainLegacyVision(legacy);
   return (
     <div className="token-lighting-fields">
-      <SenseFields token={token} onUpdate={onUpdate} />
+      <SenseFields token={token} onUpdate={onUpdate} inspector />
       <label className="check-row" title="Only truesight sees it; blindsight and tremorsense still sense where it is. The DM sees it faded.">
         <input className="checkbox" type="checkbox" checked={Boolean(token.invisible)} onChange={(event) => onUpdate({ invisible: event.target.checked })} />
         Invisible
       </label>
-      {viewer && (
-        <label title="The player who controls this token. With per-player vision, that player's screen sees only through their own tokens.">
-          Player
-          <input type="text" maxLength={60} placeholder="e.g. Sam" value={token.controlledBy || ''} onChange={(event) => onUpdate({ controlledBy: event.target.value })} />
-        </label>
-      )}
       <label title="A light this token carries or sheds">
         Carried light
         <PresetSelect
@@ -272,6 +278,12 @@ export function TokenLightingFields({ board, token, onUpdate }) {
       )}
       {token.layer === 'dm' && (token.lightBrightFeet > 0 || token.lightDimFeet > 0) && (
         <p className="empty-note">GM-layer light only shows on the player screen once the party can see this token.</p>
+      )}
+      {viewer && (
+        <label title="The player who controls this token. With per-player vision, that player's screen sees only through their own tokens.">
+          Controlled by
+          <input type="text" maxLength={60} placeholder="e.g. Sam" value={token.controlledBy || ''} onChange={(event) => onUpdate({ controlledBy: event.target.value })} />
+        </label>
       )}
       {showLegacy && (
         <p className="empty-note token-legacy-vision">

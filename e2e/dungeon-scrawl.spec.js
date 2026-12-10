@@ -127,7 +127,7 @@ test('waits for an in-flight edit before importing another board', async ({ page
   const editedBoardId = project.state.activeBoardId;
   await page.goto('/');
   await page.getByRole('button', { name: project.name, exact: true }).click();
-  await page.getByRole('button', { name: 'Board setup', exact: true }).click();
+  await page.getByRole('tab', { name: 'Board setup', exact: true }).click();
   let releaseSave, saveStarted;
   const paused = new Promise((resolve) => { releaseSave = resolve; });
   const started = new Promise((resolve) => { saveStarted = resolve; });
@@ -137,6 +137,8 @@ test('waits for an in-flight edit before importing another board', async ({ page
   });
   await page.getByLabel('Name', { exact: true }).fill('Edit saved before import');
   await started;
+  await page.getByRole('tab', { name: 'Assets', exact: true }).click();
+  await page.getByRole('button', { name: 'Import map', exact: true }).click();
   await page.getByRole('button', { name: 'Import Dungeon Scrawl (.ds)', exact: true }).click();
   await page.getByLabel('Choose a .ds file or drop it here').setInputFiles(referencePath);
   await expect(page.getByText(/16 walls/)).toBeVisible();
