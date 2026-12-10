@@ -252,6 +252,19 @@ test('an empty New project field creates New Campaign through the usual naming',
   await request.delete(`/api/projects/${created[0].id}`);
 });
 
+test('a wrong-extension file after a good map clears the ready message', async ({ page }) => {
+  await openLauncher(page);
+  await page.getByRole('button', { name: 'Import Dungeon Scrawl (.ds)' }).click();
+  const scrawl = page.getByRole('dialog', { name: 'Import from Dungeon Scrawl' });
+  const input = scrawl.getByLabel('Choose a .ds file or drop it here');
+  await input.setInputFiles(scrawlFixture);
+  await expect(scrawl.getByRole('status')).toHaveText('Map ready to import.');
+  await input.setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('hello') });
+  await expect(scrawl.getByRole('alert')).toBeVisible();
+  // An empty status is display:none, so look at the live region itself.
+  await expect(scrawl.locator('.map-import-status')).toHaveText('');
+});
+
 test('picking a second .ds file after a good one replaces the preview without a blank screen', async ({ page }) => {
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
