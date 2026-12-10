@@ -383,12 +383,6 @@ body.dark .tok-dark-text .tok-face { color: var(--tok-inner); }
   white-space: nowrap;
 }
 
-.lrow > .lrow-name:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-  box-shadow: none;
-}
-
 .lrow-selected > .lrow-name { font-weight: 600; }
 .lrow-hidden > .lrow-name { color: var(--ink3); }
 .lrow-hidden:is(:hover, .lrow-selected) > .lrow-name { color: var(--ink3-fill); }

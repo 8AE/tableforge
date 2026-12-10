@@ -132,6 +132,9 @@ test('selecting a drawing opens the Drawing panel even after it mounted collapse
 
     await page.locator('.board-gm').getByRole('button', { name: token.label, exact: true }).click();
     await expect(inspector.getByRole('region', { name: 'Selected token' })).toBeVisible();
+    // Duplicate lives only in the token header; the footer keeps the main actions.
+    await expect(inspector.getByRole('region', { name: 'Selected token' }).getByRole('button', { name: 'Duplicate token' })).toHaveAttribute('title', 'Duplicate token (Ctrl+D)');
+    await expect(inspector.locator('.inspector-footer').getByRole('button')).toHaveText(['Delete']);
     await tabs.getByRole('tab', { name: 'Assets' }).click();
     await tabs.getByRole('tab', { name: 'Board items' }).click();
     const drawingPanel = inspector.getByRole('button', { name: 'Drawing', exact: true });
