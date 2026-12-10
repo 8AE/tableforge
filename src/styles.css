@@ -1129,20 +1129,22 @@ label {
 }
 
 .gm-shell {
+  --inspector-column: min(calc(var(--dm-sidebar-width) + 30px), 42vw);
   width: 100%;
   height: 100dvh;
   display: grid;
   grid-template:
     "navigation header header" auto
     "navigation workspace inspector" minmax(0, 1fr)
-    / clamp(200px, 16.25vw, 260px) minmax(0, 1fr) min(calc(var(--dm-sidebar-width) + 30px), 42vw);
+    / clamp(200px, 16.25vw, 260px) minmax(0, 1fr) var(--inspector-column);
   background: var(--canvas);
 }
 
 .gm-shell:has(.project-sidebar-collapsed) {
-  grid-template-columns: 56px minmax(0, 1fr) min(calc(var(--dm-sidebar-width) + 30px), 42vw);
+  grid-template-columns: 56px minmax(0, 1fr) var(--inspector-column);
 }
 
+.gm-shell.inspector-hidden { --inspector-column: 0px; }
 .gm-shell.inspector-hidden { grid-template-columns: clamp(200px, 16.25vw, 260px) minmax(0, 1fr) 0; }
 .gm-shell.inspector-hidden:has(.project-sidebar-collapsed) { grid-template-columns: 56px minmax(0, 1fr) 0; }
 .gm-shell .sidebar[hidden] { display: none; }
@@ -1212,15 +1214,27 @@ label {
 }
 
 .player-action .players-tag-neutral { color: var(--ink2); background: var(--sunken); }
+.player-action-notice-overlay {
+  position: absolute;
+  inset: calc(100% + 8px) calc(var(--inspector-column) + 12px) auto 12px;
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+
 .player-action-error {
-  flex: 0 0 100%;
   min-width: 0;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
   gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
   color: var(--danger);
   font-size: 12px;
+  pointer-events: auto;
 }
 
 .player-action-error span {
@@ -2582,6 +2596,7 @@ details:not([open]) > .project-sidebar-menu { display: none; }
 
   .gm-shell,
   .gm-shell:has(.project-sidebar-collapsed) {
+    --inspector-column: 0px;
     overflow-y: auto;
     grid-template:
       "navigation header" auto

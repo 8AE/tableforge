@@ -74,13 +74,15 @@ export function Topbar({ board, revealBoardNavigation, action, moveNotice, onDis
         </div>
       </div>
       {moveNotice && (
-        <div className="player-action-error">
-          <span id="player-action-notice" role="status" title={moveNotice.message}>{moveNotice.message}</span>
-          {moveNotice.dismissible && (
-            <button type="button" className="btn btn-icon btn-sm" aria-label="Dismiss player move notice" onClick={onDismissMoveNotice}>
-              <X size={14} />
-            </button>
-          )}
+        <div className="player-action-notice-overlay">
+          <div className="player-action-error">
+            <span id="player-action-notice" role="status" title={moveNotice.message}>{moveNotice.message}</span>
+            {moveNotice.dismissible && (
+              <button type="button" className="btn btn-icon btn-sm" aria-label="Dismiss player move notice" onClick={onDismissMoveNotice}>
+                <X size={14} />
+              </button>
+            )}
+          </div>
         </div>
       )}
     </header>

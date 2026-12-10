@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createPlayerPresence, PLAYER_TTL_MS } from '../server/playerPresence.js';
+import { createPlayerPresence, playerLocationsHeader, PLAYER_TTL_MS } from '../server/playerPresence.js';
 import { parsePlayerLocations, playerAction, playerAckTiming, restorePlayerBoard, sameLocations } from '../src/lib/playerPresence.js';
 
 const projectId = 'campaign';
@@ -35,6 +35,20 @@ test('the player action scopes attempts to the viewed board and accepts late con
   assert.equal(playerAction(target, projectId, boardId, timedOut), 'confirmed');
   assert.equal(playerAction([...previous, ...target], projectId, boardId, timedOut), 'failed');
   assert.equal(playerAction([['other-campaign', boardId]], projectId, boardId), 'ready');
+});
+
+test('the locations header keeps the two newest distinct locations and the GM sees mixed presence', () => {
+  let now = 100;
+  const presence = createPlayerPresence({ now: () => now++ });
+  for (let i = 0; i < 28; i++) presence.report(`window-${i}`, projectId, `room-${i}`, 1);
+  presence.report('previous', projectId, 'previous', 1);
+  presence.report('target-one', projectId, boardId, 1);
+  presence.report('target-two', projectId, boardId, 1);
+
+  const locations = parsePlayerLocations(playerLocationsHeader(presence.read()));
+  assert.deepEqual(locations, [...previous, ...target]);
+  assert.equal(playerAction(locations, projectId, boardId, null, boardId), 'ready');
+  assert.equal(playerAction(locations, projectId, 'room-27', null, 'room-27'), 'ready');
 });
 
 test('a saved board is a neutral starting location until players confirm it', () => {
