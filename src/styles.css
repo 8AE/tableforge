@@ -1084,14 +1084,31 @@ details:not([open]) > .project-sidebar-menu { display: none; }
 .lighting-wall line,
 .live-light-wall line {
   stroke: var(--ov-wall);
-  stroke-width: var(--ov-wall-w);
+  /* Zoom is a CSS transform on .board, which vector-effect can't undo, so GM
+     walls divide by --zoom to stay --ov-wall-w on screen. The player board sets
+     --zoom too, so the TV walls stay constant as well. */
+  stroke-width: calc(var(--ov-wall-w) / var(--zoom, 1));
   stroke-linecap: var(--ov-wall-cap);
-  vector-effect: non-scaling-stroke;
 }
 
 .lighting-wall circle,
 .live-light-wall circle {
   fill: var(--ov-wall);
+}
+
+/* Over map art the GM walls get a halo under the ink so they read on any
+   artwork. Plain boards have no halo. */
+.lighting-wall .wall-halo,
+.live-light-wall .wall-halo {
+  display: none;
+}
+
+.board-has-art :is(.lighting-wall, .live-light-wall) .wall-halo {
+  display: inline;
+  stroke: var(--ov-wall-halo);
+  stroke-opacity: var(--ov-wall-halo-op);
+  stroke-width: calc(var(--ov-wall-halo-w) / var(--zoom, 1));
+  stroke-dasharray: none;
 }
 
 .live-light-wall {
@@ -1793,6 +1810,9 @@ details:not([open]) > .project-sidebar-menu { display: none; }
   --ov-wall: var(--wall);
   --ov-wall-w: 4px;
   --ov-wall-cap: square;
+  --ov-wall-halo: var(--surface);
+  --ov-wall-halo-w: 6px;
+  --ov-wall-halo-op: 0.85;
   --ov-door: var(--door);
   --ov-fog: var(--fog);
   --ov-fog-op: var(--fog-op);
@@ -1815,7 +1835,10 @@ details:not([open]) > .project-sidebar-menu { display: none; }
   --ov-grid-w: var(--authored-grid-width);
   --ov-wall: var(--wall);
   --ov-wall-w: 6px;
-  --ov-wall-halo-w: 1.5px;
+  /* Total halo width under the 6px wall: 1.5px each side, the GM halo scaled up. */
+  --ov-wall-halo: var(--surface);
+  --ov-wall-halo-w: 9px;
+  --ov-wall-halo-op: 0.85;
   --ov-wall-cap: square;
   --ov-door: var(--door);
   --ov-door-edge: var(--ov-tv-white);
@@ -1836,13 +1859,11 @@ details:not([open]) > .project-sidebar-menu { display: none; }
 body.light .board.board-player {
   --ov-tv-black: var(--ink);
   --ov-tv-white: var(--tok-inner);
-  --ov-wall-halo: var(--tok-inner);
 }
 
 body.dark .board.board-player {
   --ov-tv-black: var(--onprimary);
   --ov-tv-white: var(--primary);
-  --ov-wall-halo: var(--onprimary);
 }
 
 .board-gm .square-grid-lines,

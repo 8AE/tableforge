@@ -148,7 +148,8 @@ test('walls keep a constant screen width at any zoom, with a contrasting halo', 
   // Imported walls are already in the map art; only drawn walls are added.
   await expect(page.locator('.player-wall-line')).toHaveCount(1);
   await expect(page.locator('.player-wall-line')).toHaveCSS('stroke', 'rgb(236, 236, 236)');
-  await expect(page.locator('.player-wall-halo')).toHaveCSS('stroke', 'rgb(13, 13, 13)');
+  await expect(page.locator('.player-wall-halo')).toHaveCSS('stroke', 'rgb(47, 47, 47)');
+  await expect(page.locator('.player-wall-halo')).toHaveCSS('stroke-opacity', '0.85');
   const zoomIn = page.getByRole('button', { name: 'Zoom in' });
   const zoomOut = page.getByRole('button', { name: 'Zoom out' });
   const widths = {};

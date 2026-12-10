@@ -29,9 +29,14 @@ test('player view styles and the player overlay mapping use only theme tokens', 
 
 test('player walls are 6px, haloed, and divided by the zoom', () => {
   assert.match(mapping, /--ov-wall-w: 6px;/);
-  assert.match(mapping, /body\.light \.board\.board-player \{[^}]*--ov-wall-halo: var\(--tok-inner\)/);
-  assert.match(mapping, /body\.dark \.board\.board-player \{[^}]*--ov-wall-halo: var\(--onprimary\)/);
+  // The TV reuses the GM halo variables, scaled to sit under a 6px wall.
+  assert.match(mapping, /--ov-wall-halo: var\(--surface\);/);
+  assert.match(mapping, /--ov-wall-halo-w: 9px;/);
+  assert.match(mapping, /--ov-wall-halo-op: 0\.85;/);
+  assert.doesNotMatch(mapping, /body\.(?:light|dark) \.board\.board-player \{[^}]*--ov-wall-halo/);
   assert.match(css, /stroke-width: calc\(var\(--ov-wall-w\) \/ var\(--zoom, 1\)\)/);
+  assert.match(css, /stroke-width: calc\(var\(--ov-wall-halo-w\) \/ var\(--zoom, 1\)\)/);
+  assert.match(css, /stroke-opacity: var\(--ov-wall-halo-op\)/);
   assert.match(mapping, /--ov-grid: color-mix\(in srgb, var\(--authored-grid-color, var\(--ink\)\) 25%, transparent\)/);
 });
 

@@ -966,13 +966,14 @@ export function BoardCanvas({
       <div className="board-stage" style={{ width: stageWidth, height: stageHeight }}>
         <div
           ref={boardRef}
-          className={`board ${isGm ? 'board-gm' : 'board-player'} active-layer-${activeLayer} ${hexBoard ? 'board-hex-grid' : ''} ${gridVisible ? '' : 'board-grid-hidden'} ${fitToViewport ? 'board-fit' : ''}`}
+          className={`board ${isGm ? 'board-gm' : 'board-player'} active-layer-${activeLayer} ${hexBoard ? 'board-hex-grid' : ''} ${gridVisible ? '' : 'board-grid-hidden'} ${fitToViewport ? 'board-fit' : ''} ${isGm && background.src ? 'board-has-art' : ''}`}
           style={{
             width,
             height,
             '--tile': `${tile}px`,
-            '--authored-grid-color': grid.color || undefined,
+            // Overlays divide by the zoom to keep strokes a constant width on screen, on the GM board and the TV.
             '--zoom': scale,
+            '--authored-grid-color': grid.color || undefined,
             '--lighting-darkness': isGm ? undefined : lighting.darkness,
             '--authored-grid-width': !isGm || grid.thickness !== defaultGridAppearance.thickness ? `${grid.thickness}px` : undefined,
             transform: `translate(${rotationOffset.x}px, ${rotationOffset.y}px) rotate(${normalizedRotation}deg) scale(${scale})`,
@@ -1514,6 +1515,7 @@ function renderLightingWall(wall, tile, selected = null, isLive = false, selecte
   const isSelected = selectedOverride || (selected?.type === 'wall' && selected.id === wall.id);
   return (
     <g key={`wall-${wall.id}`} className={`${isLive ? 'live-light-wall' : 'lighting-wall'} ${isSelected ? 'selected-lighting-wall' : ''}`}>
+      <line className="wall-halo" x1={points.x1} y1={points.y1} x2={points.x2} y2={points.y2} />
       <line x1={points.x1} y1={points.y1} x2={points.x2} y2={points.y2} />
       <circle cx={points.x1} cy={points.y1} r="5" />
       <circle cx={points.x2} cy={points.y2} r="5" />

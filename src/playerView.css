@@ -182,7 +182,8 @@ body.dark .app-player .player-screen { --ov-tv-black: var(--onprimary); }
 
 .board-player .player-wall-halo {
   stroke: var(--ov-wall-halo);
-  stroke-width: calc((var(--ov-wall-w) + 2 * var(--ov-wall-halo-w)) / var(--zoom, 1));
+  stroke-opacity: var(--ov-wall-halo-op);
+  stroke-width: calc(var(--ov-wall-halo-w) / var(--zoom, 1));
 }
 
 .board-player .player-wall-line {

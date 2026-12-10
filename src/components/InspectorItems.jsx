@@ -24,7 +24,7 @@ export const InspectorItemRow = memo(function InspectorItemRow({ id, type, name 
           </select>
         </label>
       </span>
-      <button className="btn btn-icon btn-sm" aria-label={`${visible ? 'Hide' : 'Show'} ${label} ${visible ? 'from' : 'to'} players`}
+      <button className="btn btn-icon btn-sm" aria-pressed={!visible} aria-label={`${visible ? 'Hide' : 'Show'} ${label} ${visible ? 'from' : 'to'} players`}
         onClick={() => onAction('update', type, id, { visible: !visible })}>
         {visible ? <Eye size={15} /> : <EyeOff size={15} />}
       </button>
