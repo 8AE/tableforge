@@ -45,6 +45,8 @@ test('board settings and the background layer keep every control', async ({ page
   const picker = panel.getByRole('list', { name: 'Project backgrounds' });
   const option = picker.getByRole('button', { name: new RegExp(asset.name) });
   await expect(option).toHaveAttribute('aria-pressed', 'false');
+  await expect(option.locator('strong')).toHaveCSS('font-weight', '500');
+  expect(await option.evaluate((node) => getComputedStyle(node, '::before').content)).toBe('none');
   await option.click();
   // A pick applies at once and closes the picker.
   await expect(picker).toHaveCount(0);
@@ -52,6 +54,19 @@ test('board settings and the background layer keep every control', async ({ page
   await expect(choose).toBeFocused();
   await expect.poll(async () => (await savedBoard(request, project.id)).background.src).toBe(asset.path);
   await expect(panel.locator('.inspector-background-asset')).toContainText(asset.name);
+
+  // Reopened, the current background is marked: fill, ink bar, heavier name and a check, not just a grey fill.
+  await choose.click();
+  await expect(option).toHaveAttribute('aria-pressed', 'true');
+  await expect(option.locator('strong')).toHaveCSS('font-weight', '600');
+  await expect(option).toHaveCSS('font-weight', '600');
+  await expect(option.locator('.background-picker-check')).toBeVisible();
+  const bar = await option.evaluate((node) => { const s = getComputedStyle(node, '::before'); return { width: s.width, height: s.height, color: s.backgroundColor, content: s.content }; });
+  const ink = await option.locator('strong').evaluate((node) => getComputedStyle(node).color);
+  expect(bar).toEqual({ width: '3px', height: '16px', color: ink, content: '""' });
+  await page.keyboard.press('Escape');
+  await expect(picker).toHaveCount(0);
+  expect((await savedBoard(request, project.id)).background.src).toBe(asset.path);
 
   const fit = panel.getByLabel('Fit background to board');
   await fit.check();
@@ -129,6 +144,11 @@ test('the background picker closes on Escape or an outside click without changin
   const panel = setup(page);
   const choose = panel.getByRole('button', { name: 'Choose from Project Assets' });
   const picker = panel.getByRole('list', { name: 'Project backgrounds' });
+  await choose.click();
+  // Escape with focus still on the toggle closes it too.
+  await expect(choose).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(picker).toHaveCount(0);
   await choose.click();
   await picker.getByRole('button', { name: new RegExp(asset.name) }).focus();
   await page.keyboard.press('Escape');

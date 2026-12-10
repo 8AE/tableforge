@@ -40,6 +40,7 @@
 }
 
 .background-picker-option {
+  position: relative;
   width: 100%;
   display: flex;
   align-items: center;
@@ -55,8 +56,26 @@
   background: var(--hover);
 }
 
+/* Selected, as in the design system's list rows: the selected fill, a 3px ink bar
+   on the left edge and a heavier name, so it reads differently from hover. */
 .background-picker-option[aria-pressed="true"] {
   background: var(--selected);
+  font-weight: 600;
+}
+
+.background-picker-option[aria-pressed="true"]::before {
+  position: absolute;
+  top: calc(50% - 8px);
+  left: 0;
+  width: 3px;
+  height: 16px;
+  border-radius: 2px;
+  background: var(--ink);
+  content: "";
+}
+
+.background-picker-option[aria-pressed="true"] .inspector-asset-name strong {
+  font-weight: 600;
 }
 
 .background-picker-check {
