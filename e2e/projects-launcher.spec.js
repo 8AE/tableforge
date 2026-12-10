@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import { makeProject } from '../src/lib/board.js';
+import { installFakeUpdates, pushUpdate } from './helpers/fakeUpdates.js';
 
 const scrawlFixture = fileURLToPath(new URL('../test/fixtures/dungeon-scrawl-reference.ds', import.meta.url));
 const unique = (name) => `${name} ${crypto.randomUUID().slice(0, 8)}`;
@@ -14,8 +15,8 @@ async function addProject(request, name, boards = 1) {
   return project;
 }
 
-async function openLauncher(page) {
-  await page.emulateMedia({ colorScheme: 'light' });
+async function openLauncher(page, colorScheme = 'light') {
+  await page.emulateMedia({ colorScheme });
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Open a project' })).toBeVisible();
 }
@@ -307,12 +308,7 @@ test('with many projects the launcher scrolls to New project and the footer at 1
 });
 
 test('the update toast leaves the New project field clear at 1440 × 900', async ({ page }) => {
-  await page.addInitScript(() => {
-    window.tableforgeDesktop = { updates: {
-      getState: async () => ({ status: 'downloading', mode: 'auto', version: '9.9.9', currentVersion: '1.0.0', percent: 40, transferred: 40, total: 100, bytesPerSecond: 10 }),
-      onState: () => () => {}, check() {}, install() {}, dismiss() {}, openReleasePage() {},
-    } };
-  });
+  await installFakeUpdates(page, { status: 'downloading', version: '9.9.9', percent: 40, transferred: 40, total: 100, bytesPerSecond: 10 });
   await page.setViewportSize({ width: 1440, height: 900 });
   await openLauncher(page);
   const toast = page.locator('.update-notice');
@@ -325,8 +321,89 @@ test('the update toast leaves the New project field clear at 1440 × 900', async
   // However many projects the list holds, scrolled to the end the field clears the card.
   await page.locator('.project-launcher').evaluate((node) => { node.scrollTop = node.scrollHeight; });
   await expect(field).toBeInViewport();
-  expect(await overlaps()).toBe(false);
+  await expect.poll(overlaps).toBe(false);
 });
+
+for (const theme of ['light', 'dark']) {
+  test(`update states keep the launcher footer and version in place in ${theme} mode`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await installFakeUpdates(page);
+    await openLauncher(page, theme);
+    await expect(page.locator('body')).toHaveClass(new RegExp(`\\b${theme}\\b`));
+    await expect(page.getByText('Loading projects...')).toHaveCount(0);
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+
+    const footer = page.locator('.project-build-info');
+    const version = footer.getByText(/^v\d+\.\d+\.\d+ · /);
+    const check = footer.getByRole('button', { name: 'Check for updates', exact: true });
+    const checking = footer.getByRole('button', { name: 'Checking…', exact: true });
+    await expect(check).toBeVisible();
+    await footer.scrollIntoViewIfNeeded();
+    const idleFooter = await footer.boundingBox();
+    const idleVersion = await version.boundingBox();
+    const idleLink = await check.boundingBox();
+    expect(idleFooter.height).toBe(56);
+
+    const toastTitle = page.locator('.update-notice .update-title');
+    for (const [status, title, extra] of [
+      ['idle', null],
+      ['checking', 'Checking for updates…'],
+      ['up-to-date', 'Tableforge is up to date'],
+      ['available', 'Tableforge 9.9.9 is available', { mode: 'manual', version: '9.9.9' }],
+      ['error', 'Update check failed'],
+    ]) {
+      await test.step(status, async () => {
+        await pushUpdate(page, { status, ...extra });
+        if (title) await expect(toastTitle).toHaveText(title);
+        else await expect(toastTitle).toHaveCount(0);
+        const footerBox = await footer.boundingBox();
+        expect(footerBox.y).toBeCloseTo(idleFooter.y, 0);
+        expect(footerBox.height).toBe(56);
+        expect(await version.boundingBox()).toEqual(idleVersion);
+      });
+    }
+
+    await pushUpdate(page, { status: 'idle' });
+    await expect(toastTitle).toHaveCount(0);
+    await check.click();
+    await expect(checking).toBeVisible();
+    await expect(checking).toHaveAttribute('aria-disabled', 'true');
+    await expect(checking).toBeFocused();
+    const busyLink = await checking.boundingBox();
+    expect(busyLink).toEqual(idleLink);
+    expect(await page.evaluate(() => window.__updateCalls)).toEqual(['check']);
+    await page.mouse.click(busyLink.x + busyLink.width / 2, busyLink.y + busyLink.height / 2);
+    expect(await page.evaluate(() => window.__updateCalls)).toEqual(['check']);
+  });
+
+  test(`the update toast leaves launcher content in place in ${theme} mode`, async ({ page, request }) => {
+    const project = await addProject(request, 'Launcher toast layout');
+    try {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await installFakeUpdates(page);
+      await openLauncher(page, theme);
+      await expect(row(page, project.name)).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Check for updates' })).toBeVisible();
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      const launcher = page.locator('.project-launcher');
+      const content = [
+        launcher.getByRole('textbox', { name: 'New project' }),
+        launcher.getByRole('list', { name: 'Projects' }),
+        launcher.locator('.project-build-info'),
+      ];
+      const boxes = () => Promise.all(content.map((locator) => locator.boundingBox()));
+      await expect(page.locator('.update-notice')).toHaveCount(0);
+      const before = await boxes();
+      for (const box of before) expect(box).not.toBeNull();
+
+      await pushUpdate(page, { status: 'downloading', version: '9.9.9', percent: 42 });
+      await expect(page.locator('.update-notice')).toBeVisible();
+      expect(await boxes()).toEqual(before);
+    } finally {
+      await request.delete(`/api/projects/${project.id}`);
+    }
+  });
+}
 
 test('the empty launcher offers one black primary that creates a campaign', async ({ page, request }) => {
   const real = await (await request.get('/api/projects')).json();

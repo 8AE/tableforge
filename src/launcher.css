@@ -367,6 +367,7 @@
 .update-check-slot > * { grid-area: 1 / 1; }
 .update-check-sizer { visibility: hidden; pointer-events: none; }
 .update-check-link {
+  justify-self: stretch;
   display: inline-flex;
   align-items: center;
   gap: 6px;

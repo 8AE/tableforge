@@ -1,99 +1,216 @@
-import { expect, test } from '@playwright/test';
+import { expect, test as base } from '@playwright/test';
 import { makeProject } from '../src/lib/board.js';
 
 const tok = (id, x, y, label) => ({ id, x, y, label, color: '#3ea7ff', layer: 'player', size: 1, visible: true, lightingRules: '5e' });
 const defaults = { tvTextSize: 'medium', startFullScreen: false };
 
+const test = base.extend({
+  createProject: async ({ request }, use) => {
+    const ids = [];
+    try {
+      await use(async (name, { tokens = [] } = {}) => {
+        const project = makeProject(name + ' ' + crypto.randomUUID().slice(0, 8));
+        Object.assign(project.state.boards[0], { name: 'Blackstone Crossing', columns: 20, rows: 14, tileSize: 42, tokens, drawings: [], doors: [] });
+        expect((await request.post('/api/projects', { data: project })).status()).toBe(201);
+        ids.push(project.id);
+        expect((await request.post('/api/projects/' + project.id + '/open')).ok()).toBe(true);
+        return project;
+      });
+    } finally {
+      for (const id of ids) await request.delete('/api/projects/' + id);
+    }
+  },
+});
+
 test.beforeEach(async ({ request }) => {
   expect((await request.put('/api/settings', { data: defaults })).ok()).toBe(true);
 });
 
-async function openProject(page, request, name, { tokens = [] } = {}) {
-  const project = makeProject(name + ' ' + crypto.randomUUID().slice(0, 8));
-  Object.assign(project.state.boards[0], { name: 'Blackstone Crossing', columns: 20, rows: 14, tileSize: 42, tokens, drawings: [], doors: [] });
-  expect((await request.post('/api/projects', { data: project })).status()).toBe(201);
-  expect((await request.post('/api/projects/' + project.id + '/open')).ok()).toBe(true);
-  return project;
-}
+const settingsButton = (page) => page.getByRole('navigation', { name: 'App settings' }).getByRole('button', { name: 'Settings' });
+const settingsDialog = (page) => page.getByRole('dialog', { name: 'Settings' });
+const closeSettings = (page) => settingsDialog(page).getByRole('button', { name: 'Close settings' });
 
-async function openSettings(page, project) {
+async function loadProject(page, project) {
   await page.goto('/');
   await page.getByRole('button', { name: project.name, exact: true }).click();
   await expect(page.locator('.board')).toBeVisible();
-  await page.getByRole('navigation', { name: 'App settings' }).getByRole('button', { name: 'Settings' }).press('Enter');
-  await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
 }
 
-test('Settings opens from the sidebar, replaces the board, and a board row brings the board back', async ({ page, request }) => {
-  const project = await openProject(page, request, 'Settings nav');
+async function openSettings(page, project) {
+  if (project) await loadProject(page, project);
+  await settingsButton(page).press('Enter');
+  await expect(settingsDialog(page)).toBeVisible();
+}
+
+test('Settings opens as a dialog over the visible board', async ({ page, createProject }) => {
+  const project = await createProject('Settings nav');
+  const viewport = { width: 1440, height: 900 };
+  await page.setViewportSize(viewport);
   await page.emulateMedia({ colorScheme: 'light' });
-  await openSettings(page, project);
-  await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeFocused();
-  const nav = page.getByRole('navigation', { name: 'App settings' }).getByRole('button', { name: 'Settings' });
-  await expect(nav).toHaveAttribute('aria-current', 'page');
-  await expect(page.locator('.board')).toBeHidden();
-  await expect(page.getByRole('group', { name: 'Theme' })).toBeVisible();
-  await expect(page.getByRole('group', { name: 'TV text size' })).toBeVisible();
-  await expect(page.getByRole('switch', { name: /Start in full screen/ })).toBeVisible();
-  const address = page.getByRole('textbox', { name: 'Player view address' });
+  await loadProject(page, project);
+  const nav = settingsButton(page);
+  await expect(nav).toHaveAttribute('aria-haspopup', 'dialog');
+  expect(await nav.getAttribute('aria-current')).toBeNull();
+
+  await openSettings(page);
+  const dialog = settingsDialog(page);
+  await expect(page.locator('.board')).toBeVisible();
+  await expect(dialog).toHaveAttribute('aria-modal', 'true');
+  await expect(closeSettings(page)).toBeFocused();
+  const closeBox = await closeSettings(page).boundingBox();
+  expect(closeBox).toMatchObject({ width: 36, height: 36 });
+  const box = await dialog.boundingBox();
+  expect(box.width).toBe(640);
+  expect(box.x + box.width / 2).toBeCloseTo(viewport.width / 2, 0);
+  expect(box.y + box.height / 2).toBeCloseTo(viewport.height / 2, 0);
+
+  await expect(dialog.getByRole('group', { name: 'Theme' })).toBeVisible();
+  await expect(dialog.getByRole('group', { name: 'TV text size' })).toBeVisible();
+  await expect(dialog.getByRole('switch', { name: 'Start in full screen' })).toBeVisible();
+  await expect(dialog.getByRole('region', { name: 'About' })).toBeVisible();
+  const address = dialog.getByRole('textbox', { name: 'Player view address' });
   await expect(address).toHaveValue(/\?view=player$/);
   await expect(address).toHaveAttribute('readonly', '');
   await address.focus();
   expect(await address.evaluate((input) => input.value.substring(input.selectionStart, input.selectionEnd))).toBe(await address.inputValue());
-  // No black primary and no account section on this screen.
-  await expect(page.locator('.settings-screen .btn-primary')).toHaveCount(0);
-  await expect(page.locator('.settings-screen').getByText(/account|sign (in|out)|log ?(in|out)/i)).toHaveCount(0);
-  // Board keys do nothing while the board is hidden.
-  await page.keyboard.press('Delete');
-  const boardRow = page.getByRole('navigation', { name: 'Boards' }).getByRole('button', { name: 'Blackstone Crossing' });
-  await boardRow.click();
-  await expect(page.locator('.board')).toBeVisible();
-  await expect(boardRow).toBeFocused();
-  await expect(page.locator('.settings-screen')).toHaveCount(0);
-  await expect(nav).not.toHaveAttribute('aria-current', 'page');
+  await expect(dialog.locator('.btn-primary')).toHaveCount(0);
+  await expect(dialog.getByText(/account|sign (in|out)|log ?(in|out)/i)).toHaveCount(0);
 });
 
-test('Settings is available when the sidebar is collapsed', async ({ page, request }) => {
-  const project = await openProject(page, request, 'Settings collapsed sidebar');
-  await openSettings(page, project);
+test('the close button, Escape and the scrim return focus to the Settings button', async ({ page, createProject }) => {
+  const project = await createProject('Settings dismissal', { tokens: [tok('kara', 4, 4, 'Kara')] });
+  await loadProject(page, project);
+  await page.locator('.board').getByRole('button', { name: 'Kara', exact: true }).click();
+  const selectedToken = page.getByRole('region', { name: 'Selected token' });
+  await expect(selectedToken).toContainText('Kara');
+  const board = page.getByRole('navigation', { name: 'Boards' }).getByRole('button', { name: 'Blackstone Crossing' });
+
+  for (const dismiss of [
+    () => closeSettings(page).click(),
+    () => page.keyboard.press('Escape'),
+    () => page.locator('.dialog-scrim').click({ position: { x: 10, y: 10 } }),
+  ]) {
+    await openSettings(page);
+    await dismiss();
+    await expect(settingsDialog(page)).toHaveCount(0);
+    await expect(settingsButton(page)).toBeFocused();
+    await expect(selectedToken).toContainText('Kara');
+    await expect(board).toHaveAttribute('aria-current', 'true');
+  }
+});
+
+test('clicking inside Settings or dragging from the address to the scrim keeps it open', async ({ page, createProject }) => {
+  await openSettings(page, await createProject('Settings scrim drag'));
+  const dialog = settingsDialog(page);
+  await dialog.getByRole('heading', { name: 'Settings' }).click();
+  await expect(dialog).toBeVisible();
+
+  const address = dialog.getByRole('textbox', { name: 'Player view address' });
+  await address.scrollIntoViewIfNeeded();
+  const box = await address.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(10, 10, { steps: 5 });
+  await page.mouse.up();
+  await expect(dialog).toBeVisible();
+});
+
+test('Tab and Shift+Tab wrap focus inside Settings', async ({ page, createProject }) => {
+  await openSettings(page, await createProject('Settings focus trap'));
+  const dialog = settingsDialog(page);
+  await expect(closeSettings(page)).toBeFocused();
+  await page.keyboard.press('Shift+Tab');
+  await expect(dialog.getByRole('button', { name: 'Copy player view address' })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(closeSettings(page)).toBeFocused();
+
+  for (let index = 0; index < 14; index += 1) {
+    await page.keyboard.press('Tab');
+    expect(await dialog.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+  }
+});
+
+test('Settings blocks board shortcuts and preserves the selected token and tool', async ({ page, createProject }) => {
+  const project = await createProject('Settings board shortcuts', { tokens: [tok('kara', 4, 4, 'Kara')] });
+  await loadProject(page, project);
+  const token = page.locator('.board').getByRole('button', { name: 'Kara', exact: true });
+  await token.click();
+  const selectedToken = page.getByRole('region', { name: 'Selected token' });
+  await expect(selectedToken).toContainText('Kara');
+  const pan = page.getByRole('button', { name: 'Pan board', exact: true });
+  await pan.click();
+  await expect(pan).toHaveAttribute('aria-pressed', 'true');
+  await expect(selectedToken).toContainText('Kara');
+  const tokenBox = await token.boundingBox();
+
+  await openSettings(page);
+  for (const key of ['Delete', 'v', '?', 'b', 'i']) {
+    await page.keyboard.press(key);
+    await expect(settingsDialog(page)).toBeVisible();
+    await expect(page.getByRole('dialog', { name: 'Keyboard shortcuts' })).toHaveCount(0);
+  }
+  await closeSettings(page).click();
+  await expect(token).toBeVisible();
+  expect(await token.boundingBox()).toEqual(tokenBox);
+  await expect(selectedToken).toContainText('Kara');
+  await expect(pan).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Hide sidebar' })).toBeVisible();
+  await expect(page.locator('.gm-shell')).not.toHaveClass(/\binspector-hidden\b/);
+  await expect(page.getByRole('navigation', { name: 'Boards' }).getByRole('button', { name: 'Blackstone Crossing' })).toHaveAttribute('aria-current', 'true');
+});
+
+test('Settings is available when the sidebar is collapsed', async ({ page, createProject }) => {
+  await loadProject(page, await createProject('Settings collapsed sidebar'));
   await page.getByRole('button', { name: 'Hide sidebar' }).click();
-  const settings = page.getByRole('navigation', { name: 'App settings' }).getByRole('button', { name: 'Settings' });
+  const settings = settingsButton(page);
   await expect(settings).toBeVisible();
   await expect(settings).toHaveAttribute('title', 'Settings');
-  await expect(settings).toHaveAttribute('aria-current', 'page');
+  await openSettings(page);
+  await closeSettings(page).click();
+  await expect(settingsDialog(page)).toHaveCount(0);
+  await expect(settings).toBeFocused();
 });
 
-test('adding or duplicating a board closes Settings and shows that board', async ({ page, request }) => {
-  const project = await openProject(page, request, 'Settings board actions');
-  await openSettings(page, project);
-  const boards = page.getByRole('navigation', { name: 'Boards' });
-  await page.getByLabel('Add new board', { exact: true }).click();
-  await page.getByRole('button', { name: '5 ft Square Board' }).click();
-  await expect(page.locator('.settings-screen')).toHaveCount(0);
-  await expect(page.locator('.board')).toBeVisible();
-  await expect(boards.getByRole('button', { name: 'Board 2', exact: true })).toHaveAttribute('aria-current', 'true');
+test('Settings keeps the header in place while the body scrolls and stacks Theme on narrow screens', async ({ page, createProject }) => {
+  await page.setViewportSize({ width: 520, height: 600 });
+  await openSettings(page, await createProject('Settings small window'));
+  const dialog = settingsDialog(page);
+  const body = dialog.locator('.settings-body');
+  const header = dialog.locator('.dialog-header');
+  expect((await dialog.boundingBox()).width).toBe(496);
+  const headerTop = (await header.boundingBox()).y;
+  const scroll = await body.evaluate((node) => {
+    node.scrollTop = node.scrollHeight;
+    return { height: node.scrollHeight, client: node.clientHeight, top: node.scrollTop };
+  });
+  expect(scroll.height).toBeGreaterThan(scroll.client);
+  expect(scroll.top).toBeGreaterThan(0);
+  expect(Math.abs(scroll.height - scroll.client - scroll.top)).toBeLessThanOrEqual(1);
+  expect((await header.boundingBox()).y).toBe(headerTop);
+  await expect(closeSettings(page)).toBeInViewport();
 
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
-  await boards.getByLabel('Actions for Blackstone Crossing', { exact: true }).click();
-  await page.getByRole('button', { name: 'Duplicate board' }).click();
-  await expect(page.locator('.settings-screen')).toHaveCount(0);
-  await expect(page.locator('.board')).toBeVisible();
-  await expect(boards.getByRole('button', { name: 'Blackstone Crossing Copy', exact: true })).toHaveAttribute('aria-current', 'true');
+  await page.setViewportSize({ width: 360, height: 640 });
+  await body.evaluate((node) => { node.scrollTop = 0; });
+  expect(await body.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
+  const themeGroup = page.getByRole('group', { name: 'Theme', exact: true });
+  const row = dialog.locator('.settings-row').filter({ has: themeGroup });
+  const control = row.getByRole('group', { name: 'Theme', exact: true });
+  const label = row.locator(':scope > div').first();
+  expect((await control.boundingBox()).y).toBeGreaterThan((await label.boundingBox()).y);
 });
 
-test('the copy button writes the address and announces success', async ({ page, request }) => {
+test('the copy button writes the address and announces success', async ({ page, createProject }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', {
       value: { writeText: async (text) => { window.copiedAddress = text; } },
     });
   });
-  const project = await openProject(page, request, 'Settings copy');
+  const project = await createProject('Settings copy');
   await openSettings(page, project);
   const address = page.getByRole('textbox', { name: 'Player view address' });
   const copy = page.getByRole('button', { name: 'Copy player view address' });
   await copy.click();
-  const status = page.locator('.settings-screen [aria-live="polite"]');
+  const status = page.locator('.settings-dialog [aria-live="polite"]');
   await expect(status).toHaveText('Copied');
   expect(await page.evaluate(() => window.copiedAddress)).toBe(await address.inputValue());
   await expect(copy.locator('.lucide-check')).toBeVisible();
@@ -101,29 +218,29 @@ test('the copy button writes the address and announces success', async ({ page, 
   await expect(status).toBeEmpty();
 });
 
-test('without clipboard access the copy button leaves the address selected for manual copying', async ({ page, request }) => {
+test('without clipboard access the copy button leaves the address selected for manual copying', async ({ page, createProject }) => {
   await page.addInitScript(() => {
     delete Navigator.prototype.clipboard;
     document.execCommand = () => false;
   });
-  const project = await openProject(page, request, 'Settings manual copy');
+  const project = await createProject('Settings manual copy');
   await openSettings(page, project);
   expect(await page.evaluate(() => typeof navigator.clipboard)).toBe('undefined');
   await page.getByRole('button', { name: 'Copy player view address' }).click();
-  await expect(page.locator('.settings-screen [aria-live="polite"]')).toHaveText('Press Ctrl+C or ⌘C to copy');
+  await expect(page.locator('.settings-dialog [aria-live="polite"]')).toHaveText('Press Ctrl+C or ⌘C to copy');
   const address = page.getByRole('textbox', { name: 'Player view address' });
   await expect(address).toBeFocused();
   expect(await address.evaluate((input) => input.value.substring(input.selectionStart, input.selectionEnd))).toBe(await address.inputValue());
 });
 
-test('the theme picker switches the app, survives a reload, and System follows the OS again', async ({ page, request }) => {
-  const project = await openProject(page, request, 'Settings theme');
+test('the theme picker switches the app, survives a reload, and System follows the OS again', async ({ page, createProject }) => {
+  const project = await createProject('Settings theme');
   await page.emulateMedia({ colorScheme: 'light' });
   await openSettings(page, project);
   const picker = page.getByRole('group', { name: 'Theme' });
   await expect(picker.getByRole('button', { name: 'System' })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('body')).toHaveClass(/light/);
-  const card = page.locator('.settings-card').first();
+  const card = settingsDialog(page);
   const lightSurface = await card.evaluate((node) => getComputedStyle(node).backgroundColor);
   await picker.getByRole('button', { name: 'Dark' }).click();
   await expect(page.locator('body')).toHaveClass(/dark/);
@@ -133,7 +250,7 @@ test('the theme picker switches the app, survives a reload, and System follows t
   await page.reload();
   await expect(page.locator('body')).toHaveClass(/dark/);
   await page.getByRole('button', { name: project.name, exact: true }).click();
-  await page.getByRole('navigation', { name: 'App settings' }).getByRole('button', { name: 'Settings' }).click();
+  await openSettings(page);
   await expect(page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: 'Dark' })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('group', { name: 'Theme' }).getByRole('button', { name: 'Light' }).click();
   await expect(page.locator('body')).toHaveClass(/light/);
@@ -145,8 +262,8 @@ test('the theme picker switches the app, survives a reload, and System follows t
   expect(await page.evaluate(() => window.localStorage.getItem('tableforge.theme'))).toBeNull();
 });
 
-test('TV text size is saved on the host and scales the name pills and the board title on the player view', async ({ page, request, browser }) => {
-  const project = await openProject(page, request, 'Settings tv', { tokens: [tok('kara', 4, 4, 'Kara')] });
+test('TV text size is saved on the host and scales the name pills and the board title on the player view', async ({ page, request, browser, createProject }) => {
+  const project = await createProject('Settings tv', { tokens: [tok('kara', 4, 4, 'Kara')] });
   await openSettings(page, project);
   const picker = page.getByRole('group', { name: 'TV text size' });
   await expect(picker.getByRole('button', { name: 'Medium' })).toHaveAttribute('aria-pressed', 'true');
@@ -177,8 +294,8 @@ test('TV text size is saved on the host and scales the name pills and the board 
   await tv.context().close();
 });
 
-test('Start in full screen is saved and the player window goes full screen on its first click on the board', async ({ page, request, browser }) => {
-  const project = await openProject(page, request, 'Settings fullscreen', { tokens: [tok('kara', 4, 4, 'Kara')] });
+test('Start in full screen is saved and the player window goes full screen on its first click on the board', async ({ page, request, browser, createProject }) => {
+  const project = await createProject('Settings fullscreen', { tokens: [tok('kara', 4, 4, 'Kara')] });
   await openSettings(page, project);
   const toggle = page.getByRole('switch', { name: /Start in full screen/ });
   await expect(toggle).not.toBeChecked();
@@ -229,8 +346,8 @@ test('overlapping patches preserve both settings and array bodies are rejected',
   expect(await (await request.get('/api/settings')).json()).toEqual({ tvTextSize: 'large', startFullScreen: true });
 });
 
-test('a failed save restores the last confirmed settings even when the recovery read fails', async ({ page, request }) => {
-  const project = await openProject(page, request, 'Settings save error');
+test('a failed save restores the last confirmed settings even when the recovery read fails', async ({ page, request, createProject }) => {
+  const project = await createProject('Settings save error');
   await openSettings(page, project);
   const picker = page.getByRole('group', { name: 'TV text size' });
   const large = picker.getByRole('button', { name: 'Large' });
