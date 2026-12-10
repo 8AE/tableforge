@@ -184,7 +184,7 @@ export function effectGeometry(effect, board, tile, options = {}) {
   const cells = clip
     ? clippedCells(covered, clip, tile)
     : covered;
-  const result = { spell, spec, outline: world, clip, cells };
+  const result = { spell, spec, local, outline: world, clip, cells };
   geometryCache.set(key, result);
   if (geometryCache.size > geometryCacheLimit) geometryCache.delete(geometryCache.keys().next().value);
   return result;

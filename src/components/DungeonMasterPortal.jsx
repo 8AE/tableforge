@@ -1006,6 +1006,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
         <div className="map-viewport">
           {layerNotice && <div className="layer-notice" role="status">{layerNotice}</div>}
           <BoardCanvas
+            spellMotion={settings.spellMotion}
             board={board}
             view="dm"
             tool={tool}

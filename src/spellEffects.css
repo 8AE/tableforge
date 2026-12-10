@@ -1,4 +1,13 @@
 :root {
+  --fx-cast: 420ms;
+  --fx-cast-strike: 300ms;
+  --fx-cast-spread: 600ms;
+  --fx-hold: 1500ms;
+  --fx-dismiss: 320ms;
+  --fx-ease-out: cubic-bezier(.2,.8,.2,1);
+  --fx-ease-in: cubic-bezier(.4,0,1,1);
+  --fx-ease-io: cubic-bezier(.45,0,.55,1);
+
   --fx-fire-deep: #C2410C;      --fx-fire-tint: #FF8A4C;
   --fx-cold-deep: #0E7C8C;      --fx-cold-tint: #5FD4E6;
   --fx-lightning-deep: #4F46E5; --fx-lightning-tint: #A5B4FC;
@@ -150,4 +159,183 @@
   stroke: var(--ink2);
   stroke-width: 1px;
   vector-effect: non-scaling-stroke;
+}
+
+
+.fx-origin {
+  fill: var(--fx-tint);
+  stroke: var(--fx-deep);
+  stroke-width: 2px;
+}
+
+.fx.is-preview .fx-fill { fill-opacity: .08; }
+.fx.is-preview .fx-edge { stroke-dasharray: 7 5; }
+.fx.is-preview .fx-halo { opacity: .55; }
+
+.fx-anim {
+  fill: none;
+  stroke: var(--fx-tint);
+  stroke-width: 2px;
+  pointer-events: none;
+  transform-origin: 0 0;
+  animation-delay: var(--fx-cast);
+  animation-iteration-count: infinite;
+}
+/* GM occluders have a longer cast than the standard family effects. */
+.full .fx-void .fx-anim,
+.full .fx-fog .fx-anim { animation-delay: var(--fx-cast-spread); }
+.fx-anim.solid { fill: var(--fx-tint); stroke: none; }
+.fx-hatch line { stroke: var(--fx-map-fill); stroke-width: 2px; opacity: .55; }
+path.fx-anim, .fx-anim path, .fx-anim line, .fx-origin { vector-effect: non-scaling-stroke; }
+.fx.is-paused .fx-anim { animation-play-state: paused; }
+
+.fx-body { transform-origin: 0 0; }
+.fx.is-cast .fx-body { animation: fx-cast var(--fx-cast) var(--fx-ease-out) both; }
+.fx.is-cast.cast-sweep .fx-body { animation: fx-cast-sweep var(--fx-cast) var(--fx-ease-out) both; }
+.fx.is-cast.cast-strike .fx-body { animation: fx-cast-strike var(--fx-cast-strike) linear both; }
+.fx.is-cast.cast-spread .fx-body { animation: fx-cast-spread var(--fx-cast-spread) var(--fx-ease-out) both; }
+.fx.is-cast.cast-wall .fx-body { animation: fx-cast-wall var(--fx-cast) var(--fx-ease-out) both; }
+@keyframes fx-cast {
+  0% { opacity: 0; transform: scale(.6); }
+  60% { opacity: 1; }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes fx-cast-sweep {
+  0% { opacity: 0; transform: scale(.12); }
+  40% { opacity: 1; }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes fx-cast-wall {
+  0% { opacity: 0; transform: scaleX(.05); }
+  30% { opacity: 1; }
+  100% { opacity: 1; transform: scaleX(1); }
+}
+@keyframes fx-cast-strike {
+  0% { opacity: 0; }
+  15% { opacity: 1; }
+  30% { opacity: .25; }
+  45% { opacity: 1; }
+  60% { opacity: .5; }
+  100% { opacity: 1; }
+}
+@keyframes fx-cast-spread {
+  0% { opacity: 0; transform: scale(.85); }
+  100% { opacity: 1; transform: scale(1); }
+}
+@keyframes fx-fade {
+  to { opacity: 0; }
+}
+
+.fx.is-dismiss .fx-body { animation: fx-fade var(--fx-dismiss) var(--fx-ease-out) both; }
+.fx.is-fading .fx-body { animation: fx-fade var(--fx-dismiss) var(--fx-ease-in) both; }
+.fx.is-spent .fx-body { opacity: .35; }
+.fx.is-spent[aria-hidden="true"] .fx-body { opacity: 0; }
+.fx.is-instant .fx-anim { animation-iteration-count: 1; }
+.fx.is-fading:not([aria-hidden="true"]) .fx-body { animation-name: fx-spend; }
+@keyframes fx-spend { to { opacity: .35; } }
+
+.anim-ripple-out .fx-anim { animation-name: fx-ripple-out; animation-duration: 1.6s; animation-timing-function: var(--fx-ease-out); opacity: 0; }
+.anim-shockwave .fx-anim { animation-name: fx-shockwave; animation-duration: 1.1s; animation-timing-function: var(--fx-ease-out); opacity: 0; }
+.anim-ripple-in .fx-anim { animation-name: fx-ripple-in; animation-duration: 2.2s; animation-timing-function: var(--fx-ease-in); opacity: 0; }
+.anim-flicker .fx-anim { animation-name: fx-flicker; animation-duration: 1.8s; animation-timing-function: linear; opacity: 0; }
+.anim-edge-shimmer .fx-anim { animation-name: fx-shimmer; animation-duration: 2.4s; animation-timing-function: var(--fx-ease-io); opacity: .15; }
+.anim-seep .fx-anim { animation-name: fx-seep; animation-duration: 2.8s; animation-timing-function: var(--fx-ease-io); opacity: .12; }
+.anim-drift .fx-anim, .anim-void-drift .fx-anim { animation-name: fx-drift; animation-duration: 7s; animation-timing-function: var(--fx-ease-io); }
+.anim-glow .fx-anim { animation-name: fx-glow; animation-duration: 2.2s; animation-timing-function: var(--fx-ease-io); opacity: .1; }
+.anim-edge-breathe .fx-anim { animation-name: fx-breathe-edge; animation-duration: 3s; animation-timing-function: var(--fx-ease-io); opacity: 0; }
+.anim-orbit .fx-anim { animation-name: fx-orbit; animation-duration: 14s; animation-timing-function: linear; }
+.anim-orbit-slow .fx-anim { animation-name: fx-orbit; animation-duration: 36s; animation-timing-function: linear; }
+.anim-phase .fx-anim { animation-name: fx-phase; animation-duration: 3s; animation-timing-function: var(--fx-ease-io); opacity: .1; }
+.anim-hatch-slide .fx-anim { animation-name: fx-hatch-slide; animation-duration: 1.4s; animation-timing-function: linear; }
+.anim-hatch-pulse .fx-anim { animation-name: fx-hatch-pulse; animation-duration: 3.2s; animation-timing-function: var(--fx-ease-io); opacity: .35; }
+.anim-breathe .fx-anim { animation-name: fx-breathe; animation-duration: 3s; animation-timing-function: var(--fx-ease-io); opacity: .3; }
+@keyframes fx-ripple-out {
+  0% { transform: scale(.2); opacity: .85; }
+  100% { transform: scale(1); opacity: 0; }
+}
+@keyframes fx-shockwave {
+  0% { transform: scale(.35); opacity: 0; }
+  8% { opacity: .95; }
+  55% { transform: scale(1.03); opacity: 0; }
+  100% { transform: scale(1.03); opacity: 0; }
+}
+@keyframes fx-ripple-in {
+  0% { transform: scale(1); opacity: 0; }
+  25% { opacity: .75; }
+  100% { transform: scale(.3); opacity: 0; }
+}
+@keyframes fx-flicker {
+  0% { opacity: 0; }
+  3% { opacity: 1; }
+  6% { opacity: .15; }
+  9% { opacity: .95; }
+  13% { opacity: 0; }
+  54% { opacity: 0; }
+  56% { opacity: .8; }
+  59% { opacity: 0; }
+  100% { opacity: 0; }
+}
+@keyframes fx-shimmer {
+  0%, 100% { opacity: .15; }
+  50% { opacity: .95; }
+}
+@keyframes fx-seep {
+  0%, 100% { opacity: .12; }
+  50% { opacity: .34; }
+}
+@keyframes fx-drift {
+  0%, 100% { transform: translate(calc(var(--d,6px) * -1),calc(var(--d,6px) * -.5)); }
+  50% { transform: translate(var(--d,6px),calc(var(--d,6px) * .5)); }
+}
+@keyframes fx-glow {
+  0%, 100% { opacity: .1; }
+  50% { opacity: .42; }
+}
+@keyframes fx-breathe-edge {
+  0%, 100% { opacity: 0; }
+  50% { opacity: .45; }
+}
+@keyframes fx-orbit {
+  to { transform: rotate(360deg); }
+}
+@keyframes fx-phase {
+  0%, 100% { opacity: .08; }
+  50% { opacity: .36; }
+}
+@keyframes fx-hatch-slide {
+  to { transform: translate(var(--hp,12px),0); }
+}
+@keyframes fx-hatch-pulse {
+  0%, 100% { opacity: .25; }
+  50% { opacity: .75; }
+}
+@keyframes fx-breathe {
+  0%, 100% { transform: scale(.92); opacity: .12; }
+  50% { transform: scale(1); opacity: .34; }
+}
+
+.spell-effects-layer.low-power .fx-anim { animation: none; opacity: 0; }
+.spell-effects-layer.low-power .fx.is-cast .fx-body { animation: fx-fade-in 200ms linear both; }
+.spell-effects-layer.reduced .fx.is-cast .fx-body { animation: fx-fade-in 150ms linear both; }
+.spell-effects-layer.reduced .fx .fx-anim.fx-pulse-fill {
+  fill: var(--fx-map-fill);
+  stroke: none;
+  --fx-pulse-opacity: .28;
+  animation-name: fx-slow-pulse;
+  animation-duration: 6s;
+  animation-timing-function: var(--fx-ease-io);
+  opacity: var(--fx-pulse-opacity);
+}
+.spell-effects-layer.reduced .fx-emanation .fx-pulse-fill { --fx-pulse-opacity: .2; }
+.spell-effects-layer.reduced .fx-light-obscure .fx-pulse-fill { --fx-pulse-opacity: .32; }
+.spell-effects-layer.reduced .fx-barrier .fx-pulse-fill { --fx-pulse-opacity: .75; }
+
+@media (prefers-reduced-motion: reduce) {
+  .spell-effects-layer:not(.motion-ok) .fx-anim:not(.fx-pulse-fill) { animation: none; opacity: 0; }
+  .spell-effects-layer:not(.motion-ok) .fx.is-cast .fx-body { animation: fx-fade-in 150ms linear both; }
+}
+@keyframes fx-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes fx-slow-pulse {
+  0%, 100% { opacity: var(--fx-pulse-opacity); }
+  50% { opacity: calc(var(--fx-pulse-opacity) * .7); }
 }

@@ -49,7 +49,7 @@ export default [
   { files: ['**/*.cjs'], languageOptions: { sourceType: 'commonjs' } },
   {
     ...shared,
-    files: ['test/**/*.js', 'e2e/**/*.spec.js', 'scripts/**/*.test.js'],
+    files: ['test/**/*.js', 'e2e/**/*.spec.js', 'e2e/spellHelpers.js', 'scripts/**/*.test.js'],
     languageOptions: {
       ...shared.languageOptions,
       // e2e specs run in Node, but page.evaluate callbacks refer to window and document.

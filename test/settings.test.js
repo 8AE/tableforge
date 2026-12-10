@@ -10,15 +10,19 @@ const { shared, light, dark } = JSON.parse(read('../src/theme/tokens.json'));
 test('settings fall back to the defaults and keep only known values', () => {
   assert.deepEqual(normalizeSettings(undefined), defaultSettings);
   assert.deepEqual(normalizeSettings({ tvTextSize: 'huge', startFullScreen: 'yes', extra: 1 }), defaultSettings);
-  assert.deepEqual(normalizeSettings({ tvTextSize: 'large', startFullScreen: true }), { tvTextSize: 'large', startFullScreen: true });
+  assert.deepEqual(normalizeSettings({ tvTextSize: 'large', startFullScreen: true }), { ...defaultSettings, tvTextSize: 'large', startFullScreen: true });
+  assert.equal(normalizeSettings({ spellMotion: 'reduced' }).spellMotion, 'reduced');
+  assert.equal(normalizeSettings({ spellMotion: 'invalid' }).spellMotion, 'auto');
   assert.deepEqual(tvTextSizes, ['small', 'medium', 'large']);
 });
 
 test('a patch changes only the valid fields it carries', () => {
-  const current = { tvTextSize: 'large', startFullScreen: false };
-  assert.deepEqual(mergeSettings(current, { startFullScreen: true, tvTextSize: 'huge' }), { tvTextSize: 'large', startFullScreen: true });
+  const current = { ...defaultSettings, tvTextSize: 'large' };
+  assert.deepEqual(mergeSettings(current, { startFullScreen: true, tvTextSize: 'huge' }), { ...defaultSettings, tvTextSize: 'large', startFullScreen: true });
   assert.deepEqual(mergeSettings(current, null), current);
-  assert.deepEqual(mergeSettings(undefined, { tvTextSize: 'small' }), { tvTextSize: 'small', startFullScreen: false });
+  assert.equal(mergeSettings(current, { spellMotion: 'low-power' }).spellMotion, 'low-power');
+  assert.equal(mergeSettings({ ...current, spellMotion: 'full' }, { spellMotion: true }).spellMotion, 'full');
+  assert.deepEqual(mergeSettings(undefined, { tvTextSize: 'small' }), { ...defaultSettings, tvTextSize: 'small' });
 });
 
 test('the settings dialog styles use only theme tokens', () => {

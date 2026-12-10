@@ -1,3 +1,4 @@
+import { useSpellMotion, useSpellTimeline } from '../hooks/useSpellMotion.js';
 import React, { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { SpellEffectsLayer, SpellEffectLabels } from './SpellEffectsLayer.jsx';
@@ -78,6 +79,7 @@ export function BoardCanvas({
   // Player screen only: whose tokens it sees from when the DM turns on
   // per-player vision ('' = the whole party).
   player = '',
+  spellMotion = 'auto',
 }) {
   const [drag, setDrag] = useState(null);
   const [contextMenu, setContextMenu] = useState(null);
@@ -193,10 +195,13 @@ export function BoardCanvas({
     : null, [lighting.enabled, lightingScene, lightingKey, width, height, tile, isGm]);
   const seenMask = !isGm && lighting.enabled ? `url(#seen-${lightingKey})` : undefined;
   const spellBackgroundSrc = background.type === 'image' ? background.src : '';
-  const spellEffects = useMemo(() => board.effects?.length > 0 && (
-    <SpellEffectsLayer board={board} tile={tile} isGm={isGm}
-      backgroundSrc={spellBackgroundSrc} mask={seenMask} />
-  ), [board, tile, isGm, spellBackgroundSrc, seenMask]);
+  const { mode, motionOk, monitor, setDowngraded } = useSpellMotion(spellMotion, isGm);
+  const timeline = useSpellTimeline(board, tile, isGm, mode);
+  const spellEffects = useMemo(() => (
+    <SpellEffectsLayer board={board} tile={tile} isGm={isGm} timeline={timeline}
+      backgroundSrc={spellBackgroundSrc} mask={seenMask} mode={mode} motionOk={motionOk}
+      monitor={monitor} setDowngraded={setDowngraded} />
+  ), [board, tile, isGm, timeline, spellBackgroundSrc, seenMask, mode, motionOk, monitor, setDowngraded]);
   const tvEffects = isGm ? null : spellEffects;
   const lightingOverlay = useMemo(() => lighting.enabled
     ? renderLightingOverlay(lightingScene, lightingKey, width, height, lighting.darkness, view, tvEffects)
@@ -1240,7 +1245,7 @@ export function BoardCanvas({
           })}
           {!isGm && board.effects?.length > 0 && (
             <svg className="spell-occluder-layer" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
-              <SpellEffectsLayer board={board} tile={tile} isGm={false} opaque mask={seenMask} />
+              <SpellEffectsLayer board={board} tile={tile} isGm={false} opaque mask={seenMask} mode={mode} motionOk={motionOk} />
             </svg>
           )}
           {!isGm && (displayDoors.length > 0 || boardObjectMotion.exiting.doors.length > 0 || board.liveMeasurement) && (

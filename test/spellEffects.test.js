@@ -46,6 +46,9 @@ test('placed effects keep structural fields and leave visibility defaults to the
     ...fireball, spellId: 'wall-of-force', variant: 'alt', angle: 45, sizeFt: 15,
     wallsBlock: false, visibleToPlayers: false,
   });
+  assert.equal(normalizeEffect({ ...fireball, pinned: true }).pinned, true);
+  assert.equal(normalizeEffect({ ...fireball, pinned: false }).pinned, false);
+  assert.equal(normalizeEffect({ ...fireball, pinned: 'yes' }).pinned, undefined);
   assert.equal(normalizeEffect({ ...fireball, sizeFt: -1 }).sizeFt, undefined);
   assert.equal(normalizeEffect({ ...fireball, casterId: 'mage' }).casterId, 'mage');
   assert.equal(normalizeEffect({ ...fireball, casterId: ' ' }).casterId, undefined);

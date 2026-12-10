@@ -2,7 +2,7 @@ import { expect, test as base } from '@playwright/test';
 import { makeProject } from '../src/lib/board.js';
 
 const tok = (id, x, y, label) => ({ id, x, y, label, color: '#3ea7ff', layer: 'player', size: 1, visible: true, lightingRules: '5e' });
-const defaults = { tvTextSize: 'medium', startFullScreen: false };
+const defaults = { tvTextSize: 'medium', startFullScreen: false, spellMotion: 'auto' };
 
 const test = base.extend({
   createProject: async ({ request }, use) => {
@@ -342,9 +342,9 @@ test('Start in full screen is saved and the player window goes full screen on it
 });
 
 test('the settings API keeps what it is sent and ignores the rest', async ({ request }) => {
-  expect(await (await request.put('/api/settings', { data: { tvTextSize: 'large' } })).json()).toEqual({ tvTextSize: 'large', startFullScreen: false });
-  expect(await (await request.put('/api/settings', { data: { startFullScreen: true, tvTextSize: 'huge', other: 1 } })).json()).toEqual({ tvTextSize: 'large', startFullScreen: true });
-  expect(await (await request.get('/api/settings')).json()).toEqual({ tvTextSize: 'large', startFullScreen: true });
+  expect(await (await request.put('/api/settings', { data: { tvTextSize: 'large' } })).json()).toEqual({ ...defaults, tvTextSize: 'large', startFullScreen: false });
+  expect(await (await request.put('/api/settings', { data: { startFullScreen: true, tvTextSize: 'huge', other: 1 } })).json()).toEqual({ ...defaults, tvTextSize: 'large', startFullScreen: true });
+  expect(await (await request.get('/api/settings')).json()).toEqual({ ...defaults, tvTextSize: 'large', startFullScreen: true });
 });
 
 test('overlapping patches preserve both settings and array bodies are rejected', async ({ request }) => {
@@ -354,7 +354,7 @@ test('overlapping patches preserve both settings and array bodies are rejected',
   ]);
   for (const response of responses) expect(response.ok()).toBe(true);
   expect((await request.put('/api/settings', { data: [] })).status()).toBe(400);
-  expect(await (await request.get('/api/settings')).json()).toEqual({ tvTextSize: 'large', startFullScreen: true });
+  expect(await (await request.get('/api/settings')).json()).toEqual({ ...defaults, tvTextSize: 'large', startFullScreen: true });
 });
 
 test('a failed save restores the last confirmed settings even when the recovery read fails', async ({ page, request, createProject }) => {

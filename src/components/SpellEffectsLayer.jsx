@@ -1,9 +1,9 @@
 import React, { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { lightBlockingWalls } from '../lib/lighting5e.js';
 import { mapArtToneForSource } from '../lib/mapArtTone.js';
 import { boardPixelSize, normalizeGrid } from '../lib/board.js';
-import { effectGeometry, formatSpellEffectLabel, spellCasterCenter, spellWallSignature } from '../lib/spellEffects.js';
-import { spellById } from '../lib/spellLibrary.js';
+import { effectGeometry, formatSpellEffectLabel } from '../lib/spellEffects.js';
+import { spellEntries, useSpellFrameMonitor } from '../hooks/useSpellMotion.js';
+import { LOOP_LIMIT, spellMotionFor } from '../lib/spellMotion.js';
 import { layoutSpellLabels } from '../lib/spellLabelLayout.js';
 import { toWorld } from '../lib/spellGeometry.js';
 
@@ -24,50 +24,98 @@ function familyColors(family) {
   return { '--fx-deep': `var(--fx-${family}-deep)`, '--fx-tint': `var(--fx-${family}-tint)` };
 }
 
-function Effect({ effect, geometry, tile, isGm, hatchId, opaque }) {
+const pathFor = (points) => `M${points.map((point) => point.join(' ')).join('L')}Z`;
+
+function EffectLoop({ loop, local, d, shape, hatchClip }) {
+  const [left, top, right, bottom] = local.bbox;
+  if (loop === 'flicker') {
+    return <g className="fx-anim">
+      {shape === 'line' && <path d={`M0 0H${right}`} stroke="#fff" strokeWidth="3" fill="none" />}
+      <path d={d} stroke="var(--fx-tint)" strokeWidth="3.5" fill="var(--fx-tint)" fillOpacity=".18" />
+    </g>;
+  }
+  if (loop === 'hatch-slide' || loop === 'hatch-pulse') {
+    const pitch = 14;
+    const span = bottom - top;
+    const lines = [];
+    for (let x = left - span - pitch; x < right + pitch; x += pitch) {
+      lines.push(<line key={x} x1={x} y1={bottom} x2={x + span} y2={top} />);
+    }
+    return <>
+      <clipPath id={hatchClip}><path d={d} /></clipPath>
+      <g clipPath={`url(#${hatchClip})`} className="fx-hatch">
+        <g className="fx-anim" style={{ '--hp': loop === 'hatch-slide' ? '14px' : '0px' }}>{lines}</g>
+      </g>
+    </>;
+  }
+  const styles = {
+    shockwave: { strokeWidth: 3 },
+    'edge-shimmer': { stroke: '#fff', strokeWidth: 3.5, strokeDasharray: '1.5 9', strokeLinecap: 'round' },
+    drift: { opacity: .28, '--d': `${Math.max(4, Math.min(14, (local.r || 60) * .05)).toFixed(1)}px` },
+    'void-drift': { stroke: '#000', strokeWidth: 10, strokeOpacity: .35, '--d': '3px' },
+    'edge-breathe': { strokeWidth: 8 },
+    orbit: { stroke: '#fff', strokeOpacity: .85, strokeDasharray: '3 11' },
+    'orbit-slow': { stroke: '#fff', strokeOpacity: .85, strokeDasharray: '16 10' },
+  };
+  const solid = ['seep', 'phase', 'breathe', 'glow', 'drift'].includes(loop);
+  return <path d={d} className={`fx-anim${solid ? ' solid' : ''}${loop === 'slow-pulse' ? ' fx-pulse-fill' : ''}`}
+    transform={loop === 'glow' ? 'scale(.72)' : undefined} style={styles[loop]} />;
+}
+
+export const SpellEffect = memo(function SpellEffect({
+  effect, geometry, tile, isGm, hatchId, opaque, phase = 'loop', preview = false, mode = 'full',
+  frozen = false, paused = false, wasSpent = false, motion,
+}) {
   const clipId = useId();
-  const { spell, spec, outline, clip } = geometry;
-  const { family, render_mode: mode } = spell.effect;
+  const { spell, spec, local, clip } = geometry;
+  const { family, render_mode: renderMode } = spell.effect;
   const isWall = spec.shape === 'wall';
-  const occluder = !isWall && mode === 'occluder';
-  const d = `M${outline.map((point) => point.join(' ')).join('L')}Z`;
-  const style = opaque ? undefined : familyColors(family);
+  const occluder = !isWall && renderMode === 'occluder';
+  const d = pathFor(local.pts);
+  const { classes, loop } = preview || !motion
+    ? spellMotionFor(effect, spell, spec, local.radial, preview ? 'preview' : phase, mode, opaque) : motion;
   const className = [
     'fx', spec.shape === 'emanation' && 'fx-emanation', isWall && 'fx-barrier',
     occluder && (spell.magicalDarkness ? 'fx-void' : 'fx-fog'),
     spell.blocks_vision === 'lightly_obscured' && 'fx-light-obscure',
+    ...classes, wasSpent && 'is-spent', frozen && 'is-frozen', paused && 'is-paused',
   ].filter(Boolean).join(' ');
-  const accessible = isGm
-    ? { role: 'img', 'aria-label': formatSpellEffectLabel(spell, spec).ariaLabel }
-    : { 'aria-hidden': true };
-
-  const cx = effect.x * tile;
-  const cy = effect.y * tile;
-  const radius = spec.ring ? Math.hypot(outline[0][0] - cx, outline[0][1] - cy) : undefined;
+  const accessible = isGm ? {
+    role: 'img', 'aria-label': formatSpellEffectLabel(spell, spec).ariaLabel,
+  } : { 'aria-hidden': true };
+  const showLoop = loop && !frozen;
+  const pulse = showLoop && loop === 'slow-pulse';
 
   return (
-    <g className={className} style={style} {...accessible}>
+    <g className={className} style={opaque ? undefined : familyColors(family)} {...accessible}>
       {clip && <clipPath id={clipId}><polygon points={clip.map((point) => point.join(',')).join(' ')} /></clipPath>}
       <g clipPath={clip ? `url(#${clipId})` : undefined}>
-        {spec.ring ? (
-          <>
-            {spec.enclosesInterior && <circle className="fx-enclosed" cx={cx} cy={cy} r={radius} />}
-            <circle className="fx-ring" cx={cx} cy={cy} r={radius}
-              style={{ '--fx-band': `${radius * spec.thickness_ft / spec.ring_radius_ft}px` }} />
-            <circle className="fx-edge" cx={cx} cy={cy} r={radius} />
-          </>
-        ) : (
-          <>
-            <path className="fx-fill" d={d} />
-            {!isWall && !occluder && (spell.difficult_terrain || family === 'control')
-              && <path d={d} fill={`url(#${hatchId})`} />}
-            {!opaque && <><path className="fx-halo" d={d} /><path className="fx-edge" d={d} /></>}
-          </>
-        )}
+        <g transform={`translate(${effect.x * tile} ${effect.y * tile}) rotate(${effect.angle ?? 0})`}>
+          <g className="fx-body">
+            {spec.ring ? (
+              <>
+                {spec.enclosesInterior && <circle className="fx-enclosed" r={local.r} />}
+                <circle className="fx-ring" r={local.r} style={{ '--fx-band': `${local.thicknessPx}px` }} />
+                {showLoop && <EffectLoop loop={loop} local={local} d={d} shape={spec.shape} hatchClip={`${clipId}-h`} />}
+                <circle className="fx-edge" r={local.r} />
+              </>
+            ) : (
+              <>
+                {!pulse && <path className="fx-fill" d={d} />}
+                {!preview && phase !== 'preview' && !isWall && !occluder && (spell.difficult_terrain || family === 'control')
+                  && <path d={d} fill={`url(#${hatchId})`} />}
+                {showLoop && <EffectLoop loop={loop} local={local} d={d} shape={spec.shape} hatchClip={`${clipId}-h`} />}
+                {!opaque && <><path className="fx-halo" d={d} /><path className="fx-edge" d={d} /></>}
+              </>
+            )}
+            {(['cone', 'line'].includes(spec.shape) || (spec.shape === 'cube' && spec.selfOrigin))
+              && <circle className="fx-origin" r="4" />}
+          </g>
+        </g>
       </g>
     </g>
   );
-}
+});
 
 function sameEffects(a, b) {
   return a === b || JSON.stringify(a) === JSON.stringify(b);
@@ -79,46 +127,119 @@ function sameGeometryInputs(a, b) {
     && sameEffects(a.board.effects, b.board.effects);
 }
 
-export const SpellEffectsLayer = memo(function SpellEffectsLayer({ board, tile, isGm, backgroundSrc, opaque = false, mask }) {
+function useOffscreenLoops(layer, entries) {
+  const [paused, setPaused] = useState(() => new Set());
+  useEffect(() => {
+    if (!layer.current || typeof IntersectionObserver === 'undefined') return undefined;
+    const probes = layer.current.querySelectorAll('[data-fx-probe]');
+    const ids = new Set(Array.from(probes, (probe) => entries[Number(probe.dataset.fxProbe)].effect.id));
+    setPaused((previous) => {
+      const next = new Set([...previous].filter((id) => ids.has(id)));
+      return next.size === previous.size ? previous : next;
+    });
+    if (!probes.length) return undefined;
+    let current = true;
+    const observer = new IntersectionObserver((changes) => {
+      if (!current) return;
+      setPaused((previous) => {
+        const next = new Set(previous);
+        let changed = false;
+        for (const { target, isIntersecting } of changes) {
+          const id = entries[Number(target.dataset.fxProbe)].effect.id;
+          if (isIntersecting) changed = next.delete(id) || changed;
+          else if (!next.has(id)) {
+            next.add(id);
+            changed = true;
+          }
+        }
+        return changed ? next : previous;
+      });
+    });
+    probes.forEach((probe) => observer.observe(probe));
+    return () => {
+      current = false;
+      observer.disconnect();
+    };
+  }, [layer, entries]);
+  return paused;
+}
+
+function useRunningMotion(layer, monitor, entries, paused) {
+  const [running, setRunning] = useState(false);
+  useEffect(() => {
+    const node = layer.current;
+    if (!monitor || !node?.getAnimations) return undefined;
+    // Check on commits and animation events. The frame monitor only reads timestamps.
+    const sync = () => setRunning(node.getAnimations({ subtree: true }).some(({ effect, playState }) =>
+      playState === 'running' && effect?.target?.matches('.fx-anim, .is-cast .fx-body')));
+    sync();
+    node.addEventListener('animationend', sync);
+    node.addEventListener('animationcancel', sync);
+    return () => {
+      node.removeEventListener('animationend', sync);
+      node.removeEventListener('animationcancel', sync);
+    };
+  }, [layer, monitor, entries, paused]);
+  return monitor && entries.length > 0 && running;
+}
+
+function LoopProbe({ outline, index }) {
+  const x = outline.map(([px]) => px);
+  const y = outline.map(([, py]) => py);
+  const left = Math.min(...x);
+  const top = Math.min(...y);
+  // This unanimated world-space box keeps animation transforms out of visibility tracking.
+  return <rect data-fx-probe={index} x={left} y={top}
+    width={Math.max(...x) - left} height={Math.max(...y) - top} opacity="0" aria-hidden="true" />;
+}
+
+export const SpellEffectsLayer = memo(function SpellEffectsLayer({
+  board, tile, isGm, backgroundSrc, opaque = false, mask, timeline,
+  mode = 'full', motionOk = false, monitor = false, setDowngraded,
+}) {
   const tone = useMapArtTone(backgroundSrc);
   const hatchId = useId();
   const boardClipId = useId();
-  const entries = (board.effects || []).flatMap((effect) => {
-    const spell = spellById(effect.spellId);
-    if (!spell) return [];
-    const occluder = Boolean(spell.magicalDarkness) || spell.blocks_vision === 'heavily_obscured';
-    if (!isGm && (!(effect.visibleToPlayers ?? spell.effect.visible_to_players_default) || occluder !== opaque)) return [];
-    return [[effect, effectGeometry(effect, board, tile)]];
-  });
+  const layer = useRef(null);
+  const snapshots = useMemo(() => timeline ?? spellEntries(board, tile, isGm, opaque), [timeline, board, tile, isGm, opaque]);
+  const entries = useMemo(() => {
+    const list = snapshots.map((entry) => {
+      const { effect, geometry: { spell, spec, local } } = entry;
+      const phase = entry.phase ?? (spell.duration.kind === 'instant' && !effect.pinned ? 'spent' : 'loop');
+      return { ...entry, phase, motion: spellMotionFor(effect, spell, spec, local.radial, phase, mode, opaque) };
+    });
+    const enabled = new Set(list.filter(({ motion }) => motion.loop).slice(-LOOP_LIMIT));
+    return list.map((entry) => ({ ...entry, frozen: Boolean(entry.motion.loop && !enabled.has(entry)) }));
+  }, [snapshots, opaque, mode]);
+  const paused = useOffscreenLoops(layer, entries);
+  const running = useRunningMotion(layer, monitor, entries, paused);
+  useSpellFrameMonitor(running, setDowngraded);
   if (!entries.length) return null;
   const { width, height } = boardPixelSize(board);
 
   return (
-    <g className="spell-effects-layer" mask={mask} clipPath={`url(#${boardClipId})`} data-map-tone={tone || undefined} aria-hidden={isGm ? undefined : true}>
+    <g ref={layer} className={`spell-effects-layer ${mode}${motionOk ? ' motion-ok' : ''}`}
+      mask={mask} clipPath={`url(#${boardClipId})`} data-map-tone={tone || undefined} aria-hidden={isGm ? undefined : true}>
       <clipPath id={boardClipId}>
         <rect width={width} height={height} />
       </clipPath>
-      {entries.some(([, { spell, spec }]) => {
+      {entries.some(({ geometry: { spell, spec } }) => {
         return spec.shape !== 'wall' && spell.effect.render_mode !== 'occluder' && (spell.difficult_terrain || spell.effect.family === 'control');
       }) && (
         <pattern id={hatchId} width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
           <path d="M0 0V12" stroke="var(--ink)" strokeOpacity="0.22" strokeWidth="2" />
         </pattern>
       )}
-      {entries.map(([effect, geometry], index) => (
-        <Effect key={`${effect.id}:${index}`} effect={effect} geometry={geometry} tile={tile} isGm={isGm} hatchId={hatchId} opaque={opaque} />
+      {entries.map(({ effect, geometry, phase, motion, frozen, tile, wasSpent }, index) => (
+        <React.Fragment key={effect.id}>
+          {motion.loop && !frozen && <LoopProbe outline={geometry.outline} index={index} />}
+          <SpellEffect effect={effect} geometry={geometry} tile={tile} isGm={isGm} hatchId={hatchId}
+            opaque={opaque} phase={phase} mode={mode} motion={motion} wasSpent={wasSpent} frozen={frozen} paused={paused.has(effect.id)} />
+        </React.Fragment>
       ))}
     </g>
   );
-}, (a, b) => a.board.id === b.board.id && a.mask === b.mask && a.opaque === b.opaque && a.isGm === b.isGm && a.backgroundSrc === b.backgroundSrc && sameGeometryInputs(a, b)
-  && (a.board.tokens === b.board.tokens || (a.board.effects || []).every((effect) => {
-    if (!effect.casterId) return true;
-    const previous = spellCasterCenter(effect, a.board);
-    const next = spellCasterCenter(effect, b.board);
-    return previous?.x === next?.x && previous?.y === next?.y;
-  }))
-  && ((a.board.lighting?.walls === b.board.lighting?.walls && a.board.doors === b.board.doors)
-    || spellWallSignature(lightBlockingWalls(a.board)) === spellWallSignature(lightBlockingWalls(b.board))));
+});
 
 const LABEL_GAP = 12;
 
