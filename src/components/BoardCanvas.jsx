@@ -972,6 +972,8 @@ export function BoardCanvas({
             width,
             height,
             '--tile': `${tile}px`,
+            // GM overlays divide by the zoom to keep strokes a constant width on screen.
+            '--zoom': isGm ? scale : undefined,
             '--authored-grid-color': isGm && grid.color !== defaultGridAppearance.color ? grid.color : undefined,
             '--grid-rgb': gridRgb,
             '--lighting-darkness': isGm ? undefined : lighting.darkness,

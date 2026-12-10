@@ -1212,9 +1212,11 @@ details:not([open]) > .project-sidebar-menu { display: none; }
 .lighting-wall line,
 .live-light-wall line {
   stroke: var(--ov-wall);
-  stroke-width: var(--ov-wall-w);
+  /* Zoom is a CSS transform on .board, which vector-effect can't undo, so GM
+     walls divide by --zoom to stay --ov-wall-w on screen. The player board sets
+     no --zoom and keeps its values. */
+  stroke-width: calc(var(--ov-wall-w) / var(--zoom, 1));
   stroke-linecap: var(--ov-wall-cap);
-  vector-effect: non-scaling-stroke;
 }
 
 .lighting-wall circle,

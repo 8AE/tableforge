@@ -105,3 +105,58 @@ test('GM overlays follow theme changes and player rendering keeps its existing s
     await request.delete(`/api/projects/${project.id}`);
   }
 });
+
+test('GM walls stay 4 screen pixels wide at any zoom', async ({ page, request }) => {
+  const project = makeProject('Wall zoom');
+  const board = project.state.boards[0];
+  board.tokens = [];
+  board.lighting = { ...board.lighting, enabled: true, ambient: 'bright', lights: [],
+    walls: [{ id: 'wall', start: { x: 6, y: 2 }, end: { x: 6, y: 8 }, freeform: true }] };
+  expect((await request.post('/api/projects', { data: project })).status()).toBe(201);
+  try {
+    await page.emulateMedia({ colorScheme: 'light' });
+    await page.goto('/');
+    await page.getByRole('button', { name: project.name, exact: true }).click();
+    const map = page.locator('.board-gm');
+    const wall = map.locator('.lighting-wall line');
+    await expect(wall).toBeVisible();
+
+    // Dark pixels across the wall, read from a real screenshot.
+    const screenWidth = async () => {
+      await wall.scrollIntoViewIfNeeded();
+      const box = await wall.boundingBox();
+      const clip = { x: Math.round(box.x + box.width / 2) - 30, y: Math.round(box.y + box.height / 2), width: 60, height: 1 };
+      const png = (await page.screenshot({ clip })).toString('base64');
+      return page.evaluate(async (data) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${data}`;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = image.width;
+        canvas.height = image.height;
+        const context = canvas.getContext('2d');
+        context.drawImage(image, 0, 0);
+        const pixels = context.getImageData(0, 0, image.width, 1).data;
+        let dark = 0;
+        for (let x = 0; x < image.width; x += 1) if (pixels[x * 4] < 100) dark += 1;
+        return dark;
+      }, png);
+    };
+    const zoomLabel = page.getByRole('button', { name: /Reset to 100 percent/ });
+    await zoomLabel.click();
+    await expect(zoomLabel).toHaveText('100%');
+    expect(await screenWidth()).toBeGreaterThanOrEqual(3);
+    expect(await screenWidth()).toBeLessThanOrEqual(5);
+    for (let step = 0; step < 4; step += 1) await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
+    await expect(zoomLabel).toHaveText('207%');
+    expect(await screenWidth()).toBeGreaterThanOrEqual(3);
+    expect(await screenWidth()).toBeLessThanOrEqual(5);
+    await zoomLabel.click();
+    for (let step = 0; step < 5; step += 1) await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
+    await expect(zoomLabel).toHaveText('40%');
+    expect(await screenWidth()).toBeGreaterThanOrEqual(3);
+    expect(await screenWidth()).toBeLessThanOrEqual(5);
+  } finally {
+    await request.delete(`/api/projects/${project.id}`);
+  }
+});
