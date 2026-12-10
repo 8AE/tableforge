@@ -1448,7 +1448,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
                 </button>
               </Panel>
 
-              <Panel title="Drawing" collapsible defaultOpen={!selectedToken || Boolean(selectedDrawing)} icon={<Brush size={16} />}>
+              <Panel title="Drawing" collapsible defaultOpen={!selectedToken || Boolean(selectedDrawing)} revealKey={selectedDrawing?.id} icon={<Brush size={16} />}>
                 <div className="split">
                   <label>
                     Color

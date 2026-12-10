@@ -1,8 +1,11 @@
-import React, { useId, useState } from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 
-export function Panel({ title, icon, summary, collapsible = false, defaultOpen = true, children }) {
+// revealKey: whenever it changes to a truthy value (for example the id of a
+// newly selected item), the panel opens. The user can still collapse it.
+export function Panel({ title, icon, summary, collapsible = false, defaultOpen = true, revealKey, children }) {
   const [open, setOpen] = useState(defaultOpen);
+  useEffect(() => { if (revealKey) setOpen(true); }, [revealKey]);
   const id = useId();
   const heading = <>{icon}<span>{title}</span></>;
 
