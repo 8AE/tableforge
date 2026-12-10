@@ -56,17 +56,6 @@ const sidebarTabs = [
   ['settings', 'Board setup'],
 ];
 
-const PortalBoardCanvas = React.memo(function PortalBoardCanvas({ modalOpen, ...props }) {
-  return <BoardCanvas {...props} />;
-}, (previous, next) => next.modalOpen
-  && previous.board === next.board
-  && previous.tool === next.tool
-  && previous.selected === next.selected
-  && previous.activeLayer === next.activeLayer
-  && previous.drawLayer === next.drawLayer
-  && previous.drawColor === next.drawColor
-  && previous.vehicleImageAdjustTokenId === next.vehicleImageAdjustTokenId);
-
 export function DungeonMasterPortal({ state, projects = [], locations, updateLocations, openProjectId, setState, leaveProject, publishProjectToPlayers, deleteBoard, importFiveEToolsMaps, importBestiaryToken, undo, redo, canUndo, canRedo, importDungeonScrawl, importInkarnate }) {
   const [tool, setTool] = useState('select');
   const [activeLayer, setActiveLayer] = useState('token');
@@ -845,7 +834,9 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
           return;
         }
         if (isShortcutsOpen) { setIsShortcutsOpen(false); return; }
-        if (isCreateTokenOpen || libraryMode || mapImportKind) return;
+        if (isCreateTokenOpen) { setIsCreateTokenOpen(false); setPendingTokenCell(null); }
+        else if (libraryMode) { setLibraryMode(null); setPendingTokenCell(null); }
+        else if (mapImportKind) return;
         else if (isFiveEToolsMapImportOpen) setIsFiveEToolsMapImportOpen(false);
         else if (boardDeleteTarget) setBoardDeleteTarget(null);
         else if (['input', 'select', 'textarea'].includes(tag)) event.target.blur?.();
@@ -977,8 +968,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
         <LayerSwitcher activeLayer={activeLayer} onLayerChange={switchActiveLayer} />
         <div className="map-viewport">
           {layerNotice && <div className="layer-notice" role="status">{layerNotice}</div>}
-          <PortalBoardCanvas
-            modalOpen={Boolean(libraryMode || isCreateTokenOpen)}
+          <BoardCanvas
             board={board}
             view="dm"
             tool={tool}

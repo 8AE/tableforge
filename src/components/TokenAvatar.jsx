@@ -26,7 +26,7 @@ export const TokenAvatar = memo(function TokenAvatar({ label, color, image, thum
             }
           }} />}
       </span>
-      <span className={`tok-badge tok-badge-${layer ?? 'player'}`}>{layer === 'dm' ? 'DM' : 'P'}</span>}
+      {badge && <span className={`tok-badge tok-badge-${layer ?? 'player'}`}>{layer === 'dm' ? 'DM' : 'P'}</span>}
     </span>
   );
 });

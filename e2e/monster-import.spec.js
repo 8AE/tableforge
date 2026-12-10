@@ -81,7 +81,7 @@ test('new-token URL import saves artwork and stats, places in the clicked cell, 
   await expect(row.getByRole('button', { name: 'Save & place', exact: true })).toBeEnabled();
   await page.getByRole('dialog').screenshot({ path: testInfo.outputPath('direct-creature-import.png') });
   await page.setViewportSize({ width: 760, height: 900 });
-  const modal = await page.locator('.token-library-modal').boundingBox();
+  const modal = await page.getByRole('dialog').boundingBox();
   expect(modal.x).toBeGreaterThanOrEqual(0);
   expect(modal.x + modal.width).toBeLessThanOrEqual(760);
   await expect(row.getByRole('button', { name: 'Save & place', exact: true })).toBeInViewport();
@@ -150,7 +150,7 @@ test('library management supports direct URLs and still saves without placing a 
   const project = await openCampaign(page, request, 'Library creature import');
   await page.getByRole('tab', { name: 'Board items', exact: true }).click();
   await page.getByRole('button', { name: 'Open token library (0)', exact: true }).click();
-  await page.getByRole('button', { name: 'Find Monsters', exact: true }).click();
+  await page.getByRole('tab', { name: 'Find Monsters', exact: true }).click();
   await loadCreatureUrl(page, `${base}bestiary.html#guard_mm`);
   await page.getByRole('row').filter({ hasText: 'Guard' }).getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Saved', exact: true })).toBeDisabled();
