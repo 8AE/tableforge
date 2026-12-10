@@ -63,14 +63,15 @@ test('inspector tabs, accordions and token edits work in the GM board', async ({
       return projects.find(({ id }) => id === project.id)?.state.boards[0].tokens.find(({ id }) => id === token.id);
     };
     await expect.poll(savedToken).toMatchObject({ label: 'Gate Guard', size: 3, darkvisionFeet: 60, visible: true });
+    // The eye toggle keeps one label and reports hidden as pressed.
     const hide = inspector.getByRole('button', { name: 'Hide Gate Guard from players' });
-    const show = inspector.getByRole('button', { name: 'Show Gate Guard to players' });
+    await expect(hide).toHaveAttribute('aria-pressed', 'false');
     await hide.click();
-    await expect(show).toBeVisible();
+    await expect(hide).toHaveAttribute('aria-pressed', 'true');
     await expect(edit.locator('.tok')).toHaveClass(/\btok-hidden\b/);
     await expect.poll(savedToken).toMatchObject({ visible: false });
-    await show.click();
-    await expect(hide).toBeVisible();
+    await hide.click();
+    await expect(hide).toHaveAttribute('aria-pressed', 'false');
     await expect.poll(savedToken).toMatchObject({ visible: true });
 
     const dmTag = inspector.locator('.tag-dm').first();
