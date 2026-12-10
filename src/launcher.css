@@ -12,6 +12,12 @@
   background: var(--canvas);
 }
 
+/* With an update card showing, the launcher scrolls far enough that the card
+   (fixed bottom-left) never sits over the New project row at the end of the list. */
+.project-launcher:has(~ .update-notice) {
+  padding-bottom: 200px;
+}
+
 .launcher-github {
   position: absolute;
   top: 16px;
