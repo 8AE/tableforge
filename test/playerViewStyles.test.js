@@ -27,16 +27,12 @@ test('player view styles and the player overlay mapping use only theme tokens', 
   }
 });
 
-test('player walls are 6px, haloed, and divided by the zoom', () => {
+test('player wall styles are gone and doors stay 6px thick at any zoom', () => {
+  assert.doesNotMatch(css + styles, /\.player-(?:walls|wall-line|wall-halo)\b/);
+  assert.doesNotMatch(mapping, /--ov-wall(?:-halo(?:-w|-op)?|-cap)?:/);
   assert.match(mapping, /--ov-wall-w: 6px;/);
-  // The TV reuses the GM halo variables, scaled to sit under a 6px wall.
-  assert.match(mapping, /--ov-wall-halo: var\(--surface\);/);
-  assert.match(mapping, /--ov-wall-halo-w: 9px;/);
-  assert.match(mapping, /--ov-wall-halo-op: 0\.85;/);
-  assert.doesNotMatch(mapping, /body\.(?:light|dark) \.board\.board-player \{[^}]*--ov-wall-halo/);
-  assert.match(css, /stroke-width: calc\(var\(--ov-wall-w\) \/ var\(--zoom, 1\)\)/);
-  assert.match(css, /stroke-width: calc\(var\(--ov-wall-halo-w\) \/ var\(--zoom, 1\)\)/);
-  assert.match(css, /stroke-opacity: var\(--ov-wall-halo-op\)/);
+  assert.match(css, /\.board-player \.door-icon \{\s*--ov-door-thickness: calc\(var\(--ov-wall-w\) \/ var\(--zoom, 1\)\);/);
+  assert.match(css, /\.board-player \.door-icon rect \{\s*height: var\(--ov-door-thickness\);/);
   assert.match(mapping, /--ov-grid: color-mix\(in srgb, var\(--authored-grid-color, var\(--ink\)\) 25%, transparent\)/);
 });
 

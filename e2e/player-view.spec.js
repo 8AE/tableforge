@@ -38,20 +38,6 @@ async function pixels(page, points) {
   }, { shot, points });
 }
 
-// Luminance of the 41 pixels on a row crossing the vertical wall on screen.
-async function wallRow(page) {
-  const line = await page.locator('.player-wall-line').first().evaluate((node) => {
-    const box = node.getBoundingClientRect();
-    return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
-  });
-  const row = await pixels(page, Array.from({ length: 41 }, (_, i) => [line.x - 20 + i, line.y]));
-  return row.map(([r, g, b]) => (r + g + b) / 3);
-}
-
-async function wallRun(page, predicate) {
-  return (await wallRow(page)).filter(predicate).length;
-}
-
 test('edge controls appear near the edges, hide again, and wake for the keyboard', async ({ page, request }) => {
   await openScene(request, 'Player hover campaign', (board) => { board.tokens = [tok('kara', 4, 4, 'Kara')]; });
   await page.goto('/?view=player');
@@ -159,68 +145,92 @@ test('unseen areas and the surround are black in both themes', async ({ page, re
   }
 });
 
-for (const withArt of [false, true]) {
-  test(`drawn walls are 6px with ${withArt ? 'a 9px halo on art' : 'no halo on plain boards'} in both themes`, async ({ page, request }) => {
-    await openScene(request, `Player wall campaign ${withArt ? 'with art' : 'plain'}`, (board) => {
+test('a wall keeps the player view dark behind it even within torch range', async ({ page, request }) => {
+  await openScene(request, 'Player torch and wall campaign', (board) => {
+    board.background = { ...board.background, src: art, opacity: 1, fitToBoard: true };
+    board.grid = { ...board.grid, visibleToPlayers: false };
+    board.lighting = { ...board.lighting, enabled: true, ambient: 'dark', darkness: 1, walls: [wall('w', 7, 0, 7, 14)] };
+    board.tokens = [tok('brom', 4, 5, 'Brom', { visionEnabled: true, lightBrightFeet: 25, lightDimFeet: 0 })];
+  });
+  await page.goto('/?view=player');
+  await expect(page.getByRole('button', { name: 'Brom', exact: true })).toBeVisible();
+  const layer = await page.locator('.board-player svg.drawing-layer').boundingBox();
+  const points = [5.5, 8.5].map((x) => [layer.x + x * layer.width / 20, layer.y + 5.5 * layer.height / 14]);
+  await expect(async () => {
+    const [lit, behindWall] = await pixels(page, points);
+    expect(lit[2]).toBeGreaterThan(180);
+    expect(Math.max(...behindWall)).toBeLessThanOrEqual(16);
+  }).toPass({ timeout: 5000 });
+});
+
+for (const enabled of [false, true]) {
+  test(`player walls are hidden with lighting ${enabled ? 'on' : 'off'}`, async ({ page, request }) => {
+    const project = await openScene(request, `Player walls with lighting ${enabled ? 'on' : 'off'}`, (board) => {
+      board.background = { ...board.background, src: art, opacity: 1, fitToBoard: true };
       board.grid = { ...board.grid, visibleToPlayers: false };
-      board.lighting = { ...board.lighting, enabled: false, walls: [wall('w', 10, 1, 10, 12), { ...wall('ds', 4, 1, 4, 12), source: 'dungeon-scrawl' }] };
-      board.tokens = [];
-      if (withArt) board.background = { ...board.background, src: art, type: 'image', opacity: 1, fitToBoard: true };
+      board.lighting = {
+        ...board.lighting, enabled, ambient: 'bright',
+        walls: [
+          wall('w', 10, 1, 10, 12),
+          { ...wall('ds', 4, 1, 4, 12), source: 'dungeon-scrawl' },
+          { ...wall('ink', 16, 1, 16, 12), source: 'inkarnate' },
+        ],
+      };
+      board.tokens = [tok('brom', 6, 5, 'Brom', { visionEnabled: true })];
+      board.doors = [
+        { id: 'closed', position: { x: 7, y: 7 }, state: 'closed' },
+        { id: 'open', position: { x: 8, y: 7 }, state: 'open' },
+      ];
     });
     await page.goto('/?view=player');
-    const line = page.locator('.player-wall-line');
-    const halo = page.locator('.player-wall-halo');
-    await expect(line).toHaveCount(1); // Imported walls are already in the map art.
-    const screenWidth = (locator) => locator.evaluate((node) => {
-      const matrix = node.getScreenCTM();
-      return parseFloat(getComputedStyle(node).strokeWidth) * Math.hypot(matrix.a, matrix.b);
-    });
+    const player = page.locator('.board-player');
+    await expect(player.locator('.door-icon.door-closed')).toBeVisible();
+    await expect(player.locator('.door-icon.door-open')).toBeVisible();
+    await expect(player.locator('.lighting-player')).toHaveCount(enabled ? 1 : 0);
+    await expect(player.locator('.player-walls, .player-wall-line, .player-wall-halo, .lighting-wall')).toHaveCount(0);
 
-    for (const colorScheme of ['light', 'dark']) {
-      await page.emulateMedia({ colorScheme });
-      const light = colorScheme === 'light';
-      await expect(line).toHaveCSS('stroke', light ? 'rgb(13, 13, 13)' : 'rgb(236, 236, 236)');
-      if (withArt) {
-        await expect(page.locator('.board-player')).toHaveClass(/board-has-art/);
-        await expect(halo).not.toHaveCSS('display', 'none');
-        await expect(halo).toHaveCSS('stroke', light ? 'rgb(255, 255, 255)' : 'rgb(47, 47, 47)');
-        await expect(halo).toHaveCSS('stroke-opacity', '0.85');
-        expect(await screenWidth(halo)).toBeCloseTo(9, 1);
-      } else {
-        await expect(halo).toHaveCSS('display', 'none');
+    if (!enabled) {
+      for (const colorScheme of ['light', 'dark']) {
+        await page.emulateMedia({ colorScheme });
+        await expect(async () => {
+          const board = await player.boundingBox();
+          // Cross the wall at column 10, halfway down row 3, clear of doors and tokens.
+          const x = board.x + 10 * board.width / 20;
+          const y = board.y + 3.5 * board.height / 14;
+          const row = await pixels(page, Array.from({ length: 41 }, (_, i) => [x - 20 + i, y]));
+          expect(row, colorScheme).toEqual(Array.from({ length: 41 }, () => [30, 60, 200]));
+        }).toPass({ timeout: 5000 });
       }
-      expect(await screenWidth(line)).toBeCloseTo(6, 1);
-      const width = await wallRun(page, light ? (lum) => lum < 40 : (lum) => lum > 200);
-      expect(Math.abs(width - 6)).toBeLessThanOrEqual(1);
     }
+
+    await page.goto('/');
+    await page.getByRole('button', { name: project.name, exact: true }).click();
+    const gmWalls = page.locator('.board-gm .lighting-wall line:not(.wall-halo)');
+    await expect(gmWalls).toHaveCount(1);
+    const wallHeight = await gmWalls.first().evaluate(line => line.getBoundingClientRect().height);
+    expect(wallHeight).toBeGreaterThan(50);
   });
 }
 
-async function openWallAndDoorScene(page, request, name = 'Player door campaign') {
+async function openDoorScene(page, request, name = 'Player door campaign') {
   await openScene(request, name, (board) => {
-    board.lighting = { ...board.lighting, enabled: false, walls: [wall('w', 2, 7, 18, 7)] };
+    board.lighting = { ...board.lighting, enabled: false };
     board.tokens = [];
     board.doors = [{ id: 'door', position: { x: 10, y: 7 }, state: 'closed', lightingSegment: [[9.5, 7], [10.5, 7]] }];
   });
   await page.goto('/?view=player');
-  return {
-    door: page.locator('.board-player .door-icon rect'),
-    line: page.locator('.player-wall-line'),
-  };
+  return page.locator('.board-player .door-icon rect');
 }
 
-async function expectSixPixelStrokes(door, line) {
+async function expectSixPixelDoor(door) {
   await expect.poll(async () => {
     const height = await door.evaluate((node) => node.getBoundingClientRect().height);
-    const wallWidth = await line.evaluate((node) => (
-      parseFloat(getComputedStyle(node).strokeWidth) * node.getScreenCTM().a
-    ));
-    return Math.max(Math.abs(height - 6), Math.abs(wallWidth - 6));
+    return Math.abs(height - 6);
   }, { timeout: 2000 }).toBeLessThanOrEqual(1);
 }
 
-test('doors and walls keep their screen thickness through zoom changes', async ({ page, request }) => {
-  const { door, line } = await openWallAndDoorScene(page, request);
+test('doors keep their screen thickness through zoom changes', async ({ page, request }) => {
+  const door = await openDoorScene(page, request);
   const zoomIn = page.getByRole('button', { name: 'Zoom in' });
   const zoomOut = page.getByRole('button', { name: 'Zoom out' });
   for (const [clicks, percent] of [[0, 100], [-3, 58], [6, 173], [3, 299]]) {
@@ -228,7 +238,7 @@ test('doors and walls keep their screen thickness through zoom changes', async (
       await (clicks < 0 ? zoomOut : zoomIn).click();
     }
     await expect(page.getByRole('button', { name: new RegExp(`^Zoom ${percent} percent`) })).toBeVisible();
-    await expectSixPixelStrokes(door, line);
+    await expectSixPixelDoor(door);
     const { width, strokeWidth } = await door.evaluate((node) => ({
       width: node.getBoundingClientRect().width,
       strokeWidth: parseFloat(getComputedStyle(node).strokeWidth) * node.getScreenCTM().a,
@@ -238,8 +248,8 @@ test('doors and walls keep their screen thickness through zoom changes', async (
   }
 });
 
-test('walls and doors settle to 6px after a wheel zoom', async ({ page, request }) => {
-  const { door, line } = await openWallAndDoorScene(page, request, 'Player door wheel campaign');
+test('doors settle to 6px after a wheel zoom', async ({ page, request }) => {
+  const door = await openDoorScene(page, request, 'Player door wheel campaign');
   await expect(door).toBeVisible();
   const board = await page.locator('.map-viewport').boundingBox();
   await page.mouse.move(board.x + board.width / 2, board.y + board.height / 2);
@@ -251,7 +261,7 @@ test('walls and doors settle to 6px after a wheel zoom', async ({ page, request 
     await expect(page.getByRole('button', { name: new RegExp(`^Zoom ${percent} percent`) })).toBeVisible();
 
     // Strokes follow the board scale during the gesture and settle about 200 ms after the last event.
-    await expectSixPixelStrokes(door, line);
+    await expectSixPixelDoor(door);
     const width = await door.evaluate((node) => node.getBoundingClientRect().width);
     expect(width / 26).toBeCloseTo(percent / 100, 2);
   }

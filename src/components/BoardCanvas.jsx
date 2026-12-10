@@ -1084,7 +1084,6 @@ export function BoardCanvas({
             {isGm && <React.Fragment key={lightingKey}>{lightingOverlay}</React.Fragment>}
             {lightMarkers}
             {view === 'dm' && displayWalls.filter((wall) => !importedWallSources.includes(wall.source) || activeLayer === 'walls' || isSelected('wall', wall.id)).map((wall) => renderDraggedGroupItem('wall', wall, renderLightingWall(wall, tile, selected, false, isSelected('wall', wall.id), Boolean(background.src))))}
-            {!isGm && renderPlayerWalls(lighting.walls, tile)}
             {displayDoors.map((door) => renderDraggedGroupItem('door', door, renderDoor(door, tile, view, isSelected('door', door.id), strokeZoom, boardObjectMotion.doors[door.id])))}
             {boardObjectMotion.exiting.doors.map((door) => renderDoor(door, tile, view, false, strokeZoom, { className: 'player-object-exit player-door-motion' }, `exiting-door-${door.id}`))}
             {view === 'player' && board.liveMeasurement && renderLiveShape({ type: 'ruler', ...board.liveMeasurement }, tile, board)}
@@ -1544,20 +1543,6 @@ function renderLightingWall(wall, tile, selected = null, isLive = false, selecte
           <circle cx={points.x2} cy={points.y2} r="5" />
         </>
       )}
-    </g>
-  );
-}
-
-// Player walls: a contrasting halo underneath ink on map art, both kept at a
-// constant screen width by dividing by --zoom in CSS. Imported walls are already
-// drawn in the map art, so only hand-drawn walls are shown.
-function renderPlayerWalls(walls, tile) {
-  const shown = walls.filter((wall) => !importedWallSources.includes(wall.source)).map((wall) => ({ id: wall.id, ...wallEndpoints(wall, tile) }));
-  if (!shown.length) return null;
-  return (
-    <g className="player-walls" aria-hidden="true">
-      {shown.map((wall) => <line key={'halo-' + wall.id} className="player-wall-halo" x1={wall.x1} y1={wall.y1} x2={wall.x2} y2={wall.y2} />)}
-      {shown.map((wall) => <line key={'wall-' + wall.id} className="player-wall-line" x1={wall.x1} y1={wall.y1} x2={wall.x2} y2={wall.y2} />)}
     </g>
   );
 }

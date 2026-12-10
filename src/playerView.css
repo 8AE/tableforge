@@ -183,28 +183,6 @@ body.dark .app-player .player-screen { --ov-tv-black: var(--onprimary); }
   border-radius: var(--r-pill);
 }
 
-/* Walls: ink over a contrasting halo, constant on screen at any zoom. */
-.board-player .player-wall-halo,
-.board-player .player-wall-line {
-  fill: none;
-  stroke-linecap: var(--ov-wall-cap);
-}
-
-.board-player:not(.board-has-art) .player-wall-halo {
-  display: none;
-}
-
-.board-player .player-wall-halo {
-  stroke: var(--ov-wall-halo);
-  stroke-opacity: var(--ov-wall-halo-op);
-  stroke-width: calc(var(--ov-wall-halo-w) / var(--zoom, 1));
-}
-
-.board-player .player-wall-line {
-  stroke: var(--ov-wall);
-  stroke-width: calc(var(--ov-wall-w) / var(--zoom, 1));
-}
-
 .board-player .door-icon {
   --ov-door-thickness: calc(var(--ov-wall-w) / var(--zoom, 1));
   --ov-door-radius: calc(var(--ov-door-thickness) / 4);

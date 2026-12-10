@@ -1086,8 +1086,7 @@ details:not([open]) > .project-sidebar-menu { display: none; }
 .live-light-wall line {
   stroke: var(--ov-wall);
   /* Zoom is a CSS transform on .board, which vector-effect can't undo, so GM
-     walls divide by --zoom to stay --ov-wall-w on screen. The player board sets
-     --zoom too, so the TV walls stay constant as well. */
+     walls divide by --zoom to stay --ov-wall-w on screen. */
   stroke-width: calc(var(--ov-wall-w) / var(--zoom, 1));
   stroke-linecap: var(--ov-wall-cap);
 }
@@ -1828,18 +1827,12 @@ details:not([open]) > .project-sidebar-menu { display: none; }
   --ov-token-shadow: 0 0 0 1.5px var(--ov-tok-inner), 0 0 0 3.5px var(--ov-tok-outer);
 }
 
-/* Player view (the table TV). Unseen areas are black; walls, grid and pills follow the OS theme. */
+/* Player view (the table TV). Unseen areas are black. The grid and pills follow the OS theme. */
 .board.board-player {
   --ov-floor: var(--floor);
   --ov-grid: color-mix(in srgb, var(--authored-grid-color, var(--ink)) 25%, transparent);
   --ov-grid-w: var(--authored-grid-width);
-  --ov-wall: var(--wall);
   --ov-wall-w: 6px;
-  /* Total halo width under the 6px wall: 1.5px each side, the GM halo scaled up. */
-  --ov-wall-halo: var(--surface);
-  --ov-wall-halo-w: 9px;
-  --ov-wall-halo-op: 0.85;
-  --ov-wall-cap: square;
   --ov-door: var(--door);
   --ov-door-edge: var(--ov-tv-white);
   --ov-door-knob: var(--ov-tv-black);
