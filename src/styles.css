@@ -2319,14 +2319,10 @@ details:not([open]) > .project-sidebar-menu { display: none; }
   vector-effect: non-scaling-stroke;
 }
 
-.board-gm .lighting-wall:not(.selected-lighting-wall) circle {
-  display: none;
-}
-
 .board-gm .door-leaf,
 .board-gm .door-jamb {
   stroke: var(--ov-door);
-  stroke-width: var(--ov-wall-w);
+  stroke-width: calc(var(--ov-wall-w) / var(--zoom, 1));
   stroke-linecap: round;
 }
 
