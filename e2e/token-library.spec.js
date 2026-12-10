@@ -103,6 +103,27 @@ test('token library lists, filters, edits in a side panel and deletes saved toke
   await expect(dialog.getByRole('tab', { name: 'Saved Tokens 1' })).toBeVisible();
 });
 
+test('the token library keeps Tab inside and gives focus back to its button on close', async ({ page, request }) => {
+  await openCampaign(page, request, 'Token library focus');
+  const opener = page.getByRole('navigation', { name: 'Project actions' }).getByRole('button', { name: 'Token library', exact: true });
+  await opener.focus();
+  await opener.click();
+  const dialog = page.getByRole('dialog', { name: 'Token library', exact: true });
+  await expect(dialog).toBeVisible();
+  await expect.poll(() => dialog.evaluate((node) => node.contains(document.activeElement))).toBe(true);
+  for (let i = 0; i < 40; i += 1) {
+    await page.keyboard.press('Tab');
+    expect(await dialog.evaluate((node) => node.contains(document.activeElement)), 'Tab ' + i).toBe(true);
+  }
+  for (let i = 0; i < 40; i += 1) {
+    await page.keyboard.press('Shift+Tab');
+    expect(await dialog.evaluate((node) => node.contains(document.activeElement)), 'Shift+Tab ' + i).toBe(true);
+  }
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(opener).toBeFocused();
+});
+
 test('token library tabs switch with the keyboard and Escape closes the panel, then the dialog', async ({ page, request }) => {
   await openCampaign(page, request, 'Token library keys');
   await openLibrary(page);
