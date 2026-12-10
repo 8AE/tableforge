@@ -34,7 +34,6 @@ export function PlayerViewer({ state, projectId, reportPlayerBoard, updateProjec
   useEffect(() => {
     if (!startFullScreen || document.fullscreenElement) return undefined;
     const enter = () => document.documentElement.requestFullscreen?.().catch(() => {});
-    enter();
     const arm = (event) => {
       if (document.fullscreenElement || event.target.closest?.('button, a, input, select, textarea')) return;
       enter();
@@ -43,9 +42,13 @@ export function PlayerViewer({ state, projectId, reportPlayerBoard, updateProjec
     const stop = () => {
       window.removeEventListener('click', arm, true);
       window.removeEventListener('keydown', arm, true);
+      document.removeEventListener('fullscreenchange', onFullscreen);
     };
+    const onFullscreen = () => { if (document.fullscreenElement) stop(); };
     window.addEventListener('click', arm, true);
     window.addEventListener('keydown', arm, true);
+    document.addEventListener('fullscreenchange', onFullscreen);
+    enter();
     return stop;
   }, [startFullScreen]);
 

@@ -856,8 +856,6 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
       const mod = event.metaKey || event.ctrlKey;
       const tag = event.target?.tagName?.toLowerCase();
       if (event.defaultPrevented) return;
-      // The board is hidden behind Settings; its keys must not act on it.
-      if (isSettingsOpen && !isShortcutsOpen) return;
       if (event.key === 'Escape') {
         const openMenus = shellRef.current?.querySelectorAll('.project-sidebar details[open]');
         if (openMenus?.length && event.target?.closest?.('.project-sidebar')) {
@@ -866,6 +864,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
           return;
         }
         if (isShortcutsOpen) { setIsShortcutsOpen(false); return; }
+        if (isSettingsOpen) return;
         if (isCreateTokenOpen) { setIsCreateTokenOpen(false); setPendingTokenCell(null); }
         else if (libraryMode) { setLibraryMode(null); setPendingTokenCell(null); }
         else if (mapImportKind) return;
@@ -876,6 +875,8 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
         else if (tool !== 'select') activateTool('select');
         return;
       }
+      // The board is hidden behind Settings; its keys must not act on it.
+      if (isSettingsOpen) return;
       if (['input', 'select', 'textarea'].includes(tag) || event.target?.isContentEditable) return;
       if (isShortcutsOpen || isCreateTokenOpen || libraryMode || mapImportKind || isFiveEToolsMapImportOpen || boardDeleteTarget || event.target?.closest?.('[role=dialog], dialog, [role=menu]')) return;
       if (!mod && !event.altKey && event.key === '?') {

@@ -18,7 +18,7 @@ export function initializeTheme(browser = window) {
     try {
       const storage = browser.localStorage;
       if (storageEvent && storageEvent.storageArea !== storage) return;
-      preference = storage.getItem(storageKey);
+      if (!desktopTheme(browser)) preference = storage.getItem(storageKey);
     } catch {
       // Storage access can be denied. Follow the system in that case.
     }
@@ -61,12 +61,17 @@ export async function loadThemePreference(browser = window) {
 
 export function setThemePreference(preference, browser = window) {
   if (!themePreferences.includes(preference)) return;
+  const desktop = desktopTheme(browser);
+  if (desktop) {
+    return desktop.set(preference).then((saved) => {
+      if (saved !== preference) throw new Error('Theme was not saved');
+    });
+  }
   try {
     if (preference === 'system') browser.localStorage.removeItem(storageKey);
     else browser.localStorage.setItem(storageKey, preference);
   } catch {
-    // Without storage the choice cannot be kept; the window keeps following the system.
+    throw new Error('Theme storage is unavailable');
   }
-  desktopTheme(browser)?.set(preference).catch(() => {});
   applyCurrent();
 }

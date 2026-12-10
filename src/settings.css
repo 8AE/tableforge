@@ -103,18 +103,17 @@
   color: var(--ink);
 }
 
-.settings-address {
-  margin: 0;
-  padding: 8px 12px;
-  overflow-wrap: anywhere;
-  border: 1px solid var(--border-control);
-  border-radius: var(--r-ctl);
+.field.settings-address {
+  padding-right: 3px;
   background: var(--sunken);
-  color: var(--ink);
+}
+
+.settings-address input {
   font-family: var(--mono);
   font-size: 13px;
-  user-select: all;
 }
+
+.settings-copy-status:empty { margin: 0; }
 
 .project-nav-row[aria-current="page"] {
   position: relative;

@@ -24,6 +24,7 @@ const dataDir = process.env.TABLEFORGE_DATA_DIR || path.join(__dirname, 'data');
 const legacyDataFile = path.join(dataDir, 'projects.json');
 const openProjectFile = path.join(dataDir, 'open-project.json');
 const settingsFile = path.join(dataDir, 'settings.json');
+let settingsWrites = Promise.resolve();
 const imageExtensions = new Set(['.png', '.jpg', '.jpeg', '.webp']);
 const audioExtensions = new Set(['.mp3', '.wav']);
 const videoExtensions = new Set(['.mp4', '.webm', '.mov']);
@@ -665,7 +666,7 @@ app.get('/api/players', (_request, response) => {
 
 app.get('/api/settings', async (_request, response, next) => {
   try {
-    response.json(normalizeSettings(await readJson(settingsFile, null)));
+    response.set('Cache-Control', 'no-store').json(normalizeSettings(await readJson(settingsFile, null)));
   } catch (error) {
     next(error);
   }
@@ -673,11 +674,18 @@ app.get('/api/settings', async (_request, response, next) => {
 
 // Only the fields that are sent change, so two windows saving different settings do not undo each other.
 app.put('/api/settings', async (request, response, next) => {
-  try {
-    const body = request.body && typeof request.body === 'object' ? request.body : {};
+  const body = request.body;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return response.status(400).json({ error: 'Expected a settings object.' });
+  }
+  const write = settingsWrites.then(async () => {
     const merged = mergeSettings(await readJson(settingsFile, null), body);
     await writeJsonAtomic(settingsFile, merged);
-    response.json(merged);
+    return merged;
+  });
+  settingsWrites = write.catch(() => {});
+  try {
+    response.json(await write);
   } catch (error) {
     next(error);
   }

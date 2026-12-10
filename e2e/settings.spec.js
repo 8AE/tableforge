@@ -20,7 +20,7 @@ async function openSettings(page, project) {
   await page.goto('/');
   await page.getByRole('button', { name: project.name, exact: true }).click();
   await expect(page.locator('.board')).toBeVisible();
-  await page.getByRole('navigation', { name: 'Project actions' }).getByRole('button', { name: 'Settings' }).click();
+  await page.getByRole('navigation', { name: 'Project actions' }).getByRole('button', { name: 'Settings' }).press('Enter');
   await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
 }
 
@@ -28,22 +28,63 @@ test('Settings opens from the sidebar, replaces the board, and a board row bring
   const project = await openProject(page, request, 'Settings nav');
   await page.emulateMedia({ colorScheme: 'light' });
   await openSettings(page, project);
+  await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeFocused();
   const nav = page.getByRole('navigation', { name: 'Project actions' }).getByRole('button', { name: 'Settings' });
   await expect(nav).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('.board')).toBeHidden();
   await expect(page.getByRole('group', { name: 'Theme' })).toBeVisible();
   await expect(page.getByRole('group', { name: 'TV text size' })).toBeVisible();
   await expect(page.getByRole('switch', { name: /Start in full screen/ })).toBeVisible();
-  await expect(page.getByLabel('Player view address')).toContainText('?view=player');
+  const address = page.getByRole('textbox', { name: 'Player view address' });
+  await expect(address).toHaveValue(/\?view=player$/);
+  await expect(address).toHaveAttribute('readonly', '');
+  await address.focus();
+  expect(await address.evaluate((input) => input.value.substring(input.selectionStart, input.selectionEnd))).toBe(await address.inputValue());
   // No black primary and no account section on this screen.
   await expect(page.locator('.settings-screen .btn-primary')).toHaveCount(0);
   await expect(page.locator('.settings-screen').getByText(/account|sign (in|out)|log ?(in|out)/i)).toHaveCount(0);
   // Board keys do nothing while the board is hidden.
   await page.keyboard.press('Delete');
-  await page.getByRole('navigation', { name: 'Boards' }).getByRole('button', { name: 'Blackstone Crossing' }).click();
+  const boardRow = page.getByRole('navigation', { name: 'Boards' }).getByRole('button', { name: 'Blackstone Crossing' });
+  await boardRow.click();
   await expect(page.locator('.board')).toBeVisible();
+  await expect(boardRow).toBeFocused();
   await expect(page.locator('.settings-screen')).toHaveCount(0);
   await expect(nav).not.toHaveAttribute('aria-current', 'page');
+});
+
+test('the copy button writes the address and announces success', async ({ page, request }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async (text) => { window.copiedAddress = text; } },
+    });
+  });
+  const project = await openProject(page, request, 'Settings copy');
+  await openSettings(page, project);
+  const address = page.getByRole('textbox', { name: 'Player view address' });
+  const copy = page.getByRole('button', { name: 'Copy player view address' });
+  await copy.click();
+  const status = page.locator('.settings-screen [aria-live="polite"]');
+  await expect(status).toHaveText('Copied');
+  expect(await page.evaluate(() => window.copiedAddress)).toBe(await address.inputValue());
+  await expect(copy.locator('.lucide-check')).toBeVisible();
+  await expect(copy.locator('.lucide-copy')).toBeVisible();
+  await expect(status).toBeEmpty();
+});
+
+test('without clipboard access the copy button leaves the address selected for manual copying', async ({ page, request }) => {
+  await page.addInitScript(() => {
+    delete Navigator.prototype.clipboard;
+    document.execCommand = () => false;
+  });
+  const project = await openProject(page, request, 'Settings manual copy');
+  await openSettings(page, project);
+  expect(await page.evaluate(() => typeof navigator.clipboard)).toBe('undefined');
+  await page.getByRole('button', { name: 'Copy player view address' }).click();
+  await expect(page.locator('.settings-screen [aria-live="polite"]')).toHaveText('Press Ctrl+C or ⌘C to copy');
+  const address = page.getByRole('textbox', { name: 'Player view address' });
+  await expect(address).toBeFocused();
+  expect(await address.evaluate((input) => input.value.substring(input.selectionStart, input.selectionEnd))).toBe(await address.inputValue());
 });
 
 test('the theme picker switches the app, survives a reload, and System follows the OS again', async ({ page, request }) => {
@@ -147,4 +188,30 @@ test('the settings API keeps what it is sent and ignores the rest', async ({ req
   expect(await (await request.put('/api/settings', { data: { tvTextSize: 'large' } })).json()).toEqual({ tvTextSize: 'large', startFullScreen: false });
   expect(await (await request.put('/api/settings', { data: { startFullScreen: true, tvTextSize: 'huge', other: 1 } })).json()).toEqual({ tvTextSize: 'large', startFullScreen: true });
   expect(await (await request.get('/api/settings')).json()).toEqual({ tvTextSize: 'large', startFullScreen: true });
+});
+
+test('overlapping patches preserve both settings and array bodies are rejected', async ({ request }) => {
+  const responses = await Promise.all([
+    request.put('/api/settings', { data: { tvTextSize: 'large' } }),
+    request.put('/api/settings', { data: { startFullScreen: true } }),
+  ]);
+  for (const response of responses) expect(response.ok()).toBe(true);
+  expect((await request.put('/api/settings', { data: [] })).status()).toBe(400);
+  expect(await (await request.get('/api/settings')).json()).toEqual({ tvTextSize: 'large', startFullScreen: true });
+});
+
+test('a failed save restores the last confirmed settings even when the recovery read fails', async ({ page, request }) => {
+  const project = await openProject(page, request, 'Settings save error');
+  await openSettings(page, project);
+  const picker = page.getByRole('group', { name: 'TV text size' });
+  const large = picker.getByRole('button', { name: 'Large' });
+  await large.click();
+  await expect.poll(async () => (await (await request.get('/api/settings')).json()).tvTextSize).toBe('large');
+
+  await page.route('**/api/settings', (route) => route.fulfill({ status: 500 }));
+  const toggle = page.getByRole('switch', { name: 'Start in full screen' });
+  await toggle.click();
+  await expect(page.getByRole('alert')).toContainText('That setting could not be saved');
+  await expect(toggle).not.toBeChecked();
+  await expect(large).toHaveAttribute('aria-pressed', 'true');
 });

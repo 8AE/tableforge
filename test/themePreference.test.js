@@ -35,12 +35,21 @@ test('choosing a theme applies it at once and Auto goes back to the system', () 
 
 test('in the desktop app the choice is saved by the main process and read back from it', async () => {
   const calls = [];
-  const browser = makeBrowser({ desktop: { get: async () => 'dark', set: async (value) => calls.push(value) } });
+  const browser = makeBrowser({ osDark: true, stored: 'light', desktop: {
+    get: async () => 'dark',
+    set: async (value) => { calls.push(value); return value; },
+  } });
   initializeTheme(browser);
-  assert.equal(readThemePreference(browser), 'system', 'localStorage is empty after the server port changed');
+  assert.deepEqual(browser.document.body.set, new Set(['dark']), 'desktop paint follows native theme even with stale browser storage');
   assert.equal(await loadThemePreference(browser), 'dark');
-  setThemePreference('light', browser);
+  await setThemePreference('light', browser);
   assert.deepEqual(calls, ['light']);
   const failing = makeBrowser({ stored: 'light', desktop: { get: async () => { throw new Error('gone'); }, set: async () => {} } });
   assert.equal(await loadThemePreference(failing), 'light');
+});
+
+test('a rejected desktop theme change reaches the caller', async () => {
+  const browser = makeBrowser({ desktop: { set: async () => null } });
+  await assert.rejects(setThemePreference('dark', browser), /Theme was not saved/);
+  assert.equal(readThemePreference(browser), 'system');
 });

@@ -86,7 +86,10 @@ export function ProjectSidebar({
             >
               <button type="button" className="project-board-select" aria-current={current ? 'true' : undefined}
                 aria-label={board.name} aria-description={marker}
-                title={marker ? `${board.name} · ${marker}` : board.name} onClick={() => onSelect(board.id)}>
+                title={marker ? `${board.name} · ${marker}` : board.name} onClick={(event) => {
+                  if (settingsOpen) event.currentTarget.focus();
+                  onSelect(board.id);
+                }}>
                 <span className="board-player-pin" draggable={confirmed && canPublish} onDragStart={confirmed ? startPlayerDrag : undefined}>
                   {marker && <Users size={16} aria-hidden="true" />}
                 </span>

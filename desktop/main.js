@@ -272,6 +272,7 @@ async function setupUpdates() {
 // Only the main window, showing our own local server, may drive the updater.
 function isTrustedSender(event) {
   if (!mainWindow || event.sender !== mainWindow.webContents) return false;
+  if (event.senderFrame !== mainWindow.webContents.mainFrame) return false;
   return isTrustedFrameUrl(event.senderFrame?.url, serverOrigin);
 }
 
@@ -295,8 +296,9 @@ function registerThemeIpc() {
   ipcMain.handle('tableforge:theme:set', (event, preference) => {
     if (!isTrustedSender(event)) return null;
     const next = normalizeThemePreference(preference);
-    nativeTheme.themeSource = next;
+    if (next !== preference) return null;
     saveThemePreference(getThemeFile(), next);
+    nativeTheme.themeSource = next;
     mainWindow?.setBackgroundColor(windowBackground(nativeTheme.shouldUseDarkColors));
     return next;
   });
@@ -384,6 +386,7 @@ async function boot() {
 }
 
 app.whenReady().then(async () => {
+  nativeTheme.themeSource = loadThemePreference(getThemeFile());
   // macOS only: light or dark Dock icon matching the system appearance. A no-op elsewhere.
   createDockIconManager({
     platform: process.platform,
@@ -393,7 +396,6 @@ app.whenReady().then(async () => {
     assetsDir: path.join(__dirname, 'assets'),
     log: (message) => console.error(`[dock] ${message}`),
   }).start();
-  nativeTheme.themeSource = loadThemePreference(getThemeFile());
   registerThemeIpc();
   registerUpdateIpc();
   // Updates are optional: setup runs beside the launch and a failure (or a slow
