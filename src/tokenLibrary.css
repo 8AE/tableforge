@@ -405,6 +405,14 @@
     flex-wrap: wrap;
   }
 
+  .tokenlib-table :is(th, td) {
+    padding-inline: 6px;
+  }
+
+  .tokenlib-token {
+    gap: 10px;
+  }
+
   .tokenlib-size,
   .tokenlib-layer,
   .tokenlib-panel-empty {
