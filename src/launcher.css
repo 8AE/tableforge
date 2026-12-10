@@ -12,12 +12,6 @@
   background: var(--canvas);
 }
 
-/* With an update card showing, the launcher scrolls far enough that the card
-   (fixed bottom-left) never sits over the New project row at the end of the list. */
-.project-launcher:has(~ .update-notice) {
-  padding-bottom: 240px;
-}
-
 .launcher-github {
   position: absolute;
   top: 16px;
@@ -351,6 +345,9 @@
 
 .project-build-info {
   position: static;
+  flex: none;                 /* never squeezed by a tall list */
+  box-sizing: border-box;
+  height: 56px;               /* 40px padding-top + 16px line: fixed, whatever the update state */
   margin-top: auto;
   padding-top: 40px;
   display: flex;
@@ -363,7 +360,16 @@
   line-height: 16px;
 }
 
+/* The link and an invisible copy of its longest label share one grid cell, so the cell is always as wide as
+   "Check for updates". While checking, the link text is swapped in place for a spinner and "Checking…":
+   same cell, same width, the version text never moves, and the button keeps keyboard focus. */
+.update-check-slot { display: inline-grid; justify-items: start; }
+.update-check-slot > * { grid-area: 1 / 1; }
+.update-check-sizer { visibility: hidden; pointer-events: none; }
 .update-check-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   padding: 0;
   border: 0;
   color: var(--ink);
@@ -373,6 +379,7 @@
   text-underline-offset: 3px;
   cursor: pointer;
 }
+.update-check-link[aria-disabled="true"] { color: var(--ink3); text-decoration: none; cursor: default; }
 
 @media (max-width: 640px) {
   .project-launcher { padding-top: 72px; }

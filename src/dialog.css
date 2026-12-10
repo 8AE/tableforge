@@ -121,3 +121,7 @@
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
+
+/* src/dialog.css (append). Optional icon before a dialog title, as in the Keyboard shortcuts header. */
+.dialog-title h2 { display: flex; align-items: center; gap: 8px; }
+.dialog-title-icon { flex: none; }

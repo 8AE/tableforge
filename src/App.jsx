@@ -86,6 +86,7 @@ export function App() {
           canRedo={canRedo}
           importDungeonScrawl={importDungeonScrawl}
           importInkarnate={importInkarnate}
+          desktopUpdates={desktopUpdates}
         />
       ) : (
         <PlayerViewer reportPlayerBoard={reportPlayerBoard} state={playerState} projectId={playerProjectId} updateProjectState={updateProjectState} />

@@ -23,3 +23,9 @@ test('the old launcher, import and confirm dialog styles are gone', () => {
   assert.doesNotMatch(styles, /\.(?:library-overlay|library-modal|project-conflict-|project-card|project-row|project-list|project-create|project-import-|project-github-link|scrawl-|inkarnate-|map-import-modal|campaign-book-create-modal|campaign-import-name)/);
   assert.doesNotMatch(read('../src/tokenLibrary.css'), /\.tokenlib-(?:scrim|header|title|footer)\b/);
 });
+
+test('update checks leave the launcher footer height and padding alone', () => {
+  const css = read('../src/launcher.css');
+  assert.doesNotMatch(css, /:has\(\s*~\s*\.update-notice\b/);
+  assert.match(css, /\.project-build-info\s*\{[^}]*\bheight:\s*56px;/);
+});

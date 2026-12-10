@@ -1,81 +1,64 @@
-.settings-screen {
-  grid-area: 1 / 2 / -1 / -1;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  background: var(--bg);
-}
+/* Settings dialog. The shell (scrim, card, header, X) is the shared .dialog from dialog.css.
+   This file replaces src/settings.css and only styles the Settings content. */
 
-.settings-topbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 0 24px;
-  min-height: 60px;
+/* Shell: 640px wide; .dialog already caps the height at calc(100dvh - 48px) and clips overflow. */
+.settings-dialog { width: min(640px, 100%); }
+
+/* Header is sticky by construction (flex: none above a scrolling body). One hairline under it,
+   always visible, so no scroll listener is needed. One-line header: never wrap the X below the title. */
+.settings-dialog .dialog-header {
+  flex-wrap: nowrap;
+  padding-bottom: 16px;
   border-bottom: 1px solid var(--border);
-  background: var(--bg);
 }
+.settings-dialog .dialog-title { flex: 1 1 0; }
+.settings-dialog .dialog-header > .btn-icon { flex: none; }
 
-.settings-title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-}
+/* Save errors sit under the header, outside the scrolling body, so they are never scrolled out of view. */
+.settings-dialog > .settings-error { flex: none; margin: 12px 24px 0; }
 
 .settings-body {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 32px 48px;
+  overscroll-behavior: contain;
+  padding: 0 24px;
 }
 
-.settings-lead {
-  margin: 0 0 24px;
-  color: var(--ink2);
+/* Grouped sections with dividers; the dialog is already the card, so no nested cards. */
+.settings-group { padding: 20px 0 24px; }
+.settings-group + .settings-group { border-top: 1px solid var(--border); }
+
+.settings-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 30px;
+  margin-bottom: 16px;
 }
+
+.settings-group-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.settings-group-title svg { color: var(--ink2); }
+
+.settings-group-body { display: grid; gap: 20px; }
 
 .settings-error {
-  margin: 0 0 16px;
+  margin: 0;
   padding: 10px 12px;
   border: 1px solid var(--danger);
   border-radius: var(--r-ctl);
   background: var(--danger-soft);
   color: var(--danger);
-}
-
-.settings-grid {
-  display: grid;
-  gap: 20px;
-  align-items: start;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.settings-card {
-  border: 1px solid var(--border);
-  border-radius: var(--r-card);
-  background: var(--surface);
-}
-
-.settings-card-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  padding: 14px 20px;
-  border-bottom: 1px solid var(--border);
-  color: var(--ink);
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.settings-card-title svg { color: var(--ink2); }
-
-.settings-card-body {
-  display: grid;
-  gap: 20px;
-  padding: 20px;
 }
 
 .settings-row {
@@ -84,13 +67,7 @@
   justify-content: space-between;
   gap: 16px;
 }
-
-label.settings-row {
-  color: var(--ink);
-  font-size: 16px;
-  font-weight: 400;
-}
-
+label.settings-row { color: var(--ink); font-size: 16px; font-weight: 400; }
 .settings-row > :first-child { min-width: 0; }
 .settings-row .segmented, .settings-row .toggle { flex: none; }
 
@@ -103,44 +80,29 @@ label.settings-row {
   line-height: 1.4;
 }
 
-.settings-label {
-  display: block;
-  margin-bottom: 6px;
-  color: var(--ink);
-}
-
-.field.settings-address {
-  padding-right: 3px;
-  background: var(--sunken);
-}
-
-.settings-address input {
-  font-family: var(--mono);
-  font-size: 13px;
-}
-
+.settings-label { display: block; margin-bottom: 6px; color: var(--ink); }
+.field.settings-address { padding-right: 3px; background: var(--sunken); }
+.settings-address input { font-family: var(--mono); font-size: 13px; }
 .settings-copy-status:empty { margin: 0; }
 
-.project-nav-row[aria-current="page"] {
-  position: relative;
-  background: var(--selected);
-  font-weight: 600;
+/* Phones and very small windows: 12px from every edge instead of 24px. */
+@media (max-width: 600px) {
+  .dialog-scrim:has(> .settings-dialog) { padding: 12px; }
+  .settings-dialog { max-height: calc(100dvh - 24px); }
+  .settings-dialog .dialog-header { padding-left: 20px; }
+  .settings-dialog > .settings-error { margin-inline: 20px; }
+  .settings-body { padding-inline: 20px; }
 }
 
-.project-nav-row[aria-current="page"]::before {
-  position: absolute;
-  top: calc(50% - 8px);
-  left: 0;
-  width: 3px;
-  height: 16px;
-  border-radius: 2px;
-  background: var(--ink);
-  content: "";
+/* Label above its segmented control; the switch row stays on one line. */
+@media (max-width: 560px) {
+  .settings-row:not(label) { flex-direction: column; align-items: stretch; gap: 10px; }
+  .settings-row:not(label) .segmented { display: flex; }
+  .settings-row:not(label) .segment { flex: 1; }
 }
 
-.gm-shell.settings-open > :is(.gm-topbar, .workspace, .sidebar) { display: none; }
-
-@media (max-width: 1100px) {
-  .settings-body { padding: 24px; }
-  .settings-grid { grid-template-columns: minmax(0, 1fr); }
-}
+/* About group (desktop and browser): the row never changes height; the button keeps its label while checking. */
+.settings-about-row { min-height: 48px; }
+/* .btn's busy spinner is 14px + a 1px border on content-box = 16px, wider than the 14px icon it replaces.
+   Border-box makes it 14px, so the button does not grow by 2px (and nudge its label) while checking. */
+.settings-about-row .btn[aria-busy="true"]::before { box-sizing: border-box; }
