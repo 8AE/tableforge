@@ -5,7 +5,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Brush,
   ChevronDown,
-  ChevronLeft,
   ChevronRight,
   Circle,
   Clipboard,
@@ -14,7 +13,6 @@ import {
   Eye,
   EyeOff,
   Grid2X2,
-  Hand,
   Image,
   Library,
   Layers,
@@ -23,7 +21,6 @@ import {
   Music,
   Plus,
   Redo2,
-  Ruler,
   Square,
   Trash2,
   Triangle,
@@ -35,6 +32,7 @@ import {
   RotateCw,
 } from 'lucide-react';
 import { BoardCanvas } from './BoardCanvas';
+import { ToolGrid, toolByKey } from './ToolGrid';
 import { GridSettings } from './GridSettings';
 import { KeyboardShortcutsDialog } from './KeyboardShortcutsDialog';
 import { FiveEToolsMapImporter } from './FiveEToolsMapImporter';
@@ -64,7 +62,6 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
   const [tokensExpanded, setTokensExpanded] = useState(true);
   const [drawingsExpanded, setDrawingsExpanded] = useState(true);
   const [activeSidebarTab, setActiveSidebarTab] = useState('journal');
-  const [isQuickMenuCollapsed, setIsQuickMenuCollapsed] = useState(false);
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
   const [isInspectorHidden, setIsInspectorHidden] = useState(() => window.localStorage.getItem('tableforge-inspector-hidden') === 'true');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => window.localStorage.getItem('tableforge-project-sidebar-collapsed') === 'true');
@@ -794,15 +791,6 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
     ['soundboard', 'Audio'],
     ['settings', 'Board setup'],
   ];
-  const quickMapTools = [
-    ['select', <MousePointer2 size={18} />, 'Select', 'V'],
-    ['pan', <Hand size={18} />, 'Pan board', 'H'],
-    ['token', <Plus size={18} />, 'Place Token', 'T'],
-    ['draw', <Brush size={18} />, 'Drawing & Shapes', 'D'],
-    ['ruler', <Ruler size={18} />, 'Ruler / Measurement', 'M'],
-    ['light', <Lightbulb size={18} />, 'Lighting & Vision', 'L'],
-  ];
-
   useEffect(() => {
     if (vehicleImageAdjustTokenId && selectedToken?.id !== vehicleImageAdjustTokenId) {
       setVehicleImageAdjustTokenId(null);
@@ -849,10 +837,9 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
         toggleInspector();
         return;
       }
-      const keyTools = { v: 'select', h: 'pan', t: 'token', d: 'draw', m: 'ruler', l: 'light' };
-      if (!mod && !event.altKey && keyTools[event.key.toLowerCase()]) {
+      if (!mod && !event.altKey && toolByKey[event.key.toLowerCase()]) {
         event.preventDefault();
-        activateTool(keyTools[event.key.toLowerCase()]);
+        activateTool(toolByKey[event.key.toLowerCase()]);
         return;
       }
       const arrowDeltas = {
@@ -957,25 +944,13 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
         <LayerSwitcher activeLayer={activeLayer} onLayerChange={switchActiveLayer} />
         <div className="map-viewport">
           {layerNotice && <div className="layer-notice" role="status">{layerNotice}</div>}
-          <div className={`quick-map-menu ${isQuickMenuCollapsed ? 'collapsed' : ''}`}>
-            <div className="quick-menu-tools" aria-label="Map quick access tools">
-              {quickMapTools.map(([id, icon, label, hotkey]) => (
-                <button
-                  key={id}
-                  type="button"
-                  title={`${label} (${hotkey})`}
-                  aria-label={label}
-                  aria-pressed={tool === id}
-                  className="btn btn-icon"
-                  onClick={() => activateTool(id)}
-                >
-                  {icon}
-                  <span>{hotkey}</span>
-                </button>
-              ))}
-            </div>
-            {['draw', 'shape', 'square', 'circle', 'cone', 'light', 'wall', 'door'].includes(tool) && (
-              <div className="quick-menu-options">
+          <BoardCanvas
+            board={board}
+            view="dm"
+            tool={tool}
+            toolbar={<ToolGrid value={tool} onChange={activateTool} onShortcuts={() => setIsShortcutsOpen(true)} />}
+            toolOptions={['draw', 'shape', 'square', 'circle', 'cone', 'light', 'wall', 'door'].includes(tool) && (
+              <div className="map-tool-options">
                 <div className="tool-popout" role="group" aria-label={`${tool} options`}>
                   {['draw', 'shape', 'square', 'circle', 'cone'].includes(tool) && (
                     <>
@@ -1008,20 +983,6 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
                 )}
               </div>
             )}
-            <button
-              className="quick-menu-toggle btn btn-icon"
-              type="button"
-              title={isQuickMenuCollapsed ? 'Show map tools' : 'Hide map tools'}
-              aria-label={isQuickMenuCollapsed ? 'Show map tools' : 'Hide map tools'}
-              onClick={() => setIsQuickMenuCollapsed((collapsed) => !collapsed)}
-            >
-              {isQuickMenuCollapsed ? <ChevronRight size={18} /> : <ChevronLeft size={18} />}
-            </button>
-          </div>
-          <BoardCanvas
-            board={board}
-            view="dm"
-            tool={tool}
             onToolChange={activateTool}
             selected={selected}
             setSelected={selectTarget}

@@ -1,45 +1,42 @@
 import React from 'react';
-import { BrickWall, Brush, Circle, DoorOpen, Image, Lightbulb, Move, Plus, Ruler, Shapes, Square, Triangle } from 'lucide-react';
+import { BrickWall, Brush, DoorOpen, Hand, Keyboard, Lightbulb, MousePointer2, Plus, Ruler } from 'lucide-react';
 
-export function ToolGrid({ value, onChange }) {
-  const toolSections = [
-    ['Movement', [
-      ['select', <Move size={17} />, 'Select and move'],
-      ['background', <Image size={17} />, 'Move background'],
-    ]],
-    ['Tokens', [
-      ['token', <Plus size={17} />, 'Place token'],
-    ]],
-    ['Drawing', [
-      ['draw', <Brush size={17} />, 'Freehand'],
-      ['shape', <Shapes size={17} />, 'Rectangle'],
-      ['square', <Square size={17} />, 'Square area'],
-      ['circle', <Circle size={17} />, 'Circle area'],
-      ['cone', <Triangle size={17} />, 'Cone area'],
-    ]],
-    ['Lighting', [
-      ['light', <Lightbulb size={17} />, 'Reveal lighting area. Right-drag to hide revealed light.'],
-      ['wall', <BrickWall size={17} />, 'Draw light-blocking wall'],
-      ['door', <DoorOpen size={17} />, 'Place interactive door'],
-    ]],
-    ['Measurements', [
-      ['ruler', <Ruler size={17} />, 'Ruler'],
-    ]],
-  ];
+const tools = [
+  ['select', MousePointer2, 'Select', 'V'],
+  ['pan', Hand, 'Pan board', 'H'],
+  ['token', Plus, 'Place Token', 'T'],
+  ['draw', Brush, 'Drawing & Shapes', 'D'],
+  ['wall', BrickWall, 'Draw light-blocking wall'],
+  ['door', DoorOpen, 'Place interactive door'],
+  ['light', Lightbulb, 'Lighting & Vision', 'L'],
+  ['ruler', Ruler, 'Ruler / Measurement', 'M'],
+];
+
+export const toolByKey = Object.fromEntries(tools.filter(([, , , key]) => key)
+  .map(([id, , , key]) => [key.toLowerCase(), id]));
+
+function ToolButton({ id, Icon, label, shortcut, pressed, onClick }) {
   return (
-    <div className="toolbox">
-      {toolSections.map(([section, tools]) => (
-        <div className="tool-section" key={section}>
-          <span>{section}</span>
-          <div className="tool-grid">
-            {tools.map(([id, icon, label]) => (
-              <button key={id} title={label} aria-label={label} className="btn btn-icon" aria-pressed={value === id} onClick={() => onChange(id)}>
-                {icon}
-              </button>
-            ))}
-          </div>
-        </div>
+    <span className="map-tool">
+      <button type="button" aria-label={label} aria-pressed={pressed} aria-describedby={`map-tool-tip-${id}`} onClick={onClick}>
+        <Icon size={18} aria-hidden="true" />
+      </button>
+      <span className="map-tool-tooltip" id={`map-tool-tip-${id}`} role="tooltip">
+        {label}{shortcut && <kbd>{shortcut}</kbd>}
+      </span>
+    </span>
+  );
+}
+
+export function ToolGrid({ value, onChange, onShortcuts }) {
+  const pressedTool = ['shape', 'square', 'circle', 'cone'].includes(value) ? 'draw' : value;
+  return (
+    <div className="map-toolbar" role="group" aria-label="Map quick access tools">
+      {tools.map(([id, Icon, label, shortcut]) => (
+        <ToolButton key={id} id={id} Icon={Icon} label={label} shortcut={shortcut} pressed={pressedTool === id} onClick={() => onChange(id)} />
       ))}
+      <span className="map-toolbar-divider" aria-hidden="true" />
+      <ToolButton id="shortcuts" Icon={Keyboard} label="Keyboard shortcuts" shortcut="?" onClick={onShortcuts} />
     </div>
   );
 }
