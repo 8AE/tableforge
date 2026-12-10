@@ -34,7 +34,8 @@ import { GridSettings } from './GridSettings';
 import { KeyboardShortcutsDialog } from './KeyboardShortcutsDialog';
 import { FiveEToolsMapImporter } from './FiveEToolsMapImporter';
 import { Panel } from './Panel';
-import { InspectorItemRow, layerLabel, TokenAvatar } from './InspectorItems';
+import { InspectorItemRow } from './InspectorItems';
+import { layerLabel, TokenAvatar } from './TokenAvatar';
 import { AMBIENT_OPTIONS, normalizeAmbient } from '../lib/lighting5e';
 import { LayerSwitcher, Topbar } from './Topbar';
 import { ProjectSidebar } from './ProjectSidebar';
@@ -54,6 +55,17 @@ const sidebarTabs = [
   ['soundboard', 'Audio'],
   ['settings', 'Board setup'],
 ];
+
+const PortalBoardCanvas = React.memo(function PortalBoardCanvas({ modalOpen, ...props }) {
+  return <BoardCanvas {...props} />;
+}, (previous, next) => next.modalOpen
+  && previous.board === next.board
+  && previous.tool === next.tool
+  && previous.selected === next.selected
+  && previous.activeLayer === next.activeLayer
+  && previous.drawLayer === next.drawLayer
+  && previous.drawColor === next.drawColor
+  && previous.vehicleImageAdjustTokenId === next.vehicleImageAdjustTokenId);
 
 export function DungeonMasterPortal({ state, projects = [], locations, updateLocations, openProjectId, setState, leaveProject, publishProjectToPlayers, deleteBoard, importFiveEToolsMaps, importBestiaryToken, undo, redo, canUndo, canRedo, importDungeonScrawl, importInkarnate }) {
   const [tool, setTool] = useState('select');
@@ -833,9 +845,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
           return;
         }
         if (isShortcutsOpen) { setIsShortcutsOpen(false); return; }
-        if (isCreateTokenOpen) { setIsCreateTokenOpen(false); setPendingTokenCell(null); }
-        else if (libraryMode) { setLibraryMode(null); setPendingTokenCell(null); }
-        else if (mapImportKind) return;
+        if (isCreateTokenOpen || libraryMode || mapImportKind) return;
         else if (isFiveEToolsMapImportOpen) setIsFiveEToolsMapImportOpen(false);
         else if (boardDeleteTarget) setBoardDeleteTarget(null);
         else if (['input', 'select', 'textarea'].includes(tag)) event.target.blur?.();
@@ -967,7 +977,8 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
         <LayerSwitcher activeLayer={activeLayer} onLayerChange={switchActiveLayer} />
         <div className="map-viewport">
           {layerNotice && <div className="layer-notice" role="status">{layerNotice}</div>}
-          <BoardCanvas
+          <PortalBoardCanvas
+            modalOpen={Boolean(libraryMode || isCreateTokenOpen)}
             board={board}
             view="dm"
             tool={tool}
