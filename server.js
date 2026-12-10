@@ -12,6 +12,7 @@ import unzipper from 'unzipper';
 import { makeProject, normalizeBoard, normalizeLibraryToken } from './src/lib/board.js';
 import { makeFiveEToolsMapBoard, normalizeFiveEToolsBaseUrl } from './src/lib/fiveETools.js';
 import { ImportError } from './src/lib/importErrors.js';
+import { mergeSettings, normalizeSettings } from './src/lib/settings.js';
 import { createPlayerPresence, playerLocationsHeader } from './server/playerPresence.js';
 import { detectImageFormat, fetchRemoteJson, fetchRemoteImage, remoteErrorBody } from './server/remoteContent.js';
 
@@ -22,6 +23,8 @@ const host = process.env.HOST || '0.0.0.0';
 const dataDir = process.env.TABLEFORGE_DATA_DIR || path.join(__dirname, 'data');
 const legacyDataFile = path.join(dataDir, 'projects.json');
 const openProjectFile = path.join(dataDir, 'open-project.json');
+const settingsFile = path.join(dataDir, 'settings.json');
+let settingsWrites = Promise.resolve();
 const imageExtensions = new Set(['.png', '.jpg', '.jpeg', '.webp']);
 const audioExtensions = new Set(['.mp3', '.wav']);
 const videoExtensions = new Set(['.mp4', '.webm', '.mov']);
@@ -247,6 +250,15 @@ async function readJson(file, fallback) {
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
     return fallback;
+  }
+}
+
+async function readSettingsFile() {
+  try {
+    const contents = await fs.readFile(settingsFile, 'utf8');
+    return JSON.parse(contents.replace(/^\uFEFF/, ''));
+  } catch {
+    return null;
   }
 }
 
@@ -659,6 +671,33 @@ app.post('/api/players', (request, response) => {
 
 app.get('/api/players', (_request, response) => {
   response.set('Cache-Control', 'no-store').json({ players: playerPresence.read() });
+});
+
+app.get('/api/settings', async (_request, response, next) => {
+  try {
+    response.set('Cache-Control', 'no-store').json(normalizeSettings(await readSettingsFile()));
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Only the fields that are sent change, so two windows saving different settings do not undo each other.
+app.put('/api/settings', async (request, response) => {
+  const body = request.body;
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return response.status(400).json({ error: 'Expected a settings object.' });
+  }
+  const write = settingsWrites.then(async () => {
+    const merged = mergeSettings(await readSettingsFile(), body);
+    await writeJsonAtomic(settingsFile, merged);
+    return merged;
+  });
+  settingsWrites = write.catch(() => {});
+  try {
+    response.json(await write);
+  } catch {
+    response.status(500).json({ error: 'Settings could not be saved on this computer.' });
+  }
 });
 
 app.get('/api/projects', async (request, response) => {
@@ -1165,9 +1204,11 @@ app.use((_request, response) => {
   response.set('Cache-Control', 'no-cache').sendFile(path.join(distDir, 'index.html'));
 });
 
-app.listen(port, host, () => {
-  console.log(`Tableforge host running on http://${host}:${port}`);
+const server = app.listen(port, host, (error) => {
+  if (error) throw error;
+  const { port: listeningPort } = server.address();
+  console.log(`Tableforge host running on http://${host}:${listeningPort}`);
   if (process.send) {
-    process.send({ type: 'ready', port, host, dataDir });
+    process.send({ type: 'ready', port: listeningPort, host, dataDir });
   }
 });

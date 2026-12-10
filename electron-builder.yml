@@ -13,6 +13,9 @@ files:
   - src/lib/board.js
   - src/lib/fiveETools.js
   - src/lib/importErrors.js
+  - src/lib/settings.js
+  # Read at runtime by desktop/pages.js for the splash and failure pages.
+  - src/theme/tokens.json
   - package.json
   - node_modules/**/*
   # vite's build-time native helpers are not used at runtime (the server only serves dist/).

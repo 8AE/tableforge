@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { Ellipsis, Home, Keyboard, Library, PanelLeftClose, PanelLeftOpen, Plus, Users } from 'lucide-react';
+import { Ellipsis, Home, Keyboard, Library, PanelLeftClose, PanelLeftOpen, Plus, Settings, Users } from 'lucide-react';
 import { LogoMark } from './LogoMark';
 import { startPlayerDrag } from './Topbar';
 
@@ -31,7 +31,7 @@ function SidebarMenu({ label, icon, children, className }) {
 }
 
 export function ProjectSidebar({
-  name, boards, boardId, startingBoardId, confirmedBoardId, collapsed, onToggle, onHome, onLibrary, onShortcuts,
+  name, boards, boardId, startingBoardId, confirmedBoardId, collapsed, onToggle, onHome, onLibrary, onShortcuts, onOpenSettings, settingsOpen,
   addOptions, onSelect, onSettings, onDuplicate, onDelete, onPublish, canPublish,
 }) {
   const sidebarRef = useRef(null);
@@ -85,7 +85,10 @@ export function ProjectSidebar({
             >
               <button type="button" className="project-board-select" aria-current={current ? 'true' : undefined}
                 aria-label={board.name} aria-description={marker}
-                title={marker ? `${board.name} · ${marker}` : board.name} onClick={() => onSelect(board.id)}>
+                title={marker ? `${board.name} · ${marker}` : board.name} onClick={(event) => {
+                  if (settingsOpen) event.currentTarget.focus();
+                  onSelect(board.id);
+                }}>
                 <span className="board-player-pin" draggable={confirmed && canPublish} onDragStart={confirmed ? startPlayerDrag : undefined}>
                   {marker && <Users size={16} aria-hidden="true" />}
                 </span>
@@ -102,6 +105,9 @@ export function ProjectSidebar({
             </div>
           );
         })}
+      </nav>
+      <nav className="project-sidebar-footer" aria-label="App settings">
+          <button type="button" className="project-nav-row" aria-label="Settings" title="Settings" aria-current={settingsOpen ? 'page' : undefined} onClick={onOpenSettings}><Settings size={16} /><span>Settings</span></button>
       </nav>
     </aside>
   );
