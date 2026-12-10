@@ -40,6 +40,7 @@ export function DungeonScrawlImporter({ onImport, onClose, createCampaign = fals
     // Clear the old map and its preview together; the preview must never outlive its map.
     setDocument(null);
     setPreview('');
+    setStatus('');
     setFileName(file.name);
     if (!/\.ds$/i.test(file.name)) { setError('Choose a Dungeon Scrawl save file ending in .ds.'); return; }
     if (file.size > MAX_DS_BYTES) { setError('Choose a .ds file smaller than 50 MB.'); return; }

@@ -1135,7 +1135,6 @@ details:not([open]) > .project-sidebar-menu { display: none; }
 
 .board-player .door-icon rect {
   stroke: var(--ov-door-edge);
-  stroke-width: 2;
 }
 
 .board-player .door-icon circle {
@@ -1850,7 +1849,6 @@ details:not([open]) > .project-sidebar-menu { display: none; }
   --ov-fog-op: var(--lighting-darkness);
   --ov-token-border: 0;
   --ov-token-shadow: 0 0 0 1.5px var(--ov-tv-black), 0 0 0 3.5px var(--ov-tv-white);
-  --ov-token-initials: var(--ov-tv-black);
   --ov-token-label: var(--ov-tv-white);
   --ov-token-label-bg: color-mix(in srgb, var(--ov-tv-black) 86%, transparent);
   --ov-token-label-edge: color-mix(in srgb, var(--ov-tv-white) 14%, transparent);
@@ -1874,14 +1872,10 @@ body.dark .board.board-player {
   vector-effect: non-scaling-stroke;
 }
 
-.board-gm .lighting-wall:not(.selected-lighting-wall) circle {
-  display: none;
-}
-
 .board-gm .door-leaf,
 .board-gm .door-jamb {
   stroke: var(--ov-door);
-  stroke-width: var(--ov-wall-w);
+  stroke-width: calc(var(--ov-wall-w) / var(--zoom, 1));
   stroke-linecap: round;
 }
 

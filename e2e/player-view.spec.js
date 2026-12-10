@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { makeProject } from '../src/lib/board.js';
 
 // The player window is the table TV: only the board, controls at the edges on hover.
+const art = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="rgb(30,60,200)"/></svg>')}`;
 const wall = (id, x1, y1, x2, y2) => ({ id, start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, freeform: true });
 const tok = (id, x, y, label, extra = {}) => ({ id, x, y, label, color: '#3ea7ff', layer: 'player', size: 1, visible: true, lightingRules: '5e', ...extra });
 
@@ -61,7 +62,7 @@ test('edge controls appear near the edges, hide again, and wake for the keyboard
   await page.mouse.move(viewport.width / 2, viewport.height / 2);
   await expect(header).toHaveCSS('opacity', '0');
   await expect(navigation).toHaveCSS('opacity', '0');
-  await page.mouse.move(viewport.width - 40, 8);
+  await page.getByRole('button', { name: 'Rotate board clockwise' }).hover();
   await expect(header).toHaveCSS('opacity', '1');
   await expect(navigation).toHaveCSS('opacity', '0');
   await page.mouse.move(viewport.width - 20, viewport.height - 20);
@@ -74,7 +75,7 @@ test('edge controls appear near the edges, hide again, and wake for the keyboard
   await page.keyboard.press('Tab');
   await expect(header).toHaveCSS('opacity', '1');
   // A mouse click does not pin the bar open.
-  await page.mouse.move(viewport.width - 40, 8);
+  await page.getByRole('button', { name: 'Rotate board clockwise' }).hover();
   await page.getByRole('button', { name: 'Rotate board clockwise' }).click();
   await page.mouse.move(viewport.width / 2, viewport.height / 2);
   await expect(header).toHaveCSS('opacity', '0');
@@ -93,14 +94,18 @@ test('full screen toggles both ways from the same button', async ({ page, reques
 
 test('names sit in dark pills under the token with initials inside', async ({ page, request }) => {
   await openScene(request, 'Player pill campaign', (board) => {
-    board.tokens = [tok('brom', 4, 4, 'Brom'), tok('dragon', 9, 4, 'Ancient Red Dragon')];
+    board.tokens = [tok('brom', 4, 4, 'Brom'), tok('dragon', 9, 4, 'Ancient Red Dragon', { color: '#2563EB' })];
   });
   for (const colorScheme of ['light', 'dark']) {
     await page.emulateMedia({ colorScheme });
     await page.goto('/?view=player');
     const brom = page.getByRole('button', { name: 'Brom', exact: true });
     await expect(brom.locator('.token-initials')).toHaveText('Br');
-    await expect(page.getByRole('button', { name: 'Ancient Red Dragon', exact: true }).locator('.token-initials')).toHaveText('AR');
+    await expect(brom).toHaveCSS('overflow', 'visible');
+    await expect(brom.locator('.token-initials')).toHaveCSS('color', 'rgb(0, 0, 0)');
+    const dragon = page.getByRole('button', { name: 'Ancient Red Dragon', exact: true }).locator('.token-initials');
+    await expect(dragon).toHaveText('AR');
+    await expect(dragon).toHaveCSS('color', 'rgb(255, 255, 255)');
     const pill = await brom.locator('.token-label').evaluate((node) => {
       const token = node.closest('.map-token').getBoundingClientRect();
       const label = node.getBoundingClientRect();
@@ -116,6 +121,24 @@ test('names sit in dark pills under the token with initials inside', async ({ pa
     expect(a, colorScheme).toBeGreaterThan(0.8);
     expect(Math.min(...channels(pill.color).slice(0, 3)), colorScheme).toBeGreaterThan(230);
   }
+});
+
+test('scaled vehicle art is clipped and image tokens have no name pill', async ({ page, request }) => {
+  await openScene(request, 'Player image token campaign', (board) => {
+    board.tokens = [
+      tok('ship', 4, 4, 'Ship', { tokenKind: 'vehicle', vehicle: { width: 4, height: 3, backgroundImage: art, imageScale: 2.5 } }),
+      tok('portrait', 10, 4, 'Portrait', { image: art }),
+    ];
+  });
+  await page.goto('/?view=player');
+  const ship = page.getByTitle('Ship (player)');
+  await expect(ship).toHaveClass(/vehicle-token/);
+  await expect(ship).toHaveCSS('overflow', 'hidden');
+  await expect(ship.locator('.vehicle-token-image')).toHaveCSS('transform', 'matrix(2.5, 0, 0, 2.5, 0, 0)');
+  await expect(ship.locator('.token-label')).toHaveCount(0);
+  const portrait = page.getByTitle('Portrait (player)');
+  await expect(portrait.locator('img')).toBeVisible();
+  await expect(portrait.locator('.token-label')).toHaveCount(0);
 });
 
 test('unseen areas and the surround are black in both themes', async ({ page, request }) => {
@@ -136,43 +159,154 @@ test('unseen areas and the surround are black in both themes', async ({ page, re
   }
 });
 
-test('walls keep a constant screen width at any zoom, with a contrasting halo', async ({ page, request }) => {
-  await openScene(request, 'Player wall campaign', (board) => {
-    board.grid = { ...board.grid, visibleToPlayers: false };
-    board.lighting = { ...board.lighting, enabled: false, walls: [wall('w', 10, 1, 10, 12), { ...wall('ds', 4, 1, 4, 12), source: 'dungeon-scrawl' }] };
-    board.tokens = [];
+for (const withArt of [false, true]) {
+  test(`drawn walls are 6px with ${withArt ? 'a 9px halo on art' : 'no halo on plain boards'} in both themes`, async ({ page, request }) => {
+    await openScene(request, `Player wall campaign ${withArt ? 'with art' : 'plain'}`, (board) => {
+      board.grid = { ...board.grid, visibleToPlayers: false };
+      board.lighting = { ...board.lighting, enabled: false, walls: [wall('w', 10, 1, 10, 12), { ...wall('ds', 4, 1, 4, 12), source: 'dungeon-scrawl' }] };
+      board.tokens = [];
+      if (withArt) board.background = { ...board.background, src: art, type: 'image', opacity: 1, fitToBoard: true };
+    });
+    await page.goto('/?view=player');
+    const line = page.locator('.player-wall-line');
+    const halo = page.locator('.player-wall-halo');
+    await expect(line).toHaveCount(1); // Imported walls are already in the map art.
+    const screenWidth = (locator) => locator.evaluate((node) => {
+      const matrix = node.getScreenCTM();
+      return parseFloat(getComputedStyle(node).strokeWidth) * Math.hypot(matrix.a, matrix.b);
+    });
+
+    for (const colorScheme of ['light', 'dark']) {
+      await page.emulateMedia({ colorScheme });
+      const light = colorScheme === 'light';
+      await expect(line).toHaveCSS('stroke', light ? 'rgb(13, 13, 13)' : 'rgb(236, 236, 236)');
+      if (withArt) {
+        await expect(page.locator('.board-player')).toHaveClass(/board-has-art/);
+        await expect(halo).not.toHaveCSS('display', 'none');
+        await expect(halo).toHaveCSS('stroke', light ? 'rgb(255, 255, 255)' : 'rgb(47, 47, 47)');
+        await expect(halo).toHaveCSS('stroke-opacity', '0.85');
+        expect(await screenWidth(halo)).toBeCloseTo(9, 1);
+      } else {
+        await expect(halo).toHaveCSS('display', 'none');
+      }
+      expect(await screenWidth(line)).toBeCloseTo(6, 1);
+      const width = await wallRun(page, light ? (lum) => lum < 40 : (lum) => lum > 200);
+      expect(Math.abs(width - 6)).toBeLessThanOrEqual(1);
+    }
   });
-  await page.setViewportSize({ width: 1600, height: 1000 });
-  await page.emulateMedia({ colorScheme: 'dark' });
+}
+
+async function openWallAndDoorScene(page, request, name = 'Player door campaign') {
+  await openScene(request, name, (board) => {
+    board.lighting = { ...board.lighting, enabled: false, walls: [wall('w', 2, 7, 18, 7)] };
+    board.tokens = [];
+    board.doors = [{ id: 'door', position: { x: 10, y: 7 }, state: 'closed', lightingSegment: [[9.5, 7], [10.5, 7]] }];
+  });
   await page.goto('/?view=player');
-  // Imported walls are already in the map art; only drawn walls are added.
-  await expect(page.locator('.player-wall-line')).toHaveCount(1);
-  await expect(page.locator('.player-wall-line')).toHaveCSS('stroke', 'rgb(236, 236, 236)');
-  await expect(page.locator('.player-wall-halo')).toHaveCSS('stroke', 'rgb(47, 47, 47)');
-  await expect(page.locator('.player-wall-halo')).toHaveCSS('stroke-opacity', '0.85');
+  return {
+    door: page.locator('.board-player .door-icon rect'),
+    line: page.locator('.player-wall-line'),
+  };
+}
+
+async function expectSixPixelStrokes(door, line) {
+  await expect.poll(async () => {
+    const height = await door.evaluate((node) => node.getBoundingClientRect().height);
+    const wallWidth = await line.evaluate((node) => (
+      parseFloat(getComputedStyle(node).strokeWidth) * node.getScreenCTM().a
+    ));
+    return Math.max(Math.abs(height - 6), Math.abs(wallWidth - 6));
+  }, { timeout: 2000 }).toBeLessThanOrEqual(1);
+}
+
+test('doors and walls keep their screen thickness through zoom changes', async ({ page, request }) => {
+  const { door, line } = await openWallAndDoorScene(page, request);
   const zoomIn = page.getByRole('button', { name: 'Zoom in' });
   const zoomOut = page.getByRole('button', { name: 'Zoom out' });
-  const widths = {};
-  widths.base = await wallRun(page, (lum) => lum > 200);
-  await zoomIn.click(); await zoomIn.click(); await zoomIn.click();
-  await expect(page.getByRole('button', { name: /^Zoom 173 percent/ })).toBeVisible();
-  widths.in = await wallRun(page, (lum) => lum > 200);
-  for (let i = 0; i < 6; i += 1) await zoomOut.click();
-  await expect(page.getByRole('button', { name: /^Zoom 58 percent/ })).toBeVisible();
-  widths.out = await wallRun(page, (lum) => lum > 200);
-  for (const [zoom, width] of Object.entries(widths)) expect(Math.abs(width - 6), zoom + ' ' + width).toBeLessThanOrEqual(1);
+  for (const [clicks, percent] of [[0, 100], [-3, 58], [6, 173], [3, 299]]) {
+    for (let i = 0; i < Math.abs(clicks); i += 1) {
+      await (clicks < 0 ? zoomOut : zoomIn).click();
+    }
+    await expect(page.getByRole('button', { name: new RegExp(`^Zoom ${percent} percent`) })).toBeVisible();
+    await expectSixPixelStrokes(door, line);
+    const { width, strokeWidth } = await door.evaluate((node) => ({
+      width: node.getBoundingClientRect().width,
+      strokeWidth: parseFloat(getComputedStyle(node).strokeWidth) * node.getScreenCTM().a,
+    }));
+    expect(width / 26).toBeCloseTo(percent / 100, 2);
+    expect(strokeWidth).toBeCloseTo(2, 1);
+  }
+});
 
-  await page.emulateMedia({ colorScheme: 'light' });
-  await expect(page.locator('.player-wall-line')).toHaveCSS('stroke', 'rgb(13, 13, 13)');
-  await expect(page.locator('.player-wall-halo')).toHaveCSS('stroke', 'rgb(255, 255, 255)');
-  expect(Math.abs(await wallRun(page, (lum) => lum < 40) - 6)).toBeLessThanOrEqual(1);
-  // The light halo shows on both sides of the ink line, brighter than the floor beside it.
-  const row = await wallRow(page);
-  const first = row.findIndex((lum) => lum < 40);
-  const last = row.length - 1 - [...row].reverse().findIndex((lum) => lum < 40);
-  // The halo is 1.5px a side, so take the brighter of the two pixels beside each edge (one is antialiased).
-  expect(Math.max(row[first - 1], row[first - 2])).toBeGreaterThan(row[0] + 10);
-  expect(Math.max(row[last + 1], row[last + 2])).toBeGreaterThan(row[row.length - 1] + 10);
+test('walls and doors settle to 6px after a wheel zoom', async ({ page, request }) => {
+  const { door, line } = await openWallAndDoorScene(page, request, 'Player door wheel campaign');
+  await expect(door).toBeVisible();
+  const board = await page.locator('.map-viewport').boundingBox();
+  await page.mouse.move(board.x + board.width / 2, board.y + board.height / 2);
+
+  for (const [delta, percent] of [[274, 58], [-548, 173], [-274, 299]]) {
+    await page.keyboard.down('Alt');
+    await page.mouse.wheel(0, delta);
+    await page.keyboard.up('Alt');
+    await expect(page.getByRole('button', { name: new RegExp(`^Zoom ${percent} percent`) })).toBeVisible();
+
+    // Strokes follow the board scale during the gesture and settle about 200 ms after the last event.
+    await expectSixPixelStrokes(door, line);
+    const width = await door.evaluate((node) => node.getBoundingClientRect().width);
+    expect(width / 26).toBeCloseTo(percent / 100, 2);
+  }
+});
+
+test('the gap between top pills passes wheel zoom through to the board', async ({ page, request }) => {
+  await openScene(request, 'Player header campaign', () => {});
+  await page.goto('/?view=player');
+  await expect(page.locator('.board-player')).toBeVisible();
+  const title = await page.locator('.board-title-button').boundingBox();
+  const actions = await page.locator('.top-actions').boundingBox();
+  const x = (title.x + title.width + actions.x) / 2;
+  const y = title.y + title.height / 2;
+  expect(await page.evaluate(([x, y]) => Boolean(document.elementFromPoint(x, y)?.closest('.board-shell')), [x, y])).toBe(true);
+
+  await page.mouse.move(x, y);
+  await page.keyboard.down('Alt');
+  await page.mouse.wheel(0, -100);
+  await page.keyboard.up('Alt');
+  await expect(page.getByRole('button', { name: /^Zoom 122 percent/ })).toBeVisible();
+  const navigation = page.getByRole('button', { name: 'Navigation' });
+  await navigation.click();
+  await expect(navigation).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.getByRole('group', { name: 'Board navigation' })).toHaveCount(0);
+});
+
+test('hidden tokens, DM content and fog-covered tokens stay out of the player DOM', async ({ page, request }) => {
+  await openScene(request, 'Player secrets campaign', (board) => {
+    board.lighting = { ...board.lighting, enabled: true, ambient: 'dark', darkness: 1 };
+    board.tokens = [
+      tok('brom', 4, 4, 'Brom', { visionEnabled: true, lightBrightFeet: 20, lightDimFeet: 0 }),
+      tok('hidden', 5, 4, 'Hidden Wraith', { visible: false, visionEnabled: false }),
+      tok('dm', 6, 4, 'DM Cultist', { layer: 'dm', visionEnabled: false }),
+      tok('fogged', 14, 4, 'Fogged Lurker', { visionEnabled: false }),
+    ];
+    board.drawings = [{ id: 'dm-path', layer: 'dm', type: 'path', points: [{ x: 4, y: 5 }, { x: 6, y: 5 }], color: '#ff0000', strokeWidth: 4 }];
+  });
+  for (const colorScheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme });
+    await page.goto('/?view=player');
+    await expect(page.getByRole('button', { name: 'Brom', exact: true })).toBeVisible();
+    await expect(page.locator('.lighting-player .lighting-darkness')).toHaveCount(1);
+    await expect(page.locator('.token-hidden, .token-dm, .drawing-gm')).toHaveCount(0);
+    for (const name of ['Hidden Wraith', 'DM Cultist', 'Fogged Lurker']) {
+      await expect(page.getByText(name, { exact: true })).toHaveCount(0);
+      await expect(page.getByRole('button', { name, includeHidden: true })).toHaveCount(0);
+      await expect(page.getByTitle(new RegExp(name))).toHaveCount(0);
+    }
+    const fogPoint = await page.locator('.board-player').evaluate((node) => {
+      const box = node.getBoundingClientRect();
+      return [box.x + 14.5 * box.width / 20, box.y + 4.5 * box.height / 14];
+    });
+    const [fog] = await pixels(page, [fogPoint]);
+    expect(Math.max(...fog)).toBeLessThanOrEqual(16);
+  }
 });
 
 test('the player view follows the OS theme live', async ({ page, request }) => {

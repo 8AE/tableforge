@@ -84,6 +84,11 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
     return Number.isFinite(saved) && saved >= 300 ? saved : 380;
   });
   const [libraryMode, setLibraryMode] = useState(null);
+  const libraryOpenerRef = useRef(null);
+  const openTokenLibrary = (event) => {
+    libraryOpenerRef.current = event.currentTarget;
+    setLibraryMode('manage');
+  };
   const [pendingTokenCell, setPendingTokenCell] = useState(null);
   const [isCreateTokenOpen, setIsCreateTokenOpen] = useState(false);
   const [vehicleImageAdjustTokenId, setVehicleImageAdjustTokenId] = useState(null);
@@ -960,7 +965,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
           collapsed={isSidebarCollapsed}
           onToggle={toggleSidebar}
           onHome={leaveProject}
-          onLibrary={() => setLibraryMode('manage')}
+          onLibrary={openTokenLibrary}
           onShortcuts={() => setIsShortcutsOpen(true)}
           onOpenSettings={() => setIsSettingsOpen(true)}
           settingsOpen={isSettingsOpen}
@@ -1491,7 +1496,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
               </Panel>
 
               <Panel title="Token library" collapsible icon={<Library size={16} />}>
-                <button className="command btn btn-secondary" title="Open the project-wide token library" onClick={() => setLibraryMode('manage')}>
+                <button className="command btn btn-secondary" title="Open the project-wide token library" onClick={openTokenLibrary}>
                   <Library size={16} /> Open token library ({tokenLibrary.length})
                 </button>
               </Panel>
@@ -1568,6 +1573,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
       {libraryMode && (
         <TokenLibraryModal
           mode={libraryMode}
+          opener={libraryMode === 'manage' ? libraryOpenerRef.current : undefined}
           board={board}
           tokenLibrary={tokenLibrary}
           selectedToken={selectedToken}

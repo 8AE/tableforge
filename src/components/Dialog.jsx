@@ -2,7 +2,9 @@ import React, { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 
 const focusableSelector = 'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
-const focusables = (node) => [...node.querySelectorAll(focusableSelector)].filter((element) => element.getClientRects().length > 0);
+const focusables = (node) => [...node.querySelectorAll(focusableSelector)]
+  .filter((element) => element.tabIndex >= 0 && !element.closest('[inert]')
+    && element.getClientRects().length > 0 && getComputedStyle(element).visibility === 'visible');
 
 // Title, caption and close button shared by the app's dialogs.
 export function DialogHeader({ title, caption, titleId, closeLabel, closeDisabled = false, onClose, children }) {
@@ -20,10 +22,10 @@ export function DialogHeader({ title, caption, titleId, closeLabel, closeDisable
 
 // Scrim and modal card: keeps Tab inside, closes on Escape, and hands focus
 // back to whatever opened it. Put autoFocus on the control that should start focused.
-export function Dialog({ label, labelledBy, className = '', busy = false, onClose, children }) {
+export function Dialog({ label, labelledBy, className = '', busy = false, onClose, returnFocusTo, children }) {
   const ref = useRef(null);
   // Read during the first render: React's autoFocus moves focus before effects run.
-  const openerRef = useRef(document.activeElement);
+  const openerRef = useRef(returnFocusTo ?? document.activeElement);
   useEffect(() => {
     const opener = openerRef.current;
     const node = ref.current;

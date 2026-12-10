@@ -35,7 +35,7 @@ test('GM map chrome and overlay CSS has no literal palette colors', () => {
   const themeNames = new Set(Object.values(tokens).flatMap(Object.keys));
   const localNames = new Set([...gmCss.matchAll(/--([\w-]+)\s*:/g)].map((match) => match[1]));
   for (const [, name] of gmCss.matchAll(/var\(--([\w-]+)/g)) {
-    assert.ok(themeNames.has(name) || localNames.has(name) || ['authored-grid-color', 'authored-grid-width'].includes(name), name);
+    assert.ok(themeNames.has(name) || localNames.has(name) || ['authored-grid-color', 'authored-grid-width', 'zoom'].includes(name), name);
   }
   for (const [, value] of gmCss.matchAll(/(?:^|[;{]\s*)\s*(?:fill|stroke|color|background|border-color):\s*([^;{}]+)/gm)) {
     assert.match(value.trim(), /^(?:var\(|none$|transparent$|inherit$)/);
