@@ -3097,7 +3097,7 @@
     "animation": "orbit-slow",
     "color_token": "--fx-ward",
     "render_mode": "area",
-    "visible_to_players_default": false,
+    "visible_to_players_default": true,
     "phases": "cast-loop"
    },
    "unsure": []

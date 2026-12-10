@@ -187,10 +187,19 @@ export function BoardCanvas({
       <circle key={light.id} className="light-sconce" cx={light.x * tile} cy={light.y * tile} r="5" />
     ));
   }, [isGm, lighting.enabled, lighting.lights, lightingScene, tile]);
-  const lightingOverlay = useMemo(() => lighting.enabled
-    ? renderLightingOverlay(lightingScene, `${board.id}-${lightingScene.key}`, width, height, lighting.darkness, view)
-    : null, [lighting.enabled, lightingScene, board.id, width, height, lighting.darkness, view]);
   const lightingKey = `${board.id}-${lightingScene.key}`;
+  const lightingDefs = useMemo(() => lighting.enabled
+    ? renderLightingDefs(lightingScene, lightingKey, width, height, tile, !isGm)
+    : null, [lighting.enabled, lightingScene, lightingKey, width, height, tile, isGm]);
+  const seenMask = !isGm && lighting.enabled ? `url(#seen-${lightingKey})` : undefined;
+  const spellEffects = board.effects?.length > 0 && (
+    <SpellEffectsLayer board={board} tile={tile} isGm={isGm}
+      backgroundSrc={background.type === 'image' ? background.src : ''} mask={seenMask} />
+  );
+  const tvEffects = isGm ? null : spellEffects;
+  const lightingOverlay = useMemo(() => lighting.enabled
+    ? renderLightingOverlay(lightingScene, lightingKey, width, height, lighting.darkness, view, tvEffects)
+    : null, [lighting.enabled, lightingScene, lightingKey, width, height, lighting.darkness, view, tvEffects]);
   const tokenSight = useMemo(() => {
     if (!lighting.enabled) return {};
     return Object.fromEntries(dmTokens.map((token) => [token.id, tokenAwareness(token, board, tile, lightingScene)]));
@@ -1063,7 +1072,7 @@ export function BoardCanvas({
               <marker id="arrow" markerWidth="12" markerHeight="12" refX="8" refY="4" orient="auto" markerUnits="strokeWidth">
                 <path d="M0,0 L8,4 L0,8 Z" fill="#f8fafc" />
               </marker>
-              {lighting.enabled && <React.Fragment key={lightingKey}>{renderLightingDefs(lightingScene, lightingKey, width, height, tile)}</React.Fragment>}
+              {lighting.enabled && <React.Fragment key={lightingKey}>{lightingDefs}</React.Fragment>}
             </defs>
             {gridGeometry}
             {displayDrawings.map((drawing) => renderDraggedGroupItem('drawing', drawing,
@@ -1084,18 +1093,23 @@ export function BoardCanvas({
             {liveShape && renderLiveShape(liveShape, tile, board)}
             {isGm && <React.Fragment key={lightingKey}>{lightingOverlay}</React.Fragment>}
             {lightMarkers}
-            {board.effects?.length > 0 && <SpellEffectsLayer board={board} tile={tile} isGm={isGm} backgroundSrc={background.type === 'image' ? background.src : ''} />}
+            {(isGm || !lighting.enabled) && spellEffects}
             {view === 'dm' && displayWalls.filter((wall) => !importedWallSources.includes(wall.source) || activeLayer === 'walls' || isSelected('wall', wall.id)).map((wall) => renderDraggedGroupItem('wall', wall, renderLightingWall(wall, tile, selected, false, isSelected('wall', wall.id), Boolean(background.src))))}
             {displayDoors.map((door) => renderDraggedGroupItem('door', door, renderDoor(door, tile, view, isSelected('door', door.id), strokeZoom, boardObjectMotion.doors[door.id])))}
             {boardObjectMotion.exiting.doors.map((door) => renderDoor(door, tile, view, false, strokeZoom, { className: 'player-object-exit player-door-motion' }, `exiting-door-${door.id}`))}
             {view === 'player' && board.liveMeasurement && renderLiveShape({ type: 'ruler', ...board.liveMeasurement }, tile, board)}
-            {!isGm && <React.Fragment key={lightingKey}>{lightingOverlay}</React.Fragment>}
           </svg>
           {lighting.enabled && view === 'player' && lightingScene.ambient === 'dark' && (
             // Darkvision sees darkness only in shades of grey. A separate layer so
             // the saturation blend reaches the map beneath the drawing layer.
             <svg className="lighting-grayscale-layer" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
               <rect x="0" y="0" width={width} height={height} fill="#808080" key={lightingKey} mask={`url(#shade-gray-${lightingKey})`} />
+            </svg>
+          )}
+
+          {!isGm && lighting.enabled && (
+            <svg className="lighting-player-layer" width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
+              {lightingOverlay}
             </svg>
           )}
 
@@ -1219,7 +1233,12 @@ export function BoardCanvas({
               </div>
             );
           })}
-          {isGm && <SpellEffectLabels board={board} tile={tile} />}
+          {!isGm && board.effects?.length > 0 && (
+            <svg className="spell-occluder-layer" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
+              <SpellEffectsLayer board={board} tile={tile} isGm={false} opaque mask={seenMask} />
+            </svg>
+          )}
+          {isGm && <SpellEffectLabels board={board} tile={tile} scale={scale} strokeZoom={strokeZoom} />}
           {tokenPrompt && (
             <div className="context-menu token-prompt" style={{ left: tokenPrompt.x, top: tokenPrompt.y }} onPointerDown={(event) => event.stopPropagation()}>
               <span className="token-prompt-title">Add a token here</span>
@@ -1757,7 +1776,7 @@ function boundsCenter(bounds, tile) {
 // engine (lightingMaskRecipe), so the SVG can't drift from the visibility
 // checks. Chromium doesn't always repaint nested masks whose contents change,
 // so mask ids (and nodes) are keyed by the scene's geometry hash.
-function renderLightingDefs(scene, key, width, height, tile) {
+function renderLightingDefs(scene, key, width, height, tile, playerView) {
   const recipe = lightingMaskRecipe(scene);
   const full = (fill, extra = {}) => <rect x="0" y="0" width={width} height={height} fill={fill} {...extra} />;
   const maskProps = { maskUnits: 'userSpaceOnUse', maskContentUnits: 'userSpaceOnUse', x: 0, y: 0, width, height };
@@ -1789,6 +1808,10 @@ function renderLightingDefs(scene, key, width, height, tile) {
         {scene.hiddenReveals.map((reveal) => renderRevealHole(reveal, tile, 'white'))}
         {recipe.viewers.map((viewer) => full('black', { key: `sd-${viewer.id}`, mask: `url(#${viewerMask('dim', viewer)})` }))}
       </mask>
+      {playerView && <mask id={`seen-${key}`} {...maskProps}>
+        {full('white')}
+        {full('black', { mask: `url(#shade-dark-${key})` })}
+      </mask>}
       <mask id={`shade-dim-${key}`} {...maskProps}>
         {full('black')}
         {recipe.viewers.map((viewer) => full('white', { key: `dd-${viewer.id}`, mask: `url(#${viewerMask('dim', viewer)})` }))}
@@ -1807,7 +1830,7 @@ function renderLightingDefs(scene, key, width, height, tile) {
 // Unseen areas get the full darkness shade, areas the party only sees in dim
 // light (lightly obscured) get a lighter shade, brightly seen areas none.
 // Darkvision in darkness is dim *and* colourless.
-function renderLightingOverlay(scene, boardId, width, height, darkness, view) {
+function renderLightingOverlay(scene, boardId, width, height, darkness, view, spellEffects) {
   const dimShade = Math.min(0.6, darkness * 0.52);
   const isGm = view === 'dm';
   const fog = <rect className="lighting-darkness" x="0" y="0" width={width} height={height} mask={`url(#shade-dark-${boardId})`} />;
@@ -1816,7 +1839,7 @@ function renderLightingOverlay(scene, boardId, width, height, darkness, view) {
       <g className={isGm ? 'lighting-preview' : 'lighting-player'} data-ambient={scene.ambient}>
         {scene.tints.map((light) => <polygon key={`tint-${light.id}`} className="lighting-tint" points={light.points} fill={light.color} opacity={light.intensity * 0.18} />)}
         <rect className="lighting-dim" x="0" y="0" width={width} height={height} fill={`rgba(0, 0, 0, ${dimShade})`} mask={`url(#shade-dim-${boardId})`} />
-        {!isGm && fog}
+        {!isGm && <>{spellEffects}{fog}</>}
       </g>
       {isGm && <>
         {fog}

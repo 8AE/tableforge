@@ -81,7 +81,7 @@ async function expectPrivateTV(page) {
   expect(await page.content()).not.toMatch(/Fireball|20 ft|Detect Magic|Wall of Force/i);
 }
 
-test('Fireball sits above GM lighting, below the TV mask and under tokens on both views', async ({ page, context, request }) => {
+test('Fireball sits above GM lighting, between the TV dim shade and fog and under tokens on both views', async ({ page, context, request }) => {
   const project = await seed(request, 'Effect layer order', (board) => {
     board.effects = [{ ...fireball, wallsBlock: false }];
     board.tokens = [token('Kara', 4, 5, { image: flatArt(tokenColor) })];
@@ -100,8 +100,8 @@ test('Fireball sits above GM lighting, below the TV mask and under tokens on bot
   await precedes(page, '.light-sconce', '.spell-effects-layer');
   await precedes(page, '.spell-effects-layer', '.lighting-wall');
   await precedes(page, '.spell-effects-layer', '.door-icon');
-  await precedes(tv, '.spell-effects-layer', '.door-icon');
-  await precedes(tv, '.spell-effects-layer', '.lighting-player');
+  await precedes(tv, '.lighting-player > .lighting-dim', '.spell-effects-layer');
+  await precedes(tv, '.lighting-player > .spell-effects-layer', '.lighting-darkness');
 
   for (const view of [page, tv]) {
     await expect(view.locator('.spell-effects-layer')).toHaveAttribute('data-map-tone', 'light');
@@ -219,4 +219,127 @@ test('TV magical darkness stops at the corner and reaches through the doorway af
   await updateBoard(request, project, (board) => { board.doors = [{ ...door, state: 'open' }]; });
   // The TV hides the open door once magical darkness reaches its centre.
   await expect(() => check(true)).toPass({ timeout: 10000 });
+});
+
+test('TV Fireballs have the same blend strength in bright and dim light and stay hidden in fog', async ({ page, request }) => {
+  const spots = [[4.5, 5.5], [10.5, 5.5], [12.5, 5.5]];
+  const project = await seed(request, 'Spell shading', (board) => {
+    board.effects = spots.map(([x, y], i) => ({ ...fireball, id: `flare-${i}`, x, y, sizeFt: 5 }));
+    board.tokens = [token('Viewer', 3, 5)];
+    board.lighting = {
+      ...board.lighting, enabled: true, ambient: 'dark', darkness: 0.8,
+      lights: [
+        { id: 'torch', x: 5.5, y: 5.5, brightFeet: 20, radiusFeet: 40, color: '#ffffff', visible: true },
+        { id: 'void', kind: 'darkness', x: 12.5, y: 5.5, radiusFeet: 5, visible: true },
+      ],
+    };
+  });
+
+  await page.goto('/?view=player');
+  await expect(page.locator('.lighting-player .fx')).toHaveCount(3);
+  await expect(page.locator('.spell-effects-layer')).toHaveAttribute('data-map-tone', 'light');
+  await precedes(page, '.lighting-player > .lighting-dim', '.spell-effects-layer');
+  await precedes(page, '.lighting-player > .spell-effects-layer', '.lighting-darkness');
+  const painted = await pixels(page, spots);
+  await updateBoard(request, project, (board) => { board.effects = []; });
+  await expect(page.locator('.lighting-player .fx')).toHaveCount(0);
+  const floor = await pixels(page, spots);
+  expect(floor[0][1] - floor[1][1]).toBeGreaterThan(40);
+  const deep = [194, 65, 12];
+  const strength = (index) => painted[index].map((channel, i) =>
+    (channel - floor[index][i]) / (deep[i] - floor[index][i]));
+  for (const [i, bright] of strength(0).entries()) {
+    expect(Math.abs(bright - 0.28)).toBeLessThan(0.035);
+    expect(Math.abs(bright - strength(1)[i])).toBeLessThan(0.035);
+  }
+  expect(painted[2]).toEqual(floor[2]);
+});
+
+test('GM labels for nearby Detect Magic and Cone of Cold separate, and TV has no labels', async ({ page, context, request }) => {
+  const project = await seed(request, 'Nearby spell labels', (board) => {
+    board.effects = [
+      { id: 'cone', spellId: 'cone-of-cold', x: 7.5, y: 7 },
+      { id: 'detect', spellId: 'detect-magic', x: 7.25, y: 6.75 },
+    ];
+  });
+  await page.setViewportSize({ width: 900, height: 660 });
+  await openGm(page, project);
+  const labels = page.locator('.spell-effect-label');
+  await expect(labels).toHaveCount(2);
+  const zoomOut = page.getByRole('button', { name: 'Zoom out' });
+  await zoomOut.click();
+  await zoomOut.click();
+  await expect(page.locator('.spell-effect-leaders line')).toHaveCount(1);
+  await expect.poll(async () => {
+    const [a, b] = await labels.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON()));
+    return Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.1
+      && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.1;
+  }).toBe(false);
+  const tv = await context.newPage();
+  await tv.goto('/?view=player');
+  await expect(tv.locator('.spell-effects-layer .fx')).toHaveCount(1);
+  await expect(tv.locator('.spell-effect-labels')).toHaveCount(0);
+});
+
+test('Magic Circle defaults to visible and Antimagic Field can override its hidden default', async ({ page, request }) => {
+  const project = await seed(request, 'Ward visibility overrides', (board) => {
+    board.effects = [
+      { id: 'circle', spellId: 'magic-circle', x: 4, y: 4 },
+      { id: 'field', spellId: 'antimagic-field', x: 12, y: 4 },
+    ];
+  });
+  await page.goto('/?view=player');
+  await expect(page.locator('.spell-effects-layer .fx')).toHaveCount(1);
+  await updateBoard(request, project, (board) => { board.effects[0].visibleToPlayers = false; });
+  await expect(page.locator('.spell-effects-layer .fx')).toHaveCount(0);
+  await updateBoard(request, project, (board) => { board.effects[1].visibleToPlayers = true; });
+  await expect(page.locator('.spell-effects-layer .fx')).toHaveCount(1);
+});
+
+test('TV occluders cover tokens, stop at a wall, and stay inside the seen region', async ({ page, context, request }) => {
+  const project = await seed(request, 'Opaque spell occluders', (board) => {
+    board.effects = [
+      { id: 'void', spellId: 'darkness', x: 4.5, y: 5.5 },
+      { id: 'cloud', spellId: 'fog-cloud', x: 10.5, y: 5.5 },
+    ];
+    board.tokens = [
+      token('In darkness', 4, 5, { image: flatArt(tokenColor) }),
+      token('In fog', 10, 5, { image: flatArt(tokenColor) }),
+      token('Outside', 12, 5, { image: flatArt(tokenColor) }),
+    ];
+    board.lighting = { ...board.lighting, ambient: 'bright', darkness: 0.8, walls: [wall('cloud-stop', 12, 0, 12, 14)] };
+  });
+
+  const tv = await context.newPage();
+  await tv.goto('/?view=player');
+  await openGm(page, project);
+  const spots = [[4.5, 5.5], [10.5, 5.5], [12.5, 5.5], [13.5, 5.5]];
+  const blue = [62, 167, 255];
+  const check = async () => {
+    await expect(tv.locator('.spell-occluder-layer .fx-fill')).toHaveCount(2);
+    await expect(tv.locator('.spell-occluder-layer .fx-edge, :is(.drawing-layer, .lighting-player-layer) .fx')).toHaveCount(0);
+    await expect(tv.locator('.map-token img')).toHaveCount(3);
+    const [dark, fog, outside, acrossWall] = await pixels(tv, spots);
+    nearColor(dark, [0, 0, 0]);
+    nearColor(fog, [185, 185, 198]);
+    nearColor(outside, blue);
+    nearColor(acrossWall, [255, 255, 255]);
+  };
+  await check();
+  await updateBoard(request, project, (board) => { board.lighting.enabled = true; });
+  await expect(tv.locator('.spell-occluder-layer .spell-effects-layer')).toHaveAttribute('mask', /^url\(#seen-/);
+  await check();
+  await openGm(page, project);
+  await expect(page.locator('.map-token img')).toHaveCount(3);
+  const [gmDark, gmFog] = await pixels(page, spots.slice(0, 2));
+  nearColor(gmDark, blue);
+  nearColor(gmFog, blue);
+
+  await updateBoard(request, project, (board) => { board.tokens = board.tokens.slice(2); });
+  await expect(tv.locator('.map-token img')).toHaveCount(1);
+  const [unseenFog] = await pixels(tv, [spots[1]]);
+  await updateBoard(request, project, (board) => { board.effects[1].visibleToPlayers = false; });
+  await expect(tv.locator('.spell-occluder-layer .fx-fog')).toHaveCount(0);
+  const [fogBaseline] = await pixels(tv, [spots[1]]);
+  expect(unseenFog).toEqual(fogBaseline);
 });

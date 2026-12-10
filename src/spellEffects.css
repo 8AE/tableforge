@@ -104,7 +104,7 @@
   line-height: 1.2;
   white-space: nowrap;
   transform-origin: top center;
-  transform: translateX(-50%) scale(calc(1 / var(--zoom, 1))) translateY(12px);
+  transform: translateX(-50%) scale(calc(1 / var(--zoom, 1))) translateY(var(--spell-label-gap));
 }
 
 .spell-effect-label-name::before {
@@ -126,4 +126,28 @@
   color: var(--ink2);
   font-size: 11px;
   font-weight: 500;
+}
+
+.lighting-player-layer,
+.spell-occluder-layer,
+.spell-effect-leaders {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.lighting-player-layer { z-index: 2; }
+
+.spell-occluder-layer { z-index: 8; }
+
+.spell-occluder-layer .fx-void .fx-fill { fill: #000; }
+
+.spell-occluder-layer :is(.fx-void, .fx-fog) .fx-fill { fill-opacity: 1; }
+
+.spell-effect-leaders line {
+  stroke: var(--ink2);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
 }

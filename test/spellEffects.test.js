@@ -11,13 +11,13 @@ const fireball = normalizeEffect({ id: 'effect-a', spellId: 'fireball', x: 4.5, 
 const wall = (x1, y1, x2, y2) => ({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, freeform: true });
 const covers = ({ cells }, x, y) => cells.some(([col, row]) => col === x && row === y);
 
-test('the spell library defaults detect and ward spells to hidden', () => {
-  // Ahmad’s default changes antimagic-field, magic-circle and zone-of-truth from visible to hidden.
+test('the spell library defaults detect and ward spells to hidden except Magic Circle', () => {
+  // Antimagic Field and Zone of Truth flip to hidden from the design data. Magic Circle is the explicit exception.
   const privateSpells = spells.filter((spell) => ['detect', 'ward'].includes(spell.effect_kind));
   assert.ok(privateSpells.some((spell) => spell.effect_kind === 'detect'));
   assert.ok(privateSpells.some((spell) => spell.effect_kind === 'ward'));
   for (const spell of privateSpells) {
-    assert.equal(spell.effect.visible_to_players_default, false, spell.id);
+    assert.equal(spell.effect.visible_to_players_default, spell.id === 'magic-circle', spell.id);
   }
   assert.equal(spells.find((spell) => spell.id === fireball.spellId).effect.visible_to_players_default, true);
 });
