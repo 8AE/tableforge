@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Archive, BookOpen, ChevronRight, Download, Ellipsis, FileUp, Folder, Github, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Archive, BookOpen, ChevronRight, Download, Ellipsis, FileUp, Folder, Github, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { InkarnateImporter } from './InkarnateImporter';
 import { DungeonScrawlImporter } from './DungeonScrawlImporter';
 import { FiveEToolsMapImporter } from './FiveEToolsMapImporter';
@@ -84,6 +84,7 @@ function ConfirmDialog({ label, title, children, actions, busy, onClose }) {
 
 export function ProjectLauncher({ projects, isLoading, error, onCreateProject, onOpenProject, onRenameProject, onDeleteProject, onImportProject, importDungeonScrawl, importInkarnate, desktopUpdates }) {
   const [name, setName] = useState('');
+  const isChecking = desktopUpdates?.state?.status === 'checking';
   const isEmpty = !isLoading && !error && projects.length === 0;
   const [editingId, setEditingId] = useState(null);
   const [focusMenuId, setFocusMenuId] = useState(null);
@@ -237,9 +238,13 @@ export function ProjectLauncher({ projects, isLoading, error, onCreateProject, o
         {desktopUpdates?.supported && (
           <>
             <span aria-hidden="true">·</span>
-            <button type="button" className="update-check-link" onClick={desktopUpdates.check}>
-              Check for updates
-            </button>
+            <span className="update-check-slot" aria-live="polite">
+              <button type="button" className="update-check-link" aria-disabled={isChecking || undefined}
+                onClick={() => { if (!isChecking) desktopUpdates.check(); }}>
+                {isChecking ? <><Loader2 size={12} className="update-spin" aria-hidden="true" />Checking…</> : 'Check for updates'}
+              </button>
+              <span className="update-check-sizer" aria-hidden="true">Check for updates</span>
+            </span>
           </>
         )}
       </footer>

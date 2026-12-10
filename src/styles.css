@@ -1728,68 +1728,72 @@ details:not([open]) > .project-sidebar-menu { display: none; }
 .token-light-readout { margin: 0; }
 .link-button { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; }
 
-/* Desktop update notice (shown only inside the desktop app) */
-.update-notice {
+/* Desktop update toast. */
+.update-region {
   position: fixed;
   left: 20px;
   bottom: 20px;
-  z-index: 1000;
+  z-index: 1000;              /* above .dialog-scrim (70); the asset toast is bottom-right, so they never meet */
+  width: min(380px, calc(100vw - 40px));
+  pointer-events: none;       /* the empty region never blocks clicks */
+}
+
+.update-notice {
+  pointer-events: auto;
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  width: min(380px, calc(100vw - 40px));
   padding: 14px 14px 14px 16px;
   color: var(--ink);
   background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-left: 4px solid var(--focus);
-  border-radius: 8px;
-  box-shadow: var(--shadow-md);
+  border: 1px solid var(--border);
+  border-radius: var(--r-card);
+  box-shadow: var(--shadow-lg);
   font-size: 14px;
-  line-height: 1.45;
+  line-height: 20px;
+  animation: update-in 160ms ease-out;
 }
 
-.update-notice.update-ok { border-left-color: var(--accent); }
-.update-notice.update-warn { border-left-color: var(--warning); }
-
-.update-icon { display: inline-flex; margin-top: 1px; color: var(--focus); }
-.update-ok .update-icon { color: var(--accent); }
-.update-warn .update-icon { color: var(--warning); }
+.update-icon {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--sunken);
+  color: var(--ink2);
+}
+.update-ok .update-icon   { background: var(--accent-soft);  color: var(--success); }
+.update-warn .update-icon { background: var(--warning-soft); color: var(--warning); }
+.update-bad .update-icon  { background: var(--danger-soft);  color: var(--danger); }
 
 .update-content { flex: 1; min-width: 0; }
-.update-content strong { margin-bottom: 4px; }
-.update-content strong:not(.tag) { display: block; font-size: 15px; }
-.update-content p { margin: 0 0 4px; color: var(--ink2); overflow-wrap: anywhere; }
+.update-title { display: block; font-size: 14px; font-weight: 600; line-height: 20px; }
+.update-content p { margin: 2px 0 0; color: var(--ink2); font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
 .update-content .update-meta { color: var(--ink); font-variant-numeric: tabular-nums; }
-.update-content .update-note { color: var(--ink3); font-size: 13px; }
-
-.update-progress {
-  height: 8px;
-  margin: 8px 0 8px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--sunken);
-}
-
-.update-progress span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--focus);
-  transition: width 0.2s ease;
-}
-
+.update-content .update-note { color: var(--ink3); }
 .update-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.update-notice .update-close { flex: none; margin: -4px -4px 0 0; color: var(--ink3); }
 
-.update-chip {
-  position: fixed;
-  left: 20px;
-  bottom: 20px;
-  z-index: 1000;
-}
+.update-progress { height: 8px; margin: 8px 0; overflow: hidden; border-radius: var(--r-pill); background: var(--sunken); }
+.update-progress span { display: block; height: 100%; border-radius: inherit; background: var(--focus); transition: width 0.2s ease; }
+
+/* "Restart to install" chip after Later: same corner as the toast. */
+.update-chip { position: fixed; left: 20px; bottom: 20px; z-index: 1000; pointer-events: auto; }
 
 .update-spin { animation: update-spin 1s linear infinite; }
 @keyframes update-spin { to { transform: rotate(360deg); } }
+@keyframes update-in { from { opacity: 0; transform: translateY(8px); } }
+
+@media (max-width: 480px) {
+  .update-region { left: 12px; right: 12px; bottom: 12px; width: auto; }
+  .update-chip { left: 12px; bottom: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .update-notice { animation: none; }
+  .update-spin { animation: none; }
+}
 
 /* Brand mark: glyph filled with currentColor, so it follows the surrounding text colour. */
 .logo-mark { flex: none; color: inherit; }
