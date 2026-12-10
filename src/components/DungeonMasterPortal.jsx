@@ -864,7 +864,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
           return;
         }
         if (isShortcutsOpen) { setIsShortcutsOpen(false); return; }
-        if (isSettingsOpen) return;
+        if (isSettingsOpen) { setIsSettingsOpen(false); return; }
         if (isCreateTokenOpen) { setIsCreateTokenOpen(false); setPendingTokenCell(null); }
         else if (libraryMode) { setLibraryMode(null); setPendingTokenCell(null); }
         else if (mapImportKind) return;

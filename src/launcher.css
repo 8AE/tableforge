@@ -20,6 +20,9 @@
 
 .launcher-content {
   width: min(880px, 100%);
+  /* Leave scroll room for the create controls above the bottom-left update toast.
+     The footer stays in place while the launcher fits the window. */
+  margin-bottom: 72px;
   display: flex;
   flex-direction: column;
   align-items: center;

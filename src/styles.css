@@ -1728,8 +1728,7 @@ details:not([open]) > .project-sidebar-menu { display: none; }
 .token-light-readout { margin: 0; }
 .link-button { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; }
 
-/* Desktop update toast. Replaces the "Desktop update notice" block in src/styles.css
-   (from ".update-notice {" through "@keyframes update-spin"). Same class names, new look and place. */
+/* Desktop update toast. */
 .update-region {
   position: fixed;
   left: 20px;

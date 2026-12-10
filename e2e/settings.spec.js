@@ -99,6 +99,17 @@ test('the close button, Escape and the scrim return focus to the Settings button
   }
 });
 
+test('Escape closes Settings and restores focus after clicking help text', async ({ page, createProject }) => {
+  await openSettings(page, await createProject('Settings Escape outside focus'));
+  const dialog = settingsDialog(page);
+  await dialog.getByText("System follows this device's light or dark setting.").click();
+  expect(await dialog.evaluate((node) => node.contains(document.activeElement))).toBe(false);
+
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(settingsButton(page)).toBeFocused();
+});
+
 test('clicking inside Settings or dragging from the address to the scrim keeps it open', async ({ page, createProject }) => {
   await openSettings(page, await createProject('Settings scrim drag'));
   const dialog = settingsDialog(page);

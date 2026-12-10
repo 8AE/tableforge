@@ -324,6 +324,65 @@ test('the update toast leaves the New project field clear at 1440 × 900', async
   await expect.poll(overlaps).toBe(false);
 });
 
+for (const viewport of [
+  { width: 1440, height: 900 },
+  { width: 1024, height: 720 },
+  { width: 800, height: 600 },
+]) {
+  test(`ready and failed update toasts clear the create controls at ${viewport.width} × ${viewport.height}`, async ({ page, request }) => {
+    const added = [];
+    try {
+      for (let index = 0; index < 12; index += 1) added.push(await addProject(request, 'Launcher toast scroll ' + index));
+      await page.setViewportSize(viewport);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await installFakeUpdates(page);
+      await openLauncher(page);
+      await expect(row(page, added[11].name)).toBeAttached();
+      await expect(page.getByRole('button', { name: 'Check for updates' })).toBeVisible();
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+
+      const launcher = page.locator('.project-launcher');
+      const footer = launcher.locator('.project-build-info');
+      const version = footer.getByText(/^v\d+\.\d+\.\d+ · /);
+      const footerRects = () => Promise.all([footer.boundingBox(), version.boundingBox()]);
+      const scrollToEnd = () => launcher.evaluate((node) => {
+        node.scrollTop = node.scrollHeight;
+        return node.scrollTop;
+      });
+      const toast = page.locator('.update-notice');
+      const controls = [
+        page.getByLabel('New project'),
+        page.getByRole('button', { name: 'Create project', exact: true }),
+        page.getByRole('button', { name: 'Create from 5e.tools campaign' }),
+      ];
+      await expect(toast).toHaveCount(0);
+      expect(await scrollToEnd()).toBeGreaterThan(0);
+      const idleRects = await footerRects();
+
+      for (const [state, title] of [
+        [{ status: 'ready', version: '9.9.9' }, 'Tableforge 9.9.9 is ready to install'],
+        [{ status: 'error' }, 'Update check failed'],
+      ]) {
+        await test.step(title, async () => {
+          await pushUpdate(page, state);
+          await expect(toast.locator('.update-title')).toHaveText(title);
+          await scrollToEnd();
+          await expect(toast).toBeInViewport();
+          const a = await toast.boundingBox();
+          for (const control of controls) {
+            await expect(control).toBeInViewport({ ratio: 1 });
+            const b = await control.boundingBox();
+            expect(a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height, `${control} overlaps the toast`).toBe(false);
+          }
+          expect(await footerRects()).toEqual(idleRects);
+        });
+      }
+    } finally {
+      for (const project of added) await request.delete(`/api/projects/${project.id}`);
+    }
+  });
+}
+
 for (const theme of ['light', 'dark']) {
   test(`update states keep the launcher footer and version in place in ${theme} mode`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
