@@ -449,11 +449,8 @@ export function useSyncedBoard(mode) {
     if (response.status === 409) {
       return { ok: false, conflict: body.conflict || null, error: body.error || 'Project already exists.' };
     }
-    if (!response.ok) {
-      const message = body.error || 'Unable to import project.';
-      setError(message);
-      return { ok: false, error: message };
-    }
+    // The launcher shows this message next to the import button, so it is not also set as the page error.
+    if (!response.ok) return { ok: false, error: body.error || 'Unable to import project.' };
     setSelectedProjectId(body.importedProjectId || null);
     setPast([]);
     setFuture([]);

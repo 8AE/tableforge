@@ -2,7 +2,7 @@
 .project-launcher {
   position: relative;
   width: 100%;
-  min-height: 100dvh;
+  height: 100dvh;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -103,19 +103,44 @@
 }
 
 .launcher-empty {
-  display: grid;
-  justify-items: center;
-  gap: 4px;
-  padding: 28px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0;
+  padding: 32px 24px;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--r-card);
   color: var(--ink3);
   font-size: 13px;
   text-align: center;
 }
 
+.launcher-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 4px;
+  border-radius: 50%;
+  background: var(--sunken);
+  color: var(--ink3);
+}
+
 .launcher-empty strong {
   color: var(--ink);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
+}
+
+.launcher-empty p {
+  max-width: 300px;
+  margin: 0;
+  line-height: 18px;
+}
+
+.launcher-empty .btn {
+  margin-top: 6px;
 }
 
 .launcher-list {
@@ -319,10 +344,9 @@
 }
 
 .project-build-info {
-  position: absolute;
-  right: 0;
-  bottom: 28px;
-  left: 0;
+  position: static;
+  margin-top: auto;
+  padding-top: 40px;
   display: flex;
   justify-content: center;
   align-items: center;

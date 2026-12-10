@@ -4,7 +4,7 @@ import { InkarnateImporter } from './InkarnateImporter';
 import { DungeonScrawlImporter } from './DungeonScrawlImporter';
 import { FiveEToolsMapImporter } from './FiveEToolsMapImporter';
 import { LogoMark } from './LogoMark';
-import { DialogHeader } from './Dialog';
+import { Dialog, DialogHeader } from './Dialog';
 
 const appVersion = __APP_VERSION__;
 const gitCommit = __GIT_COMMIT__;
@@ -15,7 +15,7 @@ const boardCountText = (project) => {
 };
 
 // Rename, Export and Delete for one project row.
-function ProjectMenu({ project, onRename, onDelete }) {
+function ProjectMenu({ project, onRename, onDelete, focusTrigger = false }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef(null);
   const triggerRef = useRef(null);
@@ -23,6 +23,12 @@ function ProjectMenu({ project, onRename, onDelete }) {
     setOpen(false);
     if (focusTrigger) triggerRef.current?.focus();
   };
+
+  // After a rename ends, focus comes back to this row's trigger, again after
+  // the saved list re-renders (moving a row in the DOM drops its focus).
+  useEffect(() => {
+    if (focusTrigger) triggerRef.current?.focus();
+  }, [focusTrigger, project]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -45,7 +51,7 @@ function ProjectMenu({ project, onRename, onDelete }) {
     }
   };
 
-  const run = (action) => () => { close(false); action(); };
+  const run = (action, focusTriggerFirst = false) => () => { close(focusTriggerFirst); action(); };
   return (
     <div className="launcher-menu" ref={rootRef}>
       <button ref={triggerRef} type="button" className="btn btn-icon btn-sm launcher-menu-trigger" aria-label={`Actions for ${project.name}`}
@@ -59,28 +65,28 @@ function ProjectMenu({ project, onRename, onDelete }) {
             <Download size={16} aria-hidden="true" />Export<small>.zip</small>
           </a>
           <hr />
-          <button type="button" role="menuitem" tabIndex={-1} className="launcher-menu-danger" onClick={run(onDelete)}><Trash2 size={16} aria-hidden="true" />Delete</button>
+          <button type="button" role="menuitem" tabIndex={-1} className="launcher-menu-danger" onClick={run(onDelete, true)}><Trash2 size={16} aria-hidden="true" />Delete</button>
         </div>
       )}
     </div>
   );
 }
 
-function ConfirmDialog({ label, title, children, actions }) {
+function ConfirmDialog({ label, title, children, actions, busy, onClose }) {
   return (
-    <div className="dialog-scrim">
-      <div className="dialog" role="dialog" aria-modal="true" aria-label={label}>
-        <header className="dialog-header"><div className="dialog-title"><h2>{title}</h2></div></header>
-        <div className="dialog-body">{children}</div>
-        <footer className="dialog-footer">{actions}</footer>
-      </div>
-    </div>
+    <Dialog label={label} busy={busy} onClose={onClose}>
+      <header className="dialog-header"><div className="dialog-title"><h2>{title}</h2></div></header>
+      <div className="dialog-body">{children}</div>
+      <footer className="dialog-footer">{actions}</footer>
+    </Dialog>
   );
 }
 
 export function ProjectLauncher({ projects, isLoading, error, onCreateProject, onOpenProject, onRenameProject, onDeleteProject, onImportProject, importDungeonScrawl, importInkarnate, desktopUpdates }) {
-  const [name, setName] = useState('New Campaign');
+  const [name, setName] = useState('');
+  const isEmpty = !isLoading && !error && projects.length === 0;
   const [editingId, setEditingId] = useState(null);
+  const [focusMenuId, setFocusMenuId] = useState(null);
   const [editingName, setEditingName] = useState('');
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [importFile, setImportFile] = useState(null);
@@ -124,13 +130,23 @@ export function ProjectLauncher({ projects, isLoading, error, onCreateProject, o
     return onCreateProject(campaignName, { maps, ...options });
   };
 
-  const saveRename = (project) => {
-    onRenameProject(project.id, editingName);
+  const endRename = (project) => {
     setEditingId(null);
+    setFocusMenuId(project.id);
   };
 
+  // A blank name keeps the old one.
+  const saveRename = (project) => {
+    const nextName = editingName.trim();
+    if (nextName && nextName !== project.name) onRenameProject(project.id, nextName);
+    endRename(project);
+  };
+
+  // An empty field creates "New Campaign"; the usual naming adds a number when that name is taken.
+  const createNamedProject = () => onCreateProject(name.trim() || 'New Campaign');
+
   return (
-    <section className="project-launcher">
+    <section className="project-launcher" onPointerDownCapture={() => setFocusMenuId(null)} onKeyDownCapture={() => setFocusMenuId(null)}>
       <a className="btn btn-sm launcher-github" href="https://github.com/8AE/tableforge" target="_blank" rel="noreferrer"
         aria-label="Open Tableforge on GitHub" title="Open Tableforge on GitHub">
         <Github size={16} aria-hidden="true" />GitHub
@@ -153,10 +169,12 @@ export function ProjectLauncher({ projects, isLoading, error, onCreateProject, o
           {isLoading && <p className="launcher-message" role="status">Loading projects...</p>}
           {error && <p className="launcher-message form-error">{error}</p>}
           {importMessage && <p className={`launcher-message ${importMessage.includes('imported') ? 'form-success' : 'form-error'}`} role="status">{importMessage}</p>}
-          {!isLoading && !error && projects.length === 0 ? (
+          {isEmpty ? (
             <div className="launcher-empty">
+              <span className="launcher-empty-icon" aria-hidden="true"><Folder size={20} /></span>
               <strong>No projects yet</strong>
-              <span>Create a project below, or import a map or campaign above.</span>
+              <p>Create a project below, or import a map or campaign above.</p>
+              <button type="button" className="btn btn-primary" onClick={createNamedProject}><Plus size={16} aria-hidden="true" />New campaign</button>
             </div>
           ) : (
             <ul className="launcher-list" aria-label="Projects">
@@ -171,8 +189,9 @@ export function ProjectLauncher({ projects, isLoading, error, onCreateProject, o
                         autoFocus
                         onChange={(event) => setEditingName(event.target.value)}
                         onKeyDown={(event) => {
-                          if (event.key === 'Enter') saveRename(project);
-                          if (event.key === 'Escape') setEditingId(null);
+                          // preventDefault: focus moves to the menu button, which must not take this Enter as a click.
+                          if (event.key === 'Enter') { event.preventDefault(); saveRename(project); }
+                          if (event.key === 'Escape') { event.preventDefault(); endRename(project); }
                         }}
                       />
                       <button type="button" className="btn btn-secondary btn-sm" onClick={() => saveRename(project)}>Save</button>
@@ -186,7 +205,8 @@ export function ProjectLauncher({ projects, isLoading, error, onCreateProject, o
                       <span className="launcher-row-meta">{boardCountText(project)}</span>
                       <ProjectMenu project={project}
                         onRename={() => { setEditingId(project.id); setEditingName(project.name); }}
-                        onDelete={() => setDeleteTarget(project)} />
+                        onDelete={() => setDeleteTarget(project)}
+                        focusTrigger={focusMenuId === project.id} />
                       <ChevronRight size={16} aria-hidden="true" className="launcher-row-chevron" />
                     </>
                   )}
@@ -201,10 +221,11 @@ export function ProjectLauncher({ projects, isLoading, error, onCreateProject, o
                 value={name}
                 placeholder="New Campaign"
                 onChange={(event) => setName(event.target.value)}
-                onKeyDown={(event) => { if (event.key === 'Enter') onCreateProject(name || 'New Campaign'); }}
+                onKeyDown={(event) => { if (event.key === 'Enter') createNamedProject(); }}
               />
             </label>
-            <button type="button" className="btn btn-primary" onClick={() => onCreateProject(name || 'New Campaign')}><Plus size={16} aria-hidden="true" />Create project</button>
+            {/* On the empty view the empty state's New campaign is the one black primary. */}
+            <button type="button" className={isEmpty ? 'btn btn-secondary' : 'btn btn-primary'} onClick={createNamedProject}><Plus size={16} aria-hidden="true" />Create project</button>
             <button type="button" className="btn btn-secondary" onClick={() => setIsBookImportOpen(true)}>
               <BookOpen size={16} aria-hidden="true" />Create from 5e.tools campaign
             </button>
@@ -223,17 +244,17 @@ export function ProjectLauncher({ projects, isLoading, error, onCreateProject, o
         )}
       </footer>
       {deleteTarget && (
-        <ConfirmDialog label="Delete campaign" title="Delete Campaign" actions={<>
+        <ConfirmDialog label="Delete campaign" title="Delete Campaign" onClose={() => setDeleteTarget(null)} actions={<>
           <button type="button" className="btn btn-secondary" onClick={() => setDeleteTarget(null)} autoFocus>Cancel</button>
-          <button type="button" className="btn btn-danger" onClick={() => { onDeleteProject(deleteTarget.id); setDeleteTarget(null); }}>Delete Campaign</button>
+          <button type="button" className="btn btn-danger-solid" onClick={() => { onDeleteProject(deleteTarget.id); setDeleteTarget(null); }}>Delete Campaign</button>
         </>}>
           <p>Delete “{deleteTarget.name}”? This permanently removes the campaign and all of its boards, tokens, maps, and uploaded assets.</p>
         </ConfirmDialog>
       )}
       {importConflict && (
-        <ConfirmDialog label="Project import conflict" title="Project Already Exists!" actions={<>
-          <button type="button" className="btn btn-secondary" onClick={() => { setImportConflict(null); setImportFile(null); }}>Cancel</button>
-          <button type="button" className="btn btn-danger" aria-busy={isImporting} disabled={isImporting} onClick={() => importSelectedFile(importFile, true)}>Overwrite and Replace</button>
+        <ConfirmDialog label="Project import conflict" title="Project Already Exists!" busy={isImporting} onClose={() => { setImportConflict(null); setImportFile(null); }} actions={<>
+          <button type="button" className="btn btn-secondary" onClick={() => { setImportConflict(null); setImportFile(null); }} disabled={isImporting} autoFocus>Cancel</button>
+          <button type="button" className="btn btn-danger-solid" aria-busy={isImporting} disabled={isImporting} onClick={() => importSelectedFile(importFile, true)}>Overwrite and Replace</button>
         </>}>
           <p>
             A project named {importConflict.name} ({importConflict.id}) already exists. Importing this file will overwrite all existing data,
@@ -249,8 +270,7 @@ export function ProjectLauncher({ projects, isLoading, error, onCreateProject, o
         />
       )}
       {isBookImportOpen && (
-        <div className="dialog-scrim">
-          <div className="dialog fiveetools-dialog" role="dialog" aria-modal="true" aria-label="Create campaign from 5e.tools">
+        <Dialog className="fiveetools-dialog" label="Create campaign from 5e.tools" onClose={() => setIsBookImportOpen(false)}>
             <DialogHeader title="Create Campaign from 5e.tools" caption="Select a campaign book, then remove any DM or player maps you do not want."
               closeLabel="Close campaign import" onClose={() => setIsBookImportOpen(false)} />
             <div className="dialog-body">
@@ -266,8 +286,7 @@ export function ProjectLauncher({ projects, isLoading, error, onCreateProject, o
                 bulkActionLabel="Create campaign with selected maps"
               />
             </div>
-          </div>
-        </div>
+        </Dialog>
       )}
     </section>
   );

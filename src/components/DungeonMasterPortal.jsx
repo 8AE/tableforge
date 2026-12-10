@@ -34,7 +34,7 @@ import { ToolGrid, toolByKey } from './ToolGrid';
 import { GridSettings } from './GridSettings';
 import { KeyboardShortcutsDialog } from './KeyboardShortcutsDialog';
 import { DecimalInput } from './DecimalInput';
-import { DialogHeader } from './Dialog';
+import { Dialog, DialogHeader } from './Dialog';
 import { FiveEToolsMapImporter } from './FiveEToolsMapImporter';
 import { Panel } from './Panel';
 import { InspectorItemRow } from './InspectorItems';
@@ -1629,23 +1629,21 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
       )}
 
       {boardDeleteTarget && (
-        <div className="dialog-scrim">
-          <div className="dialog" role="dialog" aria-modal="true" aria-label="Delete board">
-            <header className="dialog-header"><div className="dialog-title"><h2>Delete Board</h2></div></header>
-            <div className="dialog-body">
-              <p>
-                Delete '{boardDeleteTarget.name}'? This will remove the board, including its tokens, drawings, walls, lighting, and map configuration.
-              </p>
-              {boardDeleteError && <p className="form-error">{boardDeleteError}</p>}
-            </div>
-            <footer className="dialog-footer">
-              <button className="btn btn-secondary" onClick={() => setBoardDeleteTarget(null)}>Cancel</button>
-              <button className="btn btn-danger" onClick={confirmDeleteBoard} autoFocus>
-                Delete Board
-              </button>
-            </footer>
+        <Dialog label="Delete board" onClose={() => setBoardDeleteTarget(null)}>
+          <header className="dialog-header"><div className="dialog-title"><h2>Delete Board</h2></div></header>
+          <div className="dialog-body">
+            <p>
+              Delete '{boardDeleteTarget.name}'? This will remove the board, including its tokens, drawings, walls, lighting, and map configuration.
+            </p>
+            {boardDeleteError && <p className="form-error">{boardDeleteError}</p>}
           </div>
-        </div>
+          <footer className="dialog-footer">
+            <button type="button" className="btn btn-secondary" onClick={() => setBoardDeleteTarget(null)} autoFocus>Cancel</button>
+            <button type="button" className="btn btn-danger-solid" onClick={confirmDeleteBoard}>
+              Delete Board
+            </button>
+          </footer>
+        </Dialog>
       )}
 
     </>
