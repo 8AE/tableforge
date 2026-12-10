@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { Copy, Image, Images, Pencil, Plus, RotateCw, Search, Trash2, X } from 'lucide-react';
+import { Copy, Image, Images, Pencil, Plus, RotateCw, Search, Trash2 } from 'lucide-react';
 import { areTokenAndBoardCompatible, incompatibleTokenGridMessage, isHexBoard } from '../lib/board';
 
 import { fetchFiveEToolsMonsterFromUrl, searchFiveEToolsMonsters, searchOpen5eMonsters, monsterResultToLibraryToken } from '../lib/fiveEToolsMonsters';
@@ -9,6 +9,7 @@ import { ImportFeedback } from './ImportFeedback';
 import { describeSenses } from '../lib/lighting5e';
 import { SenseFields } from './LightingControls';
 import { layerLabel, TokenAvatar } from './TokenAvatar';
+import { DialogHeader } from './Dialog';
 
 const typeColors = {
   aberration: '#8b5cf6',
@@ -49,19 +50,6 @@ function tokenKindText(token) {
 
 function LayerTag({ layer }) {
   return <span className={`tag tag-${layer === 'dm' ? 'dm' : 'player'}`}>{layerLabel(layer)}</span>;
-}
-
-function DialogHeader({ title, caption, children, closeLabel, onClose }) {
-  return (
-    <header className="tokenlib-header">
-      <div className="tokenlib-title">
-        <h2>{title}</h2>
-        <p>{caption}</p>
-      </div>
-      {children}
-      <button type="button" className="btn btn-icon" aria-label={closeLabel} title={closeLabel} onClick={onClose}><X size={18} /></button>
-    </header>
-  );
 }
 
 function ImagePickerRow({ token, imageAssets, isUploadingAsset, onUploadImage, onApplyImage }) {
@@ -183,7 +171,7 @@ function TokenEditPanel({ token, imageAssets, isUploadingAsset, onUploadImage, o
         <SenseFields token={token} onUpdate={onUpdate} />
         <p className="tokenlib-note">Library token settings apply to future imports.</p>
       </div>
-      <footer className="tokenlib-footer tokenlib-panel-footer">
+      <footer className="tokenlib-panel-footer">
         <button type="button" className="btn btn-danger" title="Remove this token from the library" onClick={onDelete}><Trash2 size={16} /> Delete</button>
         <button type="button" className="btn btn-primary" onClick={onDone}>Done</button>
       </footer>
@@ -332,8 +320,8 @@ export function TokenLibraryModal({
       : `${tokenLibrary.length} saved token${tokenLibrary.length === 1 ? '' : 's'} in this project`;
 
   return (
-    <div className="tokenlib-scrim">
-      <div className="tokenlib" role="dialog" aria-modal="true" aria-label="Token library">
+    <div className="dialog-scrim">
+      <div className="dialog tokenlib" role="dialog" aria-modal="true" aria-label="Token library">
         <DialogHeader title={title} caption={caption} closeLabel="Close token library" onClose={onClose}>
           <div className="tokenlib-tabs" role="tablist" aria-label="Token library sections">
             {tabs.map(([id, label], index) => (
@@ -635,10 +623,10 @@ export function TokenCreateModal({ board, initialDraft, imageAssets, isUploading
 
   const isVehicle = draft.tokenKind === 'vehicle';
   return (
-    <div className="tokenlib-scrim">
-      <div className="tokenlib tokenlib-create" role="dialog" aria-modal="true" aria-label="New token">
+    <div className="dialog-scrim">
+      <div className="dialog" role="dialog" aria-modal="true" aria-label="New token">
         <DialogHeader title="New Token" caption="Configure the token, then place it on the selected cell." closeLabel="Cancel" onClose={onCancel} />
-        <div className="tokenlib-create-body">
+        <div className="dialog-body">
           {!hexBoard && (
             <div className="tokenlib-create-import">
               <button type="button" className="btn btn-secondary" onClick={() => onImportFromFiveETools(draft)}><Search size={16} /> Import from 5eTools</button>
@@ -676,7 +664,7 @@ export function TokenCreateModal({ board, initialDraft, imageAssets, isUploading
             onApplyImage={(path, thumbnail = '') => setDraft({ ...draft, image: path, thumbnail, vehicle: { ...draft.vehicle, backgroundImage: path } })}
           />
         </div>
-        <footer className="tokenlib-footer">
+        <footer className="dialog-footer">
           <button type="button" className="btn btn-secondary" onClick={onCancel}>Cancel</button>
           <button type="button" className="btn btn-primary" onClick={() => onCreate(draft)}><Plus size={16} /> Place token</button>
         </footer>

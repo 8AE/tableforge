@@ -87,7 +87,7 @@ test('renders embedded assets and real lights, adds a board without changing the
   await page.getByLabel('Add new board', { exact: true }).click();
   await page.getByRole('button', { name: 'Import Dungeon Scrawl (.ds)', exact: true }).click();
   await page.getByLabel('Choose a .ds file or drop it here').setInputFiles({ name: 'lit-map.ds', mimeType: 'application/octet-stream', buffer: Buffer.from(zipSync({ map: strToU8(JSON.stringify(save)) })) });
-  await expect(page.getByText(/1 lights · 1 embedded images/)).toBeVisible();
+  await expect(page.getByText(/1 light · 1 embedded image/)).toBeVisible();
   await page.getByRole('button', { name: 'Import as new board', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const updated = (await loadProjects(request)).projects.find((p) => p.id === project.id);

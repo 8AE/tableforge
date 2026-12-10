@@ -7,6 +7,9 @@ import './theme/tokens.css';
 import './styles.css';
 import './components.css';
 import './inspector.css';
+import './dialog.css';
+import './launcher.css';
+import './mapImport.css';
 import './tokenLibrary.css';
 
 initializeTheme();

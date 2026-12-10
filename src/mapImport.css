@@ -1,0 +1,171 @@
+/* Dungeon Scrawl and Inkarnate import dialogs. */
+.map-import-dialog {
+  width: min(1000px, 100%);
+}
+
+.map-import-body {
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 480px) minmax(0, 1fr);
+  align-items: start;
+  gap: 24px;
+  overflow-y: auto;
+  padding: 20px 24px 4px;
+}
+
+.map-import-column {
+  min-width: 0;
+  display: grid;
+  gap: 14px;
+  color: var(--ink2);
+  font-size: 14px;
+}
+
+.map-import-column > p {
+  margin: 0;
+}
+
+.map-import-column label:not(.check-row) {
+  display: grid;
+  gap: 6px;
+  color: var(--ink3);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.map-import-intro {
+  line-height: 20px;
+}
+
+.map-import-intro :is(a, strong) {
+  color: var(--ink);
+}
+
+.map-import-intro a {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.map-import-drop {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 16px;
+  border-width: 1.5px;
+  color: var(--ink3);
+  text-align: center;
+}
+
+.map-import-file {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.map-import-drop:has([aria-invalid="true"]) :is(.map-import-file, svg) {
+  color: var(--danger);
+}
+
+.map-import-drop label {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.map-import-drop input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.map-import-drop small {
+  color: var(--ink3);
+  font-size: 12px;
+}
+
+.map-import-status:empty {
+  display: none;
+}
+
+.map-import-status {
+  color: var(--ink2);
+  font-size: 13px;
+}
+
+.map-import-preview {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--canvas);
+}
+
+.map-import-preview :is(img, svg) {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 420px;
+  object-fit: contain;
+}
+
+.scrawl-preview svg {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  max-height: none;
+}
+
+.map-import-stats {
+  color: var(--ink3);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.map-import-notes {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--warning-soft);
+}
+
+.map-import-notes strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--warning);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.map-import-notes ul {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--ink2);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+/* 5e.tools map and campaign import dialogs. */
+.fiveetools-dialog {
+  width: min(920px, 100%);
+}
+
+.fiveetools-dialog .map-import {
+  margin: 0;
+}
+
+.fiveetools-dialog .map-results {
+  max-height: min(420px, 48vh);
+}
+
+@media (max-width: 900px) {
+  .map-import-body { grid-template-columns: minmax(0, 1fr); }
+}
