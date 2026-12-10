@@ -116,7 +116,8 @@ test('rendered shading matches the rules engine, including after tokens move', a
     const tile = 42;
     const scene = getLightingScene(normalized, tile);
     const level = (cx, cy) => partyPerceptionAt({ x: cx * tile, y: cy * tile }, scene).level;
-    const occupied = new Set(normalized.tokens.map((t) => `${t.x},${t.y}`));
+    // The name pill sits in the cell under each token on the player screen.
+    const occupied = new Set(normalized.tokens.flatMap((t) => [`${t.x},${t.y}`, `${t.x},${t.y + 1}`]));
     const samples = [];
     for (let x = 0; x < 24; x += 1) {
       for (let y = 0; y < 16; y += 1) {

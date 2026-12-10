@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { BoardCanvas } from './BoardCanvas';
-import { Expand, Hand, RotateCcw, RotateCw } from 'lucide-react';
+import { Expand, Hand, RotateCcw, RotateCw, Shrink } from 'lucide-react';
 import { boardGridLabel, getBoard, updateActiveBoard } from '../lib/board';
 import { boardPlayers, nameKey } from '../lib/lighting5e';
 
@@ -17,7 +17,7 @@ export function PlayerViewer({ state, projectId, reportPlayerBoard, updateProjec
     else url.searchParams.delete('player');
     window.history.replaceState({}, '', url);
   }, [player]);
-  const enterFullscreen = () => document.documentElement.requestFullscreen?.();
+  const toggleFullscreen = () => (document.fullscreenElement ? document.exitFullscreen?.() : document.documentElement.requestFullscreen?.());
   const rotateBoard = (degrees) => setRotation((current) => (current + degrees + 360) % 360);
 
   useEffect(() => {
@@ -61,21 +61,23 @@ export function PlayerViewer({ state, projectId, reportPlayerBoard, updateProjec
 
   return (
     <section className={`player-screen ${isFullscreen ? 'fullscreen-active' : ''}`}>
-      <div className="top-hover-zone" />
-      <header className="player-controls">
-        <div className="board-title-button">
+      <header className="player-controls player-hud">
+        <div className="board-title-button player-pill">
           <strong>{board.name}</strong>
           <span>{board.columns} × {board.rows} cells · {boardGridLabel(board)}</span>
         </div>
-        <div className="top-actions">
-          <button className="btn btn-secondary" type="button" aria-pressed={showNavigation} onClick={() => setShowNavigation((shown) => !shown)}><Hand size={16} /> Navigation</button>
-          <button className="btn btn-secondary" type="button" aria-label="Rotate board counter-clockwise" onClick={() => rotateBoard(-90)}><RotateCcw size={16} /> Rotate left</button>
-          <button className="btn btn-secondary" type="button" aria-label="Rotate board clockwise" onClick={() => rotateBoard(90)}><RotateCw size={16} /> Rotate right</button>
-          <button className="btn btn-secondary" type="button" onClick={enterFullscreen}><Expand size={16} /> Full screen</button>
+        <div className="top-actions player-pill">
+          <button className="btn btn-sm" type="button" aria-pressed={showNavigation} onClick={() => setShowNavigation((shown) => !shown)}><Hand size={16} aria-hidden="true" /> Navigation</button>
+          <button className="btn btn-sm" type="button" aria-label="Rotate board counter-clockwise" onClick={() => rotateBoard(-90)}><RotateCcw size={16} aria-hidden="true" /> Rotate left</button>
+          <button className="btn btn-sm" type="button" aria-label="Rotate board clockwise" onClick={() => rotateBoard(90)}><RotateCw size={16} aria-hidden="true" /> Rotate right</button>
+          <span className="player-pill-divider" aria-hidden="true" />
+          <button className="btn btn-sm" type="button" onClick={toggleFullscreen}>
+            {isFullscreen ? <Shrink size={16} aria-hidden="true" /> : <Expand size={16} aria-hidden="true" />} {isFullscreen ? 'Exit full screen' : 'Full screen'}
+          </button>
         </div>
       </header>
       {perPlayer && (
-        <label className="player-vision-picker" title="Each player sees only what their own tokens see. Pick who is using this screen.">
+        <label className="player-vision-picker player-hud player-pill" title="Each player sees only what their own tokens see. Pick who is using this screen.">
           Seeing as
           <select value={player} onChange={(event) => setPlayer(event.target.value)}>
             <option value="">Whole party</option>

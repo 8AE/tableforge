@@ -108,7 +108,6 @@ export function BoardCanvas({
   const grid = normalizeGrid(board.grid);
   const gridVisible = view === 'dm' ? grid.visibleToDm : grid.visibleToPlayers;
   const isGm = view === 'dm';
-  const gridRgb = isGm ? null : [1, 3, 5].map((offset) => parseInt(grid.color.slice(offset, offset + 2), 16)).join(', ');
   const gridGeometry = useMemo(() => gridVisible ? renderBoardGrid(board, isGm) : null,
     [gridVisible, isGm, board.columns, board.rows, board.tileSize, grid.mode]);
   const scale = zoom;
@@ -972,8 +971,8 @@ export function BoardCanvas({
             width,
             height,
             '--tile': `${tile}px`,
-            '--authored-grid-color': isGm && grid.color !== defaultGridAppearance.color ? grid.color : undefined,
-            '--grid-rgb': gridRgb,
+            '--authored-grid-color': grid.color !== defaultGridAppearance.color ? grid.color : undefined,
+            '--zoom': scale,
             '--lighting-darkness': isGm ? undefined : lighting.darkness,
             '--authored-grid-width': !isGm || grid.thickness !== defaultGridAppearance.thickness ? `${grid.thickness}px` : undefined,
             transform: `translate(${rotationOffset.x}px, ${rotationOffset.y}px) rotate(${normalizedRotation}deg) scale(${scale})`,
@@ -1059,7 +1058,8 @@ export function BoardCanvas({
             {liveShape && renderLiveShape(liveShape, tile, board)}
             {isGm && <React.Fragment key={lightingKey}>{lightingOverlay}</React.Fragment>}
             {lightMarkers}
-            {view === 'dm' && displayWalls.filter((wall) => !['dungeon-scrawl', 'inkarnate'].includes(wall.source) || activeLayer === 'walls' || isSelected('wall', wall.id)).map((wall) => renderDraggedGroupItem('wall', wall, renderLightingWall(wall, tile, selected, false, isSelected('wall', wall.id))))}
+            {view === 'dm' && displayWalls.filter((wall) => !importedWallSources.includes(wall.source) || activeLayer === 'walls' || isSelected('wall', wall.id)).map((wall) => renderDraggedGroupItem('wall', wall, renderLightingWall(wall, tile, selected, false, isSelected('wall', wall.id))))}
+            {!isGm && renderPlayerWalls(lighting.walls, tile)}
             {displayDoors.map((door) => renderDraggedGroupItem('door', door, renderDoor(door, tile, view, isSelected('door', door.id), boardObjectMotion.doors[door.id])))}
             {boardObjectMotion.exiting.doors.map((door) => renderDoor(door, tile, view, false, { className: 'player-object-exit player-door-motion' }, `exiting-door-${door.id}`))}
             {view === 'player' && board.liveMeasurement && renderLiveShape({ type: 'ruler', ...board.liveMeasurement }, tile, board)}
@@ -1166,7 +1166,12 @@ export function BoardCanvas({
                     {view === 'dm' && <span className="vehicle-token-grid" />}
                   </span>
                 </>
-              ) : fullImage ? <img decoding="async" src={thumbnail || fullImage} onError={fallBackToFullImage} alt="" draggable="false" /> : <span className="token-label">{token.label}</span>}
+              ) : fullImage ? <img decoding="async" src={thumbnail || fullImage} onError={fallBackToFullImage} alt="" draggable="false" /> : (
+                <>
+                  {view === 'player' && <span className="token-initials" aria-hidden="true">{tokenInitials(token.label)}</span>}
+                  <span className="token-label">{token.label}</span>
+                </>
+              )}
             </button>
             );
             if (!hasHexFrame) return tokenButton;
@@ -1496,6 +1501,14 @@ function renderLiveShape(shape, tile, board) {
   }, tile, board);
 }
 
+const importedWallSources = ['dungeon-scrawl', 'inkarnate'];
+
+function tokenInitials(label = '') {
+  const words = String(label).trim().split(/\s+/).filter(Boolean);
+  if (words.length > 1) return (words[0][0] + words[1][0]).toUpperCase();
+  return (words[0] || '').slice(0, 2);
+}
+
 function renderLightingWall(wall, tile, selected = null, isLive = false, selectedOverride = false) {
   const points = wallEndpoints(wall, tile);
   const isSelected = selectedOverride || (selected?.type === 'wall' && selected.id === wall.id);
@@ -1504,6 +1517,20 @@ function renderLightingWall(wall, tile, selected = null, isLive = false, selecte
       <line x1={points.x1} y1={points.y1} x2={points.x2} y2={points.y2} />
       <circle cx={points.x1} cy={points.y1} r="5" />
       <circle cx={points.x2} cy={points.y2} r="5" />
+    </g>
+  );
+}
+
+// Player walls: a contrasting halo underneath every ink line, both kept at a
+// constant screen width by dividing by --zoom in CSS. Imported walls are already
+// drawn in the map art, so only hand-drawn walls are shown.
+function renderPlayerWalls(walls, tile) {
+  const shown = walls.filter((wall) => !importedWallSources.includes(wall.source)).map((wall) => ({ id: wall.id, ...wallEndpoints(wall, tile) }));
+  if (!shown.length) return null;
+  return (
+    <g className="player-walls" aria-hidden="true">
+      {shown.map((wall) => <line key={'halo-' + wall.id} className="player-wall-halo" x1={wall.x1} y1={wall.y1} x2={wall.x2} y2={wall.y2} />)}
+      {shown.map((wall) => <line key={'wall-' + wall.id} className="player-wall-line" x1={wall.x1} y1={wall.y1} x2={wall.x2} y2={wall.y2} />)}
     </g>
   );
 }
