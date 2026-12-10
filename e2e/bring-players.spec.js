@@ -320,6 +320,18 @@ test('an aborted move shows a dismissible notice off-board and keeps the retry o
   const player = await context.newPage();
   let abortMove;
   const held = new Promise((resolve) => { abortMove = resolve; });
+  const bring = page.getByRole('button', { name: 'Bring players here' });
+  const retry = page.getByRole('button', { name: 'Try again' });
+  const notice = page.locator('.player-action-error');
+  const board = page.locator('.board-shell');
+  const inspector = page.getByRole('complementary', { name: 'Board inspector' });
+  const tabs = inspector.getByRole('tablist', { name: 'Dungeon master controls' });
+  const layout = () => Promise.all([board.boundingBox(), inspector.boundingBox()]);
+  const expectNoOverlap = async (control) => {
+    const [message, box] = await Promise.all([notice.boundingBox(), control.boundingBox()]);
+    expect(message.x < box.x + box.width && message.x + message.width > box.x
+      && message.y < box.y + box.height && message.y + message.height > box.y).toBe(false);
+  };
   try {
     await player.goto('/?view=player');
     await page.bringToFront();
@@ -331,29 +343,32 @@ test('an aborted move shows a dismissible notice off-board and keeps the retry o
       return route.abort();
     });
     await boardRow(page, target.name).click();
+    const beforeRetry = await layout();
     const put = page.waitForRequest(isMovePut);
-    await page.getByRole('button', { name: 'Bring players here' }).click();
+    await bring.click();
     await put;
     await boardRow(page, third.name).click();
+    const beforeNotice = await layout();
     abortMove();
 
-    const notice = page.locator('.gm-topbar').getByRole('status');
-    await expect(notice).toHaveText("Couldn't move players to Next room. Players are still on Starting room.");
-    await expect(page.getByRole('button', { name: 'Try again' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Bring players here' })).toBeEnabled();
+    await expect(notice.getByRole('status')).toHaveText("Couldn't move players to Next room. Players are still on Starting room.");
+    await expect(retry).toHaveCount(0);
+    await expect(bring).toBeEnabled();
+    expect(await layout()).toEqual(beforeNotice);
+    await expectNoOverlap(bring);
+    await expectNoOverlap(tabs);
     await page.getByRole('button', { name: 'Dismiss player move notice' }).click();
     await expect(notice).toHaveCount(0);
+    expect(await layout()).toEqual(beforeNotice);
     await boardRow(page, target.name).click();
-    await expect(page.getByRole('button', { name: 'Try again' })).toBeEnabled();
+    await expect(retry).toBeEnabled();
+    expect(await layout()).toEqual(beforeRetry);
     expect(await savedBoard(request, project.id)).toBe(project.state.playerBoardId);
 
     for (const width of [1440, 1100]) {
       await page.setViewportSize({ width, height: 1000 });
-      const message = await notice.boundingBox();
-      const topbar = await page.locator('.gm-topbar').boundingBox();
-      const inspector = await page.locator('.gm-shell .sidebar').boundingBox();
-      expect(message.y + message.height).toBeLessThanOrEqual(topbar.y + topbar.height);
-      expect(message.y + message.height).toBeLessThanOrEqual(inspector.y);
+      await expectNoOverlap(retry);
+      await expectNoOverlap(tabs);
     }
   } finally {
     abortMove();

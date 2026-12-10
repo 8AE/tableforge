@@ -12,7 +12,7 @@ import unzipper from 'unzipper';
 import { makeProject, normalizeBoard, normalizeLibraryToken } from './src/lib/board.js';
 import { makeFiveEToolsMapBoard, normalizeFiveEToolsBaseUrl } from './src/lib/fiveETools.js';
 import { ImportError } from './src/lib/importErrors.js';
-import { createPlayerPresence } from './server/playerPresence.js';
+import { createPlayerPresence, playerLocationsHeader } from './server/playerPresence.js';
 import { detectImageFormat, fetchRemoteJson, fetchRemoteImage, remoteErrorBody } from './server/remoteContent.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -680,8 +680,7 @@ app.get('/api/projects', async (request, response) => {
   const includePresence = request.get('X-Tableforge-GM-Presence') === '1';
   response.set('Cache-Control', includePresence ? 'no-store' : 'no-cache');
   if (includePresence) {
-    const locations = [...new Set(playerPresence.read().map(({ projectId, boardId }) => JSON.stringify([projectId, boardId])))].sort();
-    response.set('X-Tableforge-Player-Locations', encodeURIComponent(`[${locations.join(',')}]`));
+    response.set('X-Tableforge-Player-Locations', playerLocationsHeader(playerPresence.read()));
   }
   const validators = request.get('If-None-Match')?.split(',') || [];
   if (validators.some((value) => value.trim() === '*' || value.trim().replace(/^W\//, '') === etag.slice(2))) {

@@ -135,7 +135,7 @@ test('a pending board edit survives an asset upload that bumps the project stamp
   try {
     await page.goto('/');
     await page.getByRole('button', { name: project.name, exact: true }).click();
-    await page.getByRole('button', { name: 'Board setup', exact: true }).click();
+    await page.getByRole('tab', { name: 'Board setup', exact: true }).click();
     let releaseSave;
     const paused = new Promise((resolve) => { releaseSave = resolve; });
     await page.route(`**/api/projects/${project.id}`, async (route) => {
@@ -143,7 +143,7 @@ test('a pending board edit survives an asset upload that bumps the project stamp
       await route.continue();
     });
     await page.getByLabel('Name', { exact: true }).fill('Edited before upload');
-    await page.getByRole('button', { name: 'Assets', exact: true }).click();
+    await page.getByRole('tab', { name: 'Assets', exact: true }).click();
     await page.locator('.asset-dropzone input[type="file"]').setInputFiles({ name: 'dot.png', mimeType: 'image/png', buffer: png });
     await expect(page.getByText('dot.png')).toBeVisible();
     const refresh = page.waitForResponse((response) => new URL(response.url()).pathname === '/api/projects' && response.request().method() === 'GET');
@@ -153,7 +153,7 @@ test('a pending board edit survives an asset upload that bumps the project stamp
       channel.close();
     });
     expect((await refresh).ok()).toBe(true);
-    await page.getByRole('button', { name: 'Board setup', exact: true }).click();
+    await page.getByRole('tab', { name: 'Board setup', exact: true }).click();
     await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Edited before upload');
     releaseSave();
     await expect.poll(async () => {

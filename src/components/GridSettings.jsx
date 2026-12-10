@@ -14,8 +14,7 @@ export function GridSettings({ grid, onChange }) {
   };
 
   return (
-    <fieldset className="grid-settings">
-      <legend>Grid appearance</legend>
+    <div className="grid-settings">
       <div className="grid-settings-visibility">
         <label className="check-row">
           <input className="checkbox" type="checkbox" checked={settings.visibleToDm} onChange={(event) => update({ visibleToDm: event.target.checked })} />
@@ -40,6 +39,6 @@ export function GridSettings({ grid, onChange }) {
         <span>Line thickness <output htmlFor={thicknessId}>{settings.thickness} px</output></span>
         <Slider id={thicknessId} min="0.5" max="4" step="0.25" value={settings.thickness} aria-valuetext={`${settings.thickness} pixels`} onChange={(event) => update({ thickness: Number(event.target.value) })} />
       </label>
-    </fieldset>
+    </div>
   );
 }

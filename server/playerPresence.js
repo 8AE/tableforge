@@ -1,5 +1,17 @@
 export const PLAYER_TTL_MS = 7500;
 
+export function playerLocationsHeader(players) {
+  // Keep the two newest distinct locations to bound the header. Two distinct
+  // locations already tell the GM that live windows disagree.
+  const newestFirst = players.toReversed().sort((a, b) => b.seenAt - a.seenAt);
+  const locations = new Set();
+  for (const { projectId, boardId } of newestFirst) {
+    locations.add(JSON.stringify([projectId, boardId]));
+    if (locations.size === 2) break;
+  }
+  return encodeURIComponent(`[${[...locations].sort().join(',')}]`);
+}
+
 export function createPlayerPresence({ now = Date.now, capacity = 32 } = {}) {
   const clients = new Map();
   const departures = new Map();

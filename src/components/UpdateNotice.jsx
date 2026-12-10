@@ -30,6 +30,7 @@ export function UpdateNotice({ updates }) {
   let body = null;
   let actions = null;
   let tone = 'info';
+  let statusTag;
 
   const closeButton = (
     <button type="button" className="btn btn-icon btn-sm" onClick={dismiss} aria-label="Dismiss update message" title="Dismiss">
@@ -44,10 +45,12 @@ export function UpdateNotice({ updates }) {
     icon = <CheckCircle2 size={18} />;
     tone = 'ok';
     title = 'Tableforge is up to date';
+    statusTag = 'tag-ok';
     body = <p>You are on the newest version, {currentVersion}.</p>;
   } else if (status === 'available' && mode === 'manual') {
     icon = <Download size={18} />;
     title = `${target} is available`;
+    statusTag = 'tag-warn';
     body = (
       <>
         <p>You are on {currentVersion}.</p>
@@ -102,6 +105,7 @@ export function UpdateNotice({ updates }) {
     icon = <TriangleAlert size={18} />;
     tone = 'warn';
     title = version ? 'Update needs a manual install' : 'Update check failed';
+    statusTag = version ? 'tag-warn' : 'tag-bad';
     body = <p>{message}</p>;
     actions = (
       <>
@@ -114,12 +118,11 @@ export function UpdateNotice({ updates }) {
   }
 
   const canClose = status !== 'installing';
-
   return (
     <aside className={`update-notice update-${tone}`} aria-label="Tableforge update">
       <span className="update-icon">{icon}</span>
       <div className="update-content">
-        <strong role="status" aria-live="polite">{title}</strong>
+        <strong className={statusTag ? `tag ${statusTag}` : undefined} role="status" aria-live="polite">{title}</strong>
         {body}
         {actions && <div className="update-actions">{actions}</div>}
       </div>

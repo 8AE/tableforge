@@ -1,10 +1,28 @@
-import React from 'react';
+import React, { useEffect, useId, useState } from 'react';
+import { ChevronDown } from 'lucide-react';
 
-export function Panel({ title, icon, children }) {
+// revealKey: whenever it changes to a truthy value (for example the id of a
+// newly selected item), the panel opens. The user can still collapse it.
+export function Panel({ title, icon, summary, collapsible = false, defaultOpen = true, revealKey, children }) {
+  const [open, setOpen] = useState(defaultOpen);
+  useEffect(() => { if (revealKey) setOpen(true); }, [revealKey]);
+  const id = useId();
+  const heading = <>{icon}<span>{title}</span></>;
+
   return (
-    <section className="panel">
-      <h2>{icon}{title}</h2>
-      {children}
+    <section className="inspector-section">
+      <h2 className="inspector-section-heading">
+        {collapsible ? (
+          <button type="button" aria-label={title} aria-expanded={open} aria-controls={id} aria-describedby={summary ? `${id}-summary` : undefined} onClick={() => setOpen(!open)}>
+            {heading}
+            {summary && <small id={`${id}-summary`}>{summary}</small>}
+            <ChevronDown className="inspector-chevron" size={14} aria-hidden="true" />
+          </button>
+        ) : heading}
+      </h2>
+      <div id={id} className="inspector-section-body" hidden={collapsible && !open}>
+        {(!collapsible || open) && children}
+      </div>
     </section>
   );
 }

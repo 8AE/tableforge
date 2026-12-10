@@ -1,30 +1,27 @@
 import { useFileDrop } from '../lib/useFileDrop';
 import { Slider } from './Slider';
 import { prepareUploadedImage } from '../lib/canvasImage';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Brush,
-  ChevronDown,
-  ChevronRight,
   Circle,
   Clipboard,
   Copy,
   Eraser,
   Eye,
   EyeOff,
+  Film,
+  FolderOpen,
   Grid2X2,
   Image,
   Library,
-  Layers,
   Lightbulb,
   MousePointer2,
   Music,
   Plus,
-  Redo2,
   Square,
   Trash2,
   Triangle,
-  Undo2,
   Upload,
   Volume2,
   VolumeX,
@@ -37,17 +34,26 @@ import { GridSettings } from './GridSettings';
 import { KeyboardShortcutsDialog } from './KeyboardShortcutsDialog';
 import { FiveEToolsMapImporter } from './FiveEToolsMapImporter';
 import { Panel } from './Panel';
+import { InspectorItemRow, layerLabel, TokenAvatar } from './InspectorItems';
+import { AMBIENT_OPTIONS, normalizeAmbient } from '../lib/lighting5e';
 import { LayerSwitcher, Topbar } from './Topbar';
 import { ProjectSidebar } from './ProjectSidebar';
 import { usePlayerMove } from '../hooks/usePlayerMove';
 import { TokenCreateModal, TokenLibraryModal } from './TokenLibrary';
-import { areTokenAndBoardCompatible, boardGridLabel, boxesOverlap, defaultLighting, getBoard, getBoardEntity, GRID_HEX_50FT, incompatibleTokenGridMessage, isHexBoard, makeBoard, normalizeDoors, normalizeLibraryToken, normalizeWall, offsetEntity, offsetDrawing, revealBox, tokenFootprint, uid, updateActiveBoard } from '../lib/board';
+import { areTokenAndBoardCompatible, boxesOverlap, defaultLighting, getBoard, getBoardEntity, GRID_HEX_50FT, incompatibleTokenGridMessage, isHexBoard, makeBoard, normalizeDoors, normalizeGrid, normalizeLibraryToken, normalizeWall, offsetEntity, offsetDrawing, revealBox, tokenFootprint, uid, updateActiveBoard } from '../lib/board';
 import { InkarnateImporter } from './InkarnateImporter';
 import { DungeonScrawlImporter } from './DungeonScrawlImporter';
 import { requestImportJson, ImportError } from '../lib/importErrors';
 import { useImportAttempt } from '../hooks/useImportAttempt';
 import { ImportFeedback } from './ImportFeedback';
 import { LightSourcesFields, TokenLightingFields, WorldLightingFields } from './LightingControls';
+
+const sidebarTabs = [
+  ['journal', 'Board items'],
+  ['library', 'Assets'],
+  ['soundboard', 'Audio'],
+  ['settings', 'Board setup'],
+];
 
 export function DungeonMasterPortal({ state, projects = [], locations, updateLocations, openProjectId, setState, leaveProject, publishProjectToPlayers, deleteBoard, importFiveEToolsMaps, importBestiaryToken, undo, redo, canUndo, canRedo, importDungeonScrawl, importInkarnate }) {
   const [tool, setTool] = useState('select');
@@ -783,14 +789,31 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
 
   const selectedDrawing = selected?.type === 'drawing' ? board.drawings.find((drawing) => drawing.id === selected.id) : null;
   const selectedToken = selected?.type === 'token' ? board.tokens.find((token) => token.id === selected.id) : null;
+  // Match the native color input's default when a board token has no valid hex color.
+  const tokenColor = selectedToken?.color;
+  const selectedTokenColor = typeof tokenColor === 'string' && /^#[\da-f]{6}$/i.test(tokenColor) ? tokenColor : '#000000';
   const selectedWall = selected?.type === 'wall' ? board.lighting?.walls?.find((wall) => wall.id === selected.id) : null;
   const selectedDoor = selected?.type === 'door' ? board.doors?.find((door) => door.id === selected.id) : null;
-  const sidebarTabs = [
-    ['journal', 'Board items'],
-    ['library', 'Assets'],
-    ['soundboard', 'Audio'],
-    ['settings', 'Board setup'],
-  ];
+  const boardSetupOpen = activeSidebarTab === 'settings';
+  const grid = boardSetupOpen ? normalizeGrid(board.grid) : null;
+  const ambient = boardSetupOpen ? AMBIENT_OPTIONS.find(({ value }) => value === normalizeAmbient(board.lighting?.ambient)) : null;
+  const lights = board.lighting?.lights || [];
+  const backgroundAsset = boardSetupOpen ? backgroundAssets.find((asset) => asset.path === board.background.src) : null;
+  const backgroundName = boardSetupOpen && board.background.src
+    ? backgroundAsset?.name || (board.background.src.startsWith('data:') ? 'Background media' : board.background.src.split('/').at(-1))
+    : '';
+  const rowActions = useRef(null);
+  // Rows keep a stable handler while each action uses the current board and selection.
+  useLayoutEffect(() => {
+    rowActions.current = (action, type, id, patch) => {
+      if (action === 'select') selectTarget({ type, id });
+      else if (action === 'delete') deleteSelection({ type, id });
+      else if (type === 'token') updateToken(id, patch);
+      else updateDrawing(id, patch);
+    };
+  });
+  const onRowAction = useCallback((...args) => rowActions.current(...args), []);
+  const tokenFooter = activeSidebarTab === 'journal' && selectedToken;
   useEffect(() => {
     if (vehicleImageAdjustTokenId && selectedToken?.id !== vehicleImageAdjustTokenId) {
       setVehicleImageAdjustTokenId(null);
@@ -1030,422 +1053,441 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
             window.localStorage.setItem('tableforge-dm-sidebar-width', String(nextWidth));
           }}
         />
-        <nav className="sidebar-tabs" aria-label="Dungeon master controls">
-          {sidebarTabs.map(([id, label]) => (
+        <div className="sidebar-tabs" role="tablist" aria-label="Dungeon master controls">
+          {sidebarTabs.map(([id, label], index) => (
             <button
               key={id}
+              id={`inspector-tab-${id}`}
               type="button"
               className="tab"
-              aria-pressed={activeSidebarTab === id}
+              role="tab"
+              aria-selected={activeSidebarTab === id}
+              aria-controls={`inspector-panel-${id}`}
+              tabIndex={activeSidebarTab === id ? 0 : -1}
               onClick={() => setActiveSidebarTab(id)}
+              onKeyDown={(event) => {
+                const last = sidebarTabs.length - 1;
+                const targets = { ArrowRight: (index + 1) % sidebarTabs.length, ArrowLeft: (index + last) % sidebarTabs.length, Home: 0, End: last };
+                if (!Object.hasOwn(targets, event.key)) return;
+                event.preventDefault();
+                event.stopPropagation();
+                const next = targets[event.key];
+                setActiveSidebarTab(sidebarTabs[next][0]);
+                event.currentTarget.parentElement.children[next].focus();
+              }}
             >
               {label}
             </button>
           ))}
-        </nav>
+        </div>
 
-        <div className="sidebar-body">
+        <div className="inspector-scroll">
+          {sidebarTabs.filter(([id]) => id !== activeSidebarTab).map(([id]) => (
+            <div key={id} id={`inspector-panel-${id}`} role="tabpanel" aria-labelledby={`inspector-tab-${id}`} hidden />
+          ))}
           {activeSidebarTab === 'library' && (
-            <div className="sidebar-tab-panel">
+            <div id="inspector-panel-library" role="tabpanel" aria-labelledby="inspector-tab-library">
+              <Panel title="Asset manager" collapsible icon={<Upload size={16} />}>
+                <label>
+                  Upload as
+                  <select value={assetCategory} onChange={(event) => setAssetCategory(event.target.value)}>
+                    <option value="token">Token</option>
+                    <option value="map">Map</option>
+                    <option value="music">Background music</option>
+                    <option value="image">Image</option>
+                    <option value="video">Video</option>
+                    <option value="audio">Audio</option>
+                  </select>
+                </label>
+                <label
+                  className="asset-dropzone dropzone"
+                  {...assetDrop}
+                >
+                  <Upload size={18} />
+                  <span>{isUploadingAsset ? 'Uploading...' : 'Choose files or drop them here'}</span>
+                  <input type="file" multiple accept=".png,.jpg,.jpeg,.webp,.mp4,.webm,.mov,.mp3,.wav,image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime,audio/mpeg,audio/wav" disabled={isUploadingAsset} onChange={(event) => { const files = Array.from(event.target.files || []); event.target.value = ''; uploadProjectAssets(files); }} />
+                </label>
+                <>
+                  {assets.filter((asset) => !isThumbnailAsset(asset)).map((asset) => (
+                    <div className="project-asset-card" key={asset.id}>
+                      <div className="project-asset-preview">
+                        {asset.type === 'image' && <img decoding="async" loading="lazy" src={asset.thumbnail || asset.path} onError={(event) => { if (event.currentTarget.getAttribute('src') !== asset.path) event.currentTarget.src = asset.path; }} alt="" />}
+                        {asset.type === 'video' && <Film size={16} />}
+                        {asset.type === 'audio' && <Music size={16} />}
+                      </div>
+                      <div className="inspector-asset-name">
+                        <strong title={asset.name}>{asset.name}</strong>
+                        <small>{asset.category === 'music' ? 'Background music' : asset.category || asset.type}</small>
+                      </div>
+                      {(asset.type === 'image' || asset.type === 'video') && (
+                        <div className="project-asset-actions">
+                          {asset.type === 'image' && <button className="btn btn-secondary btn-sm" title="Use this image for new tokens" onClick={() => useAssetForTokenDraft(asset)}>Token</button>}
+                          <button className="btn btn-secondary btn-sm" title={`Use this ${asset.type} as the active board background`} onClick={() => useAssetAsMap(asset)}>Map</button>
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                  {!assets.some((asset) => !isThumbnailAsset(asset)) && <p className="empty-note">No project assets uploaded yet.</p>}
+                </>
+              </Panel>
 
-        <Panel title="Asset Manager" icon={<Upload size={16} />}>
-          <label>
-            Asset category
-            <select value={assetCategory} onChange={(event) => setAssetCategory(event.target.value)}>
-              <option value="token">Token</option>
-              <option value="map">Map</option>
-              <option value="music">Background music</option>
-              <option value="image">Image</option>
-              <option value="video">Video</option>
-              <option value="audio">Audio</option>
-            </select>
-          </label>
-          <label
-            className="asset-dropzone dropzone"
-            {...assetDrop}
-          >
-            <Upload size={18} />
-            <span>{isUploadingAsset ? 'Uploading...' : 'Drop files or browse'}</span>
-            <small>.png, .jpeg, .webp, .mp4, .webm, .mov, .mp3, .wav</small>
-            <input type="file" multiple accept=".png,.jpg,.jpeg,.webp,.mp4,.webm,.mov,.mp3,.wav,image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime,audio/mpeg,audio/wav" disabled={isUploadingAsset} onChange={(event) => { const files = Array.from(event.target.files || []); event.target.value = ''; uploadProjectAssets(files); }} />
-          </label>
-          <div className="project-asset-grid">
-            {assets.filter((asset) => !isThumbnailAsset(asset)).map((asset) => (
-              <div className="project-asset-card" key={asset.id}>
-                <div className="project-asset-preview">
-                  {asset.type === 'image' && <img decoding="async" loading="lazy" src={asset.thumbnail || asset.path} onError={(event) => { if (event.currentTarget.getAttribute('src') !== asset.path) event.currentTarget.src = asset.path; }} alt="" />}
-                  {asset.type === 'video' && <video src={asset.path} muted playsInline preload="metadata" />}
-                  {asset.type === 'audio' && <Music size={22} />}
+              <Panel title="Import map" collapsible defaultOpen={false} summary="Dungeon Scrawl · Inkarnate · 5e.tools" icon={<Grid2X2 size={16} />}>
+                <button className="command btn btn-secondary" onClick={() => setMapImportKind('dungeon-scrawl')}><Upload size={16} /> Import Dungeon Scrawl (.ds)</button>
+                <button className="command btn btn-secondary" onClick={() => setMapImportKind('inkarnate')}><Upload size={16} /> Import Inkarnate (.ink)</button>
+                <button className="command btn btn-secondary" onClick={() => setIsFiveEToolsMapImportOpen(true)}><Upload size={16} /> Import from 5e.tools</button>
+              </Panel>
+            </div>
+          )}
+
+          {boardSetupOpen && (
+            <div id="inspector-panel-settings" role="tabpanel" aria-labelledby="inspector-tab-settings">
+              <Panel title="Board settings" collapsible icon={<Grid2X2 size={16} />}>
+                <label>
+                  Name
+                  <input value={board.name} onChange={(event) => updateBoard({ name: event.target.value })} />
+                </label>
+                <label>
+                  Grid
+                  <select value={board.grid?.mode || 'square-5ft'} onChange={(event) => updateBoard({ grid: { ...board.grid, mode: event.target.value } })}>
+                    <option value="square-5ft">Standard 5 ft square grid</option>
+                    <option value="hex-50ft">50 ft hex grid</option>
+                  </select>
+                </label>
+                <div className="split">
+                  <label>
+                    Cells wide
+                    <ClampedNumberInput min={4} max={200} value={board.columns} onCommit={(value) => updateBoard({ columns: value })} />
+                  </label>
+                  <label>
+                    Cells high
+                    <ClampedNumberInput min={4} max={200} value={board.rows} onCommit={(value) => updateBoard({ rows: value })} />
+                  </label>
                 </div>
-                <strong title={asset.name}>{asset.name}</strong>
-                <span>{asset.category} · {asset.type}</span>
-                {(asset.type === 'image' || asset.type === 'video') && (
-                  <div className="project-asset-actions">
-                    {asset.type === 'image' && <button className="btn btn-secondary btn-sm" title="Use this image for new tokens" onClick={() => useAssetForTokenDraft(asset)}>Token</button>}
-                    <button className="btn btn-secondary btn-sm" title={`Use this ${asset.type} as the active board background`} onClick={() => useAssetAsMap(asset)}>Map</button>
+                <label>
+                  Cell pixels
+                  <Slider min="24" max="72" value={board.tileSize} onChange={(event) => updateBoard({ tileSize: Number(event.target.value) })} />
+                </label>
+              </Panel>
+
+              <Panel title="Background layer" collapsible icon={<Image size={16} />}>
+                <label className="inspector-file-button btn btn-secondary btn-sm">
+                  <Image size={16} />
+                  {isUploadingAsset ? 'Uploading background...' : 'Background media'}
+                  <input type="file" accept="image/*,video/mp4,video/webm,video/quicktime" onChange={(event) => uploadAssetForUse(event, 'map', useAssetAsMap)} />
+                </label>
+                {backgroundAssets.length > 0 && (
+                  <details className="asset-picker">
+                    <summary className="btn btn-secondary btn-sm"><FolderOpen size={14} /> Choose from Project Assets</summary>
+                    <div className="asset-picker-grid">
+                      {backgroundAssets.map((asset) => (
+                        <button key={asset.id} title={`Use ${asset.name} as the active board background`} onClick={() => useAssetAsMap(asset)}>
+                          {asset.type === 'video' ? <video src={asset.path} muted playsInline preload="metadata" /> : <img decoding="async" loading="lazy" src={asset.thumbnail || asset.path} onError={(event) => { if (event.currentTarget.getAttribute('src') !== asset.path) event.currentTarget.src = asset.path; }} alt="" />}
+                          <span>{asset.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </details>
+                )}
+                {board.background.src && (
+                  <div className="inspector-background-asset">
+                    <div className="project-asset-preview">
+                      {board.background.type === 'video' ? <Film size={16} /> : (
+                        <img src={backgroundAsset?.thumbnail || board.background.src} alt="" loading="lazy" />
+                      )}
+                    </div>
+                    <div className="inspector-asset-name">
+                      <strong title={backgroundName}>{backgroundName}</strong>
+                      <small>{board.background.type === 'video' ? 'Video' : 'Image'}</small>
+                    </div>
                   </div>
                 )}
-              </div>
-            ))}
-            {!assets.length && <p className="empty-note">No project assets uploaded yet.</p>}
-          </div>
-        </Panel>
+                {board.background.type === 'video' && (
+                  <label className="check-row" title="Mute or unmute the looping video background">
+                    <input className="checkbox" type="checkbox" checked={board.background.muted !== false} onChange={(event) => updateBackground({ muted: event.target.checked })} />
+                    {board.background.muted === false ? <Volume2 size={15} /> : <VolumeX size={15} />}
+                    Mute background video
+                  </label>
+                )}
+                <label className="check-row" title="Keep the background image stretched to the board's full width and height">
+                  <input className="checkbox" type="checkbox" checked={Boolean(board.background.fitToBoard)} onChange={(event) => toggleBackgroundFit(event.target.checked)} />
+                  Fit background to board
+                </label>
+                <div className="split">
+                  <label>
+                    Scale
+                    <input type="number" step="0.05" min="0.1" max="5" value={board.background.scale} onChange={(event) => updateBackground({ scale: Number(event.target.value) })} disabled={Boolean(board.background.fitToBoard)} />
+                  </label>
+                  <label>
+                    Opacity
+                    <input type="number" step="0.05" min="0" max="1" value={board.background.opacity} onChange={(event) => updateBackground({ opacity: Number(event.target.value) })} />
+                  </label>
+                </div>
+                <div className="split">
+                  <label>
+                    X offset
+                    <span className="field">
+                      <input type="number" value={Math.round(board.background.x)} onChange={(event) => updateBackground({ x: Number(event.target.value) })} disabled={Boolean(board.background.fitToBoard)} />
+                      <span className="field-unit" aria-hidden="true">px</span>
+                    </span>
+                  </label>
+                  <label>
+                    Y offset
+                    <span className="field">
+                      <input type="number" value={Math.round(board.background.y)} onChange={(event) => updateBackground({ y: Number(event.target.value) })} disabled={Boolean(board.background.fitToBoard)} />
+                      <span className="field-unit" aria-hidden="true">px</span>
+                    </span>
+                  </label>
+                </div>
+                {board.background.fitToBoard && <p className="empty-note">Turn off Fit to set scale and offsets.</p>}
+              </Panel>
 
-            </div>
-          )}
+              <Panel title="Grid appearance" icon={<Grid2X2 size={16} />} collapsible defaultOpen={false}
+                summary={`${grid.visibleToDm ? (grid.visibleToPlayers ? 'DM and player view' : 'DM view') : (grid.visibleToPlayers ? 'Player view' : 'Hidden')} · ${grid.thickness} px`}>
+                <GridSettings grid={board.grid} onChange={(grid) => updateBoard({ grid })} />
+              </Panel>
 
-          {activeSidebarTab === 'settings' && (
-            <div className="sidebar-tab-panel">
+              <Panel title="Lighting" collapsible defaultOpen={false} summary={board.lighting?.enabled ? `On · ${ambient.label.toLowerCase()}` : 'Off'} icon={<EyeOff size={16} />}>
+                <label className="check-row" title="Darken the player board and reveal only lit areas">
+                  <input className="toggle" type="checkbox" checked={Boolean(board.lighting?.enabled)} onChange={(event) => toggleLighting(event.target.checked)} />
+                  Enable board lighting
+                </label>
+                <WorldLightingFields lighting={board.lighting} onChange={updateLighting} />
+                <label title="How dark areas the party can't see are drawn; dim light is shaded about half as much">
+                  Darkness shade
+                  <Slider min="0.35" max="1" step="0.01" value={board.lighting?.darkness ?? defaultLighting.darkness} onChange={(event) => updateLighting({ darkness: Number(event.target.value) })} />
+                </label>
+                <label className="check-row" title="When disabled, wall endpoints can be placed anywhere on the map">
+                  <input className="checkbox" type="checkbox" checked={Boolean(board.lighting?.snapWallsToGrid)} onChange={(event) => updateLighting({ snapWallsToGrid: event.target.checked })} />
+                  Snap lighting walls to grid
+                </label>
+                <button className="command btn btn-secondary" title="Remove all manually revealed lighting areas" onClick={clearLightReveals}><Eraser size={16} /> Clear reveal areas</button>
+                <button className="command btn btn-secondary" title="Remove all lighting walls from this board" onClick={clearLightWalls}><Eraser size={16} /> Clear light walls</button>
+              </Panel>
 
-        <Panel title="Import Map" icon={<Grid2X2 size={16} />}>
-          <button className="command btn btn-secondary" onClick={() => setMapImportKind('dungeon-scrawl')}><Upload size={16} /> Import Dungeon Scrawl (.ds)</button>
-          <button className="command btn btn-secondary" onClick={() => setMapImportKind('inkarnate')}><Upload size={16} /> Import Inkarnate (.ink)</button>
-        </Panel>
+              <Panel title="Light sources" collapsible defaultOpen={false}
+                summary={lights.length === 1 && lights[0].name ? `1 ${lights[0].name.toLowerCase()}` : lights.length > 0 ? `${lights.length} sources` : undefined} icon={<Lightbulb size={16} />}>
+                <LightSourcesFields board={board} onChange={updateLighting} />
+              </Panel>
 
+              {selectedWall && (
+                <Panel title="Selected Wall" icon={<EyeOff size={16} />}>
+                  <div className="inspector-actions">
+                    <button className="command btn" title="Duplicate the selected light-blocking wall" onClick={() => duplicateSelection()}><Copy size={16} /> Duplicate</button>
+                    <button className="command btn btn-danger" title="Delete the selected light-blocking wall" onClick={() => deleteSelection()}><Trash2 size={16} /> Delete</button>
+                  </div>
+                </Panel>
+              )}
 
-        <Panel title="Board Settings" icon={<Image size={16} />}>
-          <label>
-            Name
-            <input value={board.name} onChange={(event) => updateBoard({ name: event.target.value })} />
-          </label>
-          <label>
-            Grid
-            <select value={board.grid?.mode || 'square-5ft'} onChange={(event) => updateBoard({ grid: { ...board.grid, mode: event.target.value } })}>
-              <option value="square-5ft">Standard 5 ft square grid</option>
-              <option value="hex-50ft">50 ft hex grid</option>
-            </select>
-          </label>
-          <div className="split">
-            <label>
-              Cells wide
-              <ClampedNumberInput min={4} max={200} value={board.columns} onCommit={(value) => updateBoard({ columns: value })} />
-            </label>
-            <label>
-              Cells high
-              <ClampedNumberInput min={4} max={200} value={board.rows} onCommit={(value) => updateBoard({ rows: value })} />
-            </label>
-          </div>
-          <p className="empty-note">{boardGridLabel(board)}</p>
-          <GridSettings grid={board.grid} onChange={(grid) => updateBoard({ grid })} />
-          <label>
-            Cell pixels
-            <Slider min="24" max="72" value={board.tileSize} onChange={(event) => updateBoard({ tileSize: Number(event.target.value) })} />
-          </label>
-        </Panel>
-
-        <Panel title="Background Layer" icon={<Image size={16} />}>
-          <label className="file-button btn btn-secondary">
-            <Image size={16} />
-            {isUploadingAsset ? 'Uploading background...' : 'Background media'}
-            <input type="file" accept="image/*,video/mp4,video/webm,video/quicktime" onChange={(event) => uploadAssetForUse(event, 'map', useAssetAsMap)} />
-          </label>
-          {backgroundAssets.length > 0 && (
-            <details className="asset-picker">
-              <summary>Choose from Project Assets</summary>
-              <div className="asset-picker-grid">
-                {backgroundAssets.map((asset) => (
-                  <button key={asset.id} title={`Use ${asset.name} as the active board background`} onClick={() => useAssetAsMap(asset)}>
-                    {asset.type === 'video' ? <video src={asset.path} muted playsInline preload="metadata" /> : <img decoding="async" loading="lazy" src={asset.thumbnail || asset.path} onError={(event) => { if (event.currentTarget.getAttribute('src') !== asset.path) event.currentTarget.src = asset.path; }} alt="" />}
-                    <span>{asset.name}</span>
-                  </button>
-                ))}
-              </div>
-            </details>
-          )}
-          {board.background.type === 'video' && (
-            <label className="check-row" title="Mute or unmute the looping video background">
-              <input className="checkbox" type="checkbox" checked={board.background.muted !== false} onChange={(event) => updateBackground({ muted: event.target.checked })} />
-              {board.background.muted === false ? <Volume2 size={15} /> : <VolumeX size={15} />}
-              Mute background video
-            </label>
-          )}
-          <label className="check-row" title="Keep the background image stretched to the board's full width and height">
-            <input className="checkbox" type="checkbox" checked={Boolean(board.background.fitToBoard)} onChange={(event) => toggleBackgroundFit(event.target.checked)} />
-            Fit background to board
-          </label>
-          <div className="split">
-            <label>
-              Scale
-              <input type="number" step="0.05" min="0.1" max="5" value={board.background.scale} onChange={(event) => updateBackground({ scale: Number(event.target.value) })} disabled={Boolean(board.background.fitToBoard)} />
-            </label>
-            <label>
-              Opacity
-              <input type="number" step="0.05" min="0" max="1" value={board.background.opacity} onChange={(event) => updateBackground({ opacity: Number(event.target.value) })} />
-            </label>
-          </div>
-          <div className="split">
-            <label>
-              X offset
-              <input type="number" value={Math.round(board.background.x)} onChange={(event) => updateBackground({ x: Number(event.target.value) })} disabled={Boolean(board.background.fitToBoard)} />
-            </label>
-            <label>
-              Y offset
-              <input type="number" value={Math.round(board.background.y)} onChange={(event) => updateBackground({ y: Number(event.target.value) })} disabled={Boolean(board.background.fitToBoard)} />
-            </label>
-          </div>
-        </Panel>
-
-        <Panel title="Lighting" icon={<EyeOff size={16} />}>
-          <label className="check-row" title="Darken the player board and reveal only lit areas">
-            <input className="toggle" type="checkbox" checked={Boolean(board.lighting?.enabled)} onChange={(event) => toggleLighting(event.target.checked)} />
-            Enable board lighting
-          </label>
-          <WorldLightingFields lighting={board.lighting} onChange={updateLighting} />
-          <label title="How dark areas the party can't see are drawn; dim light is shaded about half as much">
-            Darkness shade
-            <Slider min="0.35" max="1" step="0.01" value={board.lighting?.darkness ?? defaultLighting.darkness} onChange={(event) => updateLighting({ darkness: Number(event.target.value) })} />
-          </label>
-          <label className="check-row" title="When disabled, wall endpoints can be placed anywhere on the map">
-            <input className="checkbox" type="checkbox" checked={Boolean(board.lighting?.snapWallsToGrid)} onChange={(event) => updateLighting({ snapWallsToGrid: event.target.checked })} />
-            Snap lighting walls to grid
-          </label>
-          <button className="command btn btn-secondary" title="Remove all manually revealed lighting areas" onClick={clearLightReveals}><Eraser size={16} /> Clear reveal areas</button>
-          <button className="command btn btn-secondary" title="Remove all lighting walls from this board" onClick={clearLightWalls}><Eraser size={16} /> Clear light walls</button>
-        </Panel>
-
-        <Panel title="Light Sources" icon={<Lightbulb size={16} />}>
-          <LightSourcesFields board={board} onChange={updateLighting} />
-        </Panel>
-
-        {selectedWall && (
-          <Panel title="Selected Wall" icon={<EyeOff size={16} />}>
-            <div className="shortcut-row">
-              <button className="command btn" title="Duplicate the selected light-blocking wall" onClick={() => duplicateSelection()}><Copy size={16} /> Duplicate</button>
-              <button className="command btn btn-danger" title="Delete the selected light-blocking wall" onClick={() => deleteSelection()}><Trash2 size={16} /> Delete</button>
-            </div>
-          </Panel>
-        )}
-
-        {selectedDoor && (
-          <Panel title="Selected Door" icon={<MousePointer2 size={16} />}>
-            <div className="split">
-              <label>
-                X center
-                <input type="number" step="0.5" value={selectedDoor.position.x} onChange={(event) => moveDoorToPosition(selectedDoor, { x: Number(event.target.value), y: selectedDoor.position.y })} />
-              </label>
-              <label>
-                Y center
-                <input type="number" step="0.5" value={selectedDoor.position.y} onChange={(event) => moveDoorToPosition(selectedDoor, { x: selectedDoor.position.x, y: Number(event.target.value) })} />
-              </label>
-            </div>
-            <label>
-              Door state
-              <select value={selectedDoor.state} onChange={(event) => updateDoor(selectedDoor.id, { state: event.target.value })}>
-                <option value="closed">Closed</option>
-                <option value="open">Open</option>
-                <option value="locked">Locked</option>
-              </select>
-            </label>
-            <label className="check-row">
-              <input className="checkbox" type="checkbox" checked={selectedDoor.state === 'locked' || selectedDoor.isLocked} onChange={(event) => updateDoor(selectedDoor.id, { isLocked: event.target.checked })} />
-              Locked
-            </label>
-            <div className="shortcut-row">
-              <button className="command btn" title="Duplicate the selected door" onClick={() => duplicateSelection()}><Copy size={16} /> Duplicate</button>
-              <button className="command btn btn-danger" title="Delete the selected door" onClick={() => deleteSelection()}><Trash2 size={16} /> Delete</button>
-            </div>
-          </Panel>
-        )}
-            </div>
-          )}
-
-          {activeSidebarTab === 'settings' && (
-            <div className="sidebar-tab-panel">
-
-        <Panel title="Shortcuts" icon={<Clipboard size={16} />}>
-          <div className="shortcut-row">
-            <button className="command btn btn-secondary" title="Copy the selected token or drawing" onClick={copySelection} disabled={!selected}><Copy size={16} /> Copy</button>
-            <button className="command btn btn-secondary" title="Paste the copied token or drawing" onClick={pasteSelection} disabled={!clipboard}><Clipboard size={16} /> Paste</button>
-          </div>
-          <div className="shortcut-row">
-            <button className="command btn btn-secondary" title="Undo the last board edit" onClick={undo} disabled={!canUndo}><Undo2 size={16} /> Undo</button>
-            <button className="command btn btn-secondary" title="Redo the last undone board edit" onClick={redo} disabled={!canRedo}><Redo2 size={16} /> Redo</button>
-          </div>
-        </Panel>
+              {selectedDoor && (
+                <Panel title="Selected Door" icon={<MousePointer2 size={16} />}>
+                  <div className="split">
+                    <label>
+                      X center
+                      <input type="number" step="0.5" value={selectedDoor.position.x} onChange={(event) => moveDoorToPosition(selectedDoor, { x: Number(event.target.value), y: selectedDoor.position.y })} />
+                    </label>
+                    <label>
+                      Y center
+                      <input type="number" step="0.5" value={selectedDoor.position.y} onChange={(event) => moveDoorToPosition(selectedDoor, { x: selectedDoor.position.x, y: Number(event.target.value) })} />
+                    </label>
+                  </div>
+                  <label>
+                    Door state
+                    <select value={selectedDoor.state} onChange={(event) => updateDoor(selectedDoor.id, { state: event.target.value })}>
+                      <option value="closed">Closed</option>
+                      <option value="open">Open</option>
+                      <option value="locked">Locked</option>
+                    </select>
+                  </label>
+                  <label className="check-row">
+                    <input className="checkbox" type="checkbox" checked={selectedDoor.state === 'locked' || selectedDoor.isLocked} onChange={(event) => updateDoor(selectedDoor.id, { isLocked: event.target.checked })} />
+                    Locked
+                  </label>
+                  <div className="inspector-actions">
+                    <button className="command btn" title="Duplicate the selected door" onClick={() => duplicateSelection()}><Copy size={16} /> Duplicate</button>
+                    <button className="command btn btn-danger" title="Delete the selected door" onClick={() => deleteSelection()}><Trash2 size={16} /> Delete</button>
+                  </div>
+                </Panel>
+              )}
+              <Panel title="Clipboard" collapsible defaultOpen={false} icon={<Clipboard size={16} />}>
+                <div className="inspector-actions">
+                  <button className="command btn btn-secondary" title="Copy the selected token or drawing" onClick={copySelection} disabled={!selected}><Copy size={16} /> Copy</button>
+                  <button className="command btn btn-secondary" title="Paste the copied token or drawing" onClick={pasteSelection} disabled={!clipboard}><Clipboard size={16} /> Paste</button>
+                </div>
+              </Panel>
             </div>
           )}
 
           {activeSidebarTab === 'journal' && (
-            <div className="sidebar-tab-panel">
-
-        <Panel title="Add Tokens" icon={<Plus size={16} />}>
-          <p className="empty-note">Use the Place Token tool (T) and click a cell — you'll be asked to create a new token or pick one from the library.</p>
-          {tokenGridError && <p className="form-error">{tokenGridError}</p>}
-        </Panel>
-
-        {selectedToken && (
-          <Panel title="Selected Token" icon={<MousePointer2 size={16} />}>
-            <label>
-              Label
-              <input value={selectedToken.label} onChange={(event) => updateToken(selectedToken.id, { label: event.target.value })} />
-            </label>
-            <div className="split">
-              <label>
-                Color
-                <input type="color" value={selectedToken.color} onChange={(event) => updateToken(selectedToken.id, { color: event.target.value })} />
-              </label>
-              <label>
-              Size
-                <input type="number" min="1" max="6" value={selectedToken.tokenKind === 'hex50' ? 1 : selectedToken.size} onChange={(event) => updateToken(selectedToken.id, { size: Number(event.target.value) })} disabled={selectedToken.tokenKind === 'vehicle' || selectedToken.tokenKind === 'hex50'} />
-              </label>
-            </div>
-            {selectedToken.tokenKind === 'hex50' && <p className="empty-note">50 ft hex token · occupies one hex cell</p>}
-            {selectedToken.tokenKind === 'vehicle' && (
-              <div className="vehicle-editor">
-                <div className="split">
+            <div id="inspector-panel-journal" role="tabpanel" aria-labelledby="inspector-tab-journal">
+              {selectedToken && (
+                <section className="inspector-section inspector-token" aria-label="Selected token">
+                  <header className="inspector-token-header">
+                    <TokenAvatar label={selectedToken.label} color={selectedTokenColor}
+                      image={selectedToken.thumbnail || selectedToken.image || selectedToken.vehicle?.backgroundImage}
+                      layer={selectedToken.layer} hidden={!selectedToken.visible} />
+                    <div>
+                      <h2>{selectedToken.label || 'Unnamed token'}</h2>
+                      <p>Selected token · {layerLabel(selectedToken.layer)} layer</p>
+                    </div>
+                    <button type="button" className="btn btn-icon btn-sm" aria-label="Duplicate token" title="Duplicate token (Ctrl+D)" onClick={() => duplicateSelection()}><Copy size={16} /></button>
+                  </header>
                   <label>
-                    Grid width
-                    <input type="number" min="1" max="30" value={selectedToken.vehicle?.width || 1} onChange={(event) => updateToken(selectedToken.id, { vehicle: { ...(selectedToken.vehicle || {}), width: Number(event.target.value) } })} />
+                    Label
+                    <input value={selectedToken.label ?? ''} onChange={(event) => updateToken(selectedToken.id, { label: event.target.value })} />
                   </label>
-                  <label>
-                    Grid height
-                    <input type="number" min="1" max="30" value={selectedToken.vehicle?.height || 1} onChange={(event) => updateToken(selectedToken.id, { vehicle: { ...(selectedToken.vehicle || {}), height: Number(event.target.value) } })} />
+                  <div className="split">
+                    <label>
+                      Color
+                      <span className="field inspector-color">
+                        <input type="color" value={selectedTokenColor} onChange={(event) => updateToken(selectedToken.id, { color: event.target.value })} />
+                        <span aria-hidden="true">{selectedTokenColor.toUpperCase()}</span>
+                      </span>
+                    </label>
+                    <label>
+                      Size
+                      <span className="field">
+                        <input type="number" min="1" max="6" value={selectedToken.tokenKind === 'hex50' ? 1 : Number(selectedToken.size) || 1} onChange={(event) => updateToken(selectedToken.id, { size: Number(event.target.value) })} disabled={selectedToken.tokenKind === 'vehicle' || selectedToken.tokenKind === 'hex50'} />
+                        <span className="field-unit" aria-hidden="true">cells</span>
+                      </span>
+                    </label>
+                  </div>
+                  <TokenLightingFields board={board} token={selectedToken} onUpdate={(patch) => updateToken(selectedToken.id, patch)} />
+                  {selectedToken.tokenKind === 'hex50' && <p className="empty-note">50 ft hex token · occupies one hex cell</p>}
+                  {selectedToken.tokenKind === 'vehicle' && (
+                    <div className="vehicle-editor">
+                      <div className="split">
+                        <label>
+                          Grid width
+                          <input type="number" min="1" max="30" value={selectedToken.vehicle?.width || 1} onChange={(event) => updateToken(selectedToken.id, { vehicle: { ...(selectedToken.vehicle || {}), width: Number(event.target.value) } })} />
+                        </label>
+                        <label>
+                          Grid height
+                          <input type="number" min="1" max="30" value={selectedToken.vehicle?.height || 1} onChange={(event) => updateToken(selectedToken.id, { vehicle: { ...(selectedToken.vehicle || {}), height: Number(event.target.value) } })} />
+                        </label>
+                      </div>
+                      <button className="command btn btn-secondary" title="Rotate this vehicle token 90 degrees" onClick={() => updateToken(selectedToken.id, { vehicle: { ...(selectedToken.vehicle || {}), rotation: (((selectedToken.vehicle?.rotation || 0) + 90) % 360) } })}>
+                        <RotateCw size={16} /> Rotate {selectedToken.vehicle?.rotation || 0} degrees
+                      </button>
+                      <label>
+                        Image scale
+                        <Slider min="0.25" max="4" step="0.05" value={selectedToken.vehicle?.imageScale || 1} onChange={(event) => updateVehicleImage(selectedToken.id, { imageScale: Number(event.target.value) })} />
+                      </label>
+                      <label>
+                        Scale value
+                        <input type="number" min="0.25" max="4" step="0.05" value={selectedToken.vehicle?.imageScale || 1} onChange={(event) => updateVehicleImage(selectedToken.id, { imageScale: Number(event.target.value) })} />
+                      </label>
+                      <div className="inspector-actions">
+                        <button className="command btn btn-secondary" aria-pressed={vehicleImageAdjustTokenId === selectedToken.id} title="Drag this vehicle on the board to reposition its image" onClick={() => setVehicleImageAdjustTokenId((id) => id === selectedToken.id ? null : selectedToken.id)}>
+                          <MousePointer2 size={16} /> {vehicleImageAdjustTokenId === selectedToken.id ? 'Done adjusting' : 'Adjust image'}
+                        </button>
+                        <button className="command btn btn-secondary" title="Reset this vehicle image position and scale" onClick={() => updateVehicleImage(selectedToken.id, { imageOffsetX: 0, imageOffsetY: 0, imageScale: 1 })}>
+                          Reset image
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  <label className="inspector-file-button btn btn-secondary btn-sm">
+                    <Image size={16} />
+                    {isUploadingAsset ? 'Uploading image...' : selectedToken.tokenKind === 'vehicle' ? 'Vehicle background' : selectedToken.tokenKind === 'hex50' ? '50 ft token image' : 'Token image'}
+                    <input type="file" accept="image/*" onChange={(event) => uploadAssetForUse(event, 'token', useAssetForSelectedToken)} />
                   </label>
-                </div>
-                <button className="command btn btn-secondary" title="Rotate this vehicle token 90 degrees" onClick={() => updateToken(selectedToken.id, { vehicle: { ...(selectedToken.vehicle || {}), rotation: (((selectedToken.vehicle?.rotation || 0) + 90) % 360) } })}>
-                  <RotateCw size={16} /> Rotate {selectedToken.vehicle?.rotation || 0} degrees
-                </button>
-                <label>
-                  Image scale
-                  <Slider min="0.25" max="4" step="0.05" value={selectedToken.vehicle?.imageScale || 1} onChange={(event) => updateVehicleImage(selectedToken.id, { imageScale: Number(event.target.value) })} />
-                </label>
-                <label>
-                  Scale value
-                  <input type="number" min="0.25" max="4" step="0.05" value={selectedToken.vehicle?.imageScale || 1} onChange={(event) => updateVehicleImage(selectedToken.id, { imageScale: Number(event.target.value) })} />
-                </label>
-                <div className="shortcut-row">
-                  <button className="command btn btn-secondary" aria-pressed={vehicleImageAdjustTokenId === selectedToken.id} title="Drag this vehicle on the board to reposition its image" onClick={() => setVehicleImageAdjustTokenId((id) => id === selectedToken.id ? null : selectedToken.id)}>
-                    <MousePointer2 size={16} /> {vehicleImageAdjustTokenId === selectedToken.id ? 'Done adjusting' : 'Adjust image'}
+                  {imageAssets.length > 0 && (
+                    <details className="asset-picker">
+                      <summary>Pick image from project assets</summary>
+                      <div className="asset-picker-grid">
+                        {imageAssets.map((asset) => (
+                          <button key={asset.id} title={`Use ${asset.name} for this token`} onClick={() => useAssetForSelectedToken(asset)}>
+                            <img decoding="async" loading="lazy" src={asset.thumbnail || asset.path} onError={(event) => { if (event.currentTarget.getAttribute('src') !== asset.path) event.currentTarget.src = asset.path; }} alt="" />
+                            <span>{asset.name}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </details>
+                  )}
+                </section>
+              )}
+
+              <section className="inspector-item-list">
+                <h2>
+                  <button type="button" aria-expanded={tokensExpanded} aria-controls="inspector-token-list" onClick={() => setTokensExpanded(!tokensExpanded)}>
+                    Tokens on this board <span>{board.tokens.length}</span>
                   </button>
-                  <button className="command btn btn-secondary" title="Reset this vehicle image position and scale" onClick={() => updateVehicleImage(selectedToken.id, { imageOffsetX: 0, imageOffsetY: 0, imageScale: 1 })}>
-                    Reset image
-                  </button>
-                </div>
-              </div>
-            )}
-            <label className="file-button btn btn-secondary">
-              <Image size={16} />
-              {isUploadingAsset ? 'Uploading image...' : selectedToken.tokenKind === 'vehicle' ? 'Vehicle background' : selectedToken.tokenKind === 'hex50' ? '50 ft token image' : 'Token image'}
-              <input type="file" accept="image/*" onChange={(event) => uploadAssetForUse(event, 'token', useAssetForSelectedToken)} />
-            </label>
-            {imageAssets.length > 0 && (
-              <details className="asset-picker">
-                <summary>Pick image from project assets</summary>
-                <div className="asset-picker-grid">
-                  {imageAssets.map((asset) => (
-                    <button key={asset.id} title={`Use ${asset.name} for this token`} onClick={() => useAssetForSelectedToken(asset)}>
-                      <img decoding="async" loading="lazy" src={asset.thumbnail || asset.path} onError={(event) => { if (event.currentTarget.getAttribute('src') !== asset.path) event.currentTarget.src = asset.path; }} alt="" />
-                      <span>{asset.name}</span>
-                    </button>
+                </h2>
+                <div id="inspector-token-list" hidden={!tokensExpanded}>
+                  {tokensExpanded && board.tokens.map((token) => (
+                    <InspectorItemRow key={token.id} id={token.id} type="token" name={token.label} color={token.color}
+                      layer={token.layer} visible={Boolean(token.visible)} selected={selectedToken?.id === token.id} onAction={onRowAction} />
                   ))}
                 </div>
-              </details>
-            )}
-            <TokenLightingFields board={board} token={selectedToken} onUpdate={(patch) => updateToken(selectedToken.id, patch)} />
-            <div className="shortcut-row">
-              <button className="command btn" title="Duplicate the selected token" onClick={() => duplicateSelection()}><Copy size={16} /> Duplicate</button>
-              <button className="command btn btn-danger" title="Delete the selected token" onClick={() => deleteSelection()}><Trash2 size={16} /> Delete</button>
-            </div>
-          </Panel>
-        )}
+              </section>
 
-        <Panel title="Token Library" icon={<Library size={16} />}>
-          <button className="command btn btn-secondary" title="Open the project-wide token library" onClick={() => setLibraryMode('manage')}>
-            <Library size={16} /> Open token library ({tokenLibrary.length})
-          </button>
-        </Panel>
-
-        <Panel title="Drawing" icon={<Brush size={16} />}>
-          <div className="split">
-            <label>
-              Color
-              <input type="color" value={drawColor} onChange={(event) => setDrawColor(event.target.value)} />
-            </label>
-            <label>
-              Layer
-              <select value={drawLayer} onChange={(event) => setDrawLayer(event.target.value)}>
-                <option value="player">Player</option>
-                <option value="dm">DM</option>
-              </select>
-            </label>
-          </div>
-          {selectedDrawing && (
-            <div className="selection-editor">
-              <strong>Selected drawing</strong>
-              <div className="split">
-                <label>
-                  Color
-                  <input type="color" value={selectedDrawing.color} onChange={(event) => updateDrawing(selectedDrawing.id, { color: event.target.value })} />
-                </label>
-                <label>
-                  Layer
-                  <select value={selectedDrawing.layer} onChange={(event) => updateDrawing(selectedDrawing.id, { layer: event.target.value })}>
-                    <option value="player">Player</option>
-                    <option value="dm">DM</option>
-                  </select>
-                </label>
-              </div>
-              <button className="command btn btn-secondary" onClick={() => updateDrawing(selectedDrawing.id, { visible: !selectedDrawing.visible })}>
-                {selectedDrawing.visible ? <Eye size={16} /> : <EyeOff size={16} />} {selectedDrawing.visible ? 'Hide drawing' : 'Reveal drawing'}
-              </button>
-            </div>
-          )}
-        </Panel>
-
-        <Panel title="Tokens" icon={<Layers size={16} />}>
-          <button className="list-toggle btn btn-secondary" aria-expanded={tokensExpanded} title="Show or hide the token list" onClick={() => setTokensExpanded((expanded) => !expanded)}>
-            {tokensExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />} {tokensExpanded ? 'Hide tokens' : `Show tokens (${board.tokens.length})`}
-          </button>
-          {tokensExpanded && (
-            <div className="asset-list">
-              {board.tokens.map((token) => (
-                <div className="asset-row token-row" key={token.id}>
-                  <span className="swatch" style={{ background: token.color }} />
-                  <input value={token.label} onChange={(event) => updateToken(token.id, { label: event.target.value })} onFocus={() => selectTarget({ type: 'token', id: token.id })} />
-                  <button className="btn btn-icon" title="Toggle token visibility" onClick={() => updateToken(token.id, { visible: !token.visible })}>
-                    {token.visible ? <Eye size={15} /> : <EyeOff size={15} />}
+              <section className="inspector-item-list">
+                <h2>
+                  <button type="button" aria-expanded={drawingsExpanded} aria-controls="inspector-drawing-list" onClick={() => setDrawingsExpanded(!drawingsExpanded)}>
+                    Drawings <span>{board.drawings.length}</span>
                   </button>
-                  <select value={token.layer} onChange={(event) => updateToken(token.id, { layer: event.target.value })}>
-                    <option value="player">Player</option>
-                    <option value="dm">DM</option>
-                  </select>
-                  <button className="btn btn-icon btn-danger" title="Delete token" onClick={() => deleteSelection({ type: 'token', id: token.id })}><Trash2 size={15} /></button>
+                </h2>
+                <div id="inspector-drawing-list" hidden={!drawingsExpanded}>
+                  {drawingsExpanded && board.drawings.map((drawing, index) => (
+                    <InspectorItemRow key={drawing.id} id={drawing.id} type="drawing" color={drawing.color}
+                      name={`${drawing.type === 'measurement' ? 'Measurement' : drawing.type === 'path' ? 'Freehand' : drawing.shape || 'Shape'} ${index + 1}`}
+                      layer={drawing.layer} visible={drawing.visible !== false} selected={selectedDrawing?.id === drawing.id} onAction={onRowAction} />
+                  ))}
                 </div>
-              ))}
-            </div>
-          )}
-        </Panel>
+              </section>
 
-        <Panel title="Drawings" icon={<Brush size={16} />}>
-          <button className="list-toggle btn btn-secondary" aria-expanded={drawingsExpanded} title="Show or hide the drawing list" onClick={() => setDrawingsExpanded((expanded) => !expanded)}>
-            {drawingsExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />} {drawingsExpanded ? 'Hide drawings' : `Show drawings (${board.drawings.length})`}
-          </button>
-          {drawingsExpanded && (
-            <div className="asset-list">
-              {board.drawings.map((drawing, index) => (
-                <div className="asset-row drawing-row" key={drawing.id}>
-                  <span className="swatch square-swatch" style={{ background: drawing.color }} />
-                  <button className="field" type="button" title="Select drawing" onClick={() => selectTarget({ type: 'drawing', id: drawing.id })}>
-                    {drawing.type === 'measurement' ? 'Measurement' : drawing.type === 'path' ? 'Freehand' : drawing.shape || 'Shape'} {index + 1}
-                  </button>
-                  <button className="btn btn-icon" title="Toggle drawing visibility" onClick={() => updateDrawing(drawing.id, { visible: drawing.visible === false })}>
-                    {drawing.visible === false ? <EyeOff size={15} /> : <Eye size={15} />}
-                  </button>
-                  <select value={drawing.layer} onChange={(event) => updateDrawing(drawing.id, { layer: event.target.value })}>
-                    <option value="player">Player</option>
-                    <option value="dm">DM</option>
-                  </select>
-                  <button className="btn btn-icon btn-danger" title="Delete drawing" onClick={() => deleteSelection({ type: 'drawing', id: drawing.id })}><Trash2 size={15} /></button>
+              {tokenGridError && <p className="form-error inspector-message">{tokenGridError}</p>}
+              <Panel title="Add tokens" collapsible defaultOpen={false} icon={<Plus size={16} />}>
+                <p className="empty-note">Use the Place Token tool (T) and click a cell — you'll be asked to create a new token or pick one from the library.</p>
+              </Panel>
+
+              <Panel title="Token library" collapsible icon={<Library size={16} />}>
+                <button className="command btn btn-secondary" title="Open the project-wide token library" onClick={() => setLibraryMode('manage')}>
+                  <Library size={16} /> Open token library ({tokenLibrary.length})
+                </button>
+              </Panel>
+
+              <Panel title="Drawing" collapsible defaultOpen={!selectedToken || Boolean(selectedDrawing)} revealKey={selectedDrawing?.id} icon={<Brush size={16} />}>
+                <div className="split">
+                  <label>
+                    Color
+                    <input type="color" value={drawColor} onChange={(event) => setDrawColor(event.target.value)} />
+                  </label>
+                  <label>
+                    Layer
+                    <select value={drawLayer} onChange={(event) => setDrawLayer(event.target.value)}>
+                      <option value="player">Player</option>
+                      <option value="dm">DM</option>
+                    </select>
+                  </label>
                 </div>
-              ))}
-            </div>
-          )}
-        </Panel>
+                {selectedDrawing && (
+                  <div className="selection-editor">
+                    <strong>Selected drawing</strong>
+                    <div className="split">
+                      <label>
+                        Color
+                        <input type="color" value={selectedDrawing.color} onChange={(event) => updateDrawing(selectedDrawing.id, { color: event.target.value })} />
+                      </label>
+                      <label>
+                        Layer
+                        <select value={selectedDrawing.layer} onChange={(event) => updateDrawing(selectedDrawing.id, { layer: event.target.value })}>
+                          <option value="player">Player</option>
+                          <option value="dm">DM</option>
+                        </select>
+                      </label>
+                    </div>
+                    <button className="command btn btn-secondary" onClick={() => updateDrawing(selectedDrawing.id, { visible: !selectedDrawing.visible })}>
+                      {selectedDrawing.visible ? <Eye size={16} /> : <EyeOff size={16} />} {selectedDrawing.visible ? 'Hide drawing' : 'Reveal drawing'}
+                    </button>
+                  </div>
+                )}
+              </Panel>
             </div>
           )}
 
           {activeSidebarTab === 'soundboard' && (
-            <div className="sidebar-tab-panel">
+            <div id="inspector-panel-soundboard" role="tabpanel" aria-labelledby="inspector-tab-soundboard">
               <Panel title="Soundboard" icon={<Music size={16} />}>
                 {audioAssets.length > 0 ? (
                   <div className="soundboard-list">
@@ -1463,6 +1505,11 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
             </div>
           )}
         </div>
+        {tokenFooter && (
+          <footer className="inspector-footer">
+            <button className="btn btn-secondary btn-danger" onClick={() => deleteSelection()}><Trash2 size={16} /> Delete</button>
+          </footer>
+        )}
       </aside>
       </div>
 
