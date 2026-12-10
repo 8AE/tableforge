@@ -117,3 +117,35 @@ test('a minimal board token opens in the inspector and saves label edits', async
     await request.delete(`/api/projects/${project.id}`);
   }
 });
+
+test('selecting a drawing opens the Drawing panel even after it mounted collapsed', async ({ page, request }) => {
+  const project = makeProject('Drawing panel campaign');
+  const board = project.state.boards[0];
+  const token = board.tokens[0];
+  board.drawings = [{ id: 'sketch', type: 'path', color: '#36d399', layer: 'player', visible: true, points: [{ x: 2, y: 14 }, { x: 4, y: 15 }, { x: 6, y: 14 }] }];
+  expect((await request.post('/api/projects', { data: project })).status()).toBe(201);
+  try {
+    await page.goto('/');
+    await page.getByRole('button', { name: project.name, exact: true }).click();
+    const inspector = page.getByRole('complementary', { name: 'Board inspector' });
+    const tabs = inspector.getByRole('tablist');
+
+    await page.locator('.board-gm').getByRole('button', { name: token.label, exact: true }).click();
+    await expect(inspector.getByRole('region', { name: 'Selected token' })).toBeVisible();
+    await tabs.getByRole('tab', { name: 'Assets' }).click();
+    await tabs.getByRole('tab', { name: 'Board items' }).click();
+    const drawingPanel = inspector.getByRole('button', { name: 'Drawing', exact: true });
+    await expect(drawingPanel).toHaveAttribute('aria-expanded', 'false');
+
+    await inspector.locator('#inspector-drawing-list').getByRole('button', { name: 'Freehand 1', exact: true }).click();
+    await expect(drawingPanel).toHaveAttribute('aria-expanded', 'true');
+    await expect(inspector.getByText('Selected drawing', { exact: true })).toBeVisible();
+    await expect(inspector.getByRole('button', { name: 'Hide drawing' })).toBeVisible();
+
+    // The user can still collapse it while the drawing stays selected.
+    await drawingPanel.click();
+    await expect(drawingPanel).toHaveAttribute('aria-expanded', 'false');
+  } finally {
+    await request.delete(`/api/projects/${project.id}`);
+  }
+});
