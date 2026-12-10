@@ -3,9 +3,11 @@ import { BoardCanvas } from './BoardCanvas';
 import { Expand, Hand, RotateCcw, RotateCw, Shrink } from 'lucide-react';
 import { boardGridLabel, getBoard, updateActiveBoard } from '../lib/board';
 import { boardPlayers, nameKey } from '../lib/lighting5e';
+import { useSettings } from '../hooks/useSettings';
 
 export function PlayerViewer({ state, projectId, reportPlayerBoard, updateProjectState }) {
   const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
+  const { settings } = useSettings({ poll: true });
   const [showNavigation, setShowNavigation] = useState(true);
   const [rotation, setRotation] = useState(0);
   // Which player this screen belongs to (?player=Name). Only matters when the
@@ -25,6 +27,27 @@ export function PlayerViewer({ state, projectId, reportPlayerBoard, updateProjec
     document.addEventListener('fullscreenchange', onFullscreen);
     return () => document.removeEventListener('fullscreenchange', onFullscreen);
   }, []);
+
+  // Start in full screen: try at once, which some hosts allow, and otherwise on the first
+  // click or key press on the board, since browsers only grant it after one.
+  const { startFullScreen } = settings;
+  useEffect(() => {
+    if (!startFullScreen || document.fullscreenElement) return undefined;
+    const enter = () => document.documentElement.requestFullscreen?.().catch(() => {});
+    enter();
+    const arm = (event) => {
+      if (document.fullscreenElement || event.target.closest?.('button, a, input, select, textarea')) return;
+      enter();
+      stop();
+    };
+    const stop = () => {
+      window.removeEventListener('click', arm, true);
+      window.removeEventListener('keydown', arm, true);
+    };
+    window.addEventListener('click', arm, true);
+    window.addEventListener('keydown', arm, true);
+    return stop;
+  }, [startFullScreen]);
 
   const board = state ? getBoard(state, state.playerBoardId) : null;
   const shownBoardId = board?.id || null;
@@ -60,7 +83,7 @@ export function PlayerViewer({ state, projectId, reportPlayerBoard, updateProjec
   };
 
   return (
-    <section className={`player-screen ${isFullscreen ? 'fullscreen-active' : ''}`}>
+    <section className={`player-screen ${isFullscreen ? 'fullscreen-active' : ''}`} data-tv-text={settings.tvTextSize}>
       <header className="player-controls player-hud">
         <div className="board-title-button player-pill">
           <strong>{board.name}</strong>

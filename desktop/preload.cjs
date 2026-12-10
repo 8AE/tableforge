@@ -5,6 +5,10 @@ const UPDATE_STATE_CHANNEL = 'tableforge:updates:state';
 contextBridge.exposeInMainWorld('tableforgeDesktop', {
   platform: process.platform,
   isDesktop: true,
+  theme: {
+    get: () => ipcRenderer.invoke('tableforge:theme:get'),
+    set: (preference) => ipcRenderer.invoke('tableforge:theme:set', preference),
+  },
   updates: {
     getState: () => ipcRenderer.invoke('tableforge:updates:get'),
     check: () => ipcRenderer.invoke('tableforge:updates:check'),

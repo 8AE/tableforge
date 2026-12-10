@@ -7,7 +7,7 @@ const css = read('../src/playerView.css');
 const styles = read('../src/styles.css');
 const { shared, light, dark } = JSON.parse(read('../src/theme/tokens.json'));
 // Board-local variables the canvas or the overlay mapping sets.
-const local = /^(?:ov-[\w-]+|zoom|token-size|tile|authored-grid-(?:color|width)|lighting-darkness)$/;
+const local = /^(?:ov-[\w-]+|zoom|token-size|tile|authored-grid-(?:color|width)|lighting-darkness|tv-text)$/;
 const start = styles.indexOf('/* Player view (the table TV).');
 const mapping = styles.slice(start, styles.indexOf('.board-gm .square-grid-lines', start));
 

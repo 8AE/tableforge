@@ -33,6 +33,8 @@ import { BoardCanvas } from './BoardCanvas';
 import { ToolGrid, toolByKey } from './ToolGrid';
 import { GridSettings } from './GridSettings';
 import { KeyboardShortcutsDialog } from './KeyboardShortcutsDialog';
+import { SettingsScreen } from './SettingsScreen';
+import { useSettings } from '../hooks/useSettings';
 import { DecimalInput } from './DecimalInput';
 import { Dialog, DialogHeader } from './Dialog';
 import { FiveEToolsMapImporter } from './FiveEToolsMapImporter';
@@ -73,6 +75,8 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
   const [drawingsExpanded, setDrawingsExpanded] = useState(true);
   const [activeSidebarTab, setActiveSidebarTab] = useState('journal');
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const { settings, update: updateSettings, error: settingsError } = useSettings();
   const [isInspectorHidden, setIsInspectorHidden] = useState(() => window.localStorage.getItem('tableforge-inspector-hidden') === 'true');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(() => window.localStorage.getItem('tableforge-project-sidebar-collapsed') === 'true');
   const [sidebarWidth, setSidebarWidth] = useState(() => {
@@ -545,6 +549,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
   };
 
   const selectBoard = (id) => {
+    setIsSettingsOpen(false);
     setState((current) => ({ ...current, activeBoardId: id }), { skipHistory: true });
   };
 
@@ -846,6 +851,8 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
       const mod = event.metaKey || event.ctrlKey;
       const tag = event.target?.tagName?.toLowerCase();
       if (event.defaultPrevented) return;
+      // The board is hidden behind Settings; its keys must not act on it.
+      if (isSettingsOpen && !isShortcutsOpen) return;
       if (event.key === 'Escape') {
         const openMenus = shellRef.current?.querySelectorAll('.project-sidebar details[open]');
         if (openMenus?.length && event.target?.closest?.('.project-sidebar')) {
@@ -931,7 +938,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [board, selected, selectedItems, selectedToken, selectedDrawing, selectedDoor, clipboard, undo, redo, tool, isCreateTokenOpen, libraryMode, mapImportKind, isFiveEToolsMapImportOpen, boardDeleteTarget, isShortcutsOpen]);
+  }, [board, selected, selectedItems, selectedToken, selectedDrawing, selectedDoor, clipboard, undo, redo, tool, isCreateTokenOpen, libraryMode, mapImportKind, isFiveEToolsMapImportOpen, boardDeleteTarget, isShortcutsOpen, isSettingsOpen]);
 
   const assetDrop = useFileDrop(uploadProjectAssets, isUploadingAsset);
 
@@ -943,11 +950,11 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
           <ImportFeedback feedback={assetAttempts.feedback} />
         </div>
       )}
-      <div className={`gm-shell${isInspectorHidden ? ' inspector-hidden' : ''}`} style={sidebarStyle} ref={shellRef}>
+      <div className={`gm-shell${isInspectorHidden ? ' inspector-hidden' : ''}${isSettingsOpen ? ' settings-open' : ''}`} style={sidebarStyle} ref={shellRef}>
         <ProjectSidebar
           name={projects.find((project) => project.id === openProjectId)?.name}
           boards={state.boards}
-          boardId={board.id}
+          boardId={isSettingsOpen ? null : board.id}
           startingBoardId={playerMove.hasPlayers ? null : state.playerBoardId}
           confirmedBoardId={playerMove.confirmedBoardId}
           collapsed={isSidebarCollapsed}
@@ -955,6 +962,8 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
           onHome={leaveProject}
           onLibrary={() => setLibraryMode('manage')}
           onShortcuts={() => setIsShortcutsOpen(true)}
+          onOpenSettings={() => setIsSettingsOpen(true)}
+          settingsOpen={isSettingsOpen}
           addOptions={[
             ['5 ft Square Board', () => addBoard('square-5ft')],
             ['50 ft Hex Board', () => addBoard('hex-50ft')],
@@ -963,7 +972,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
             ['Import from 5e.tools', () => setIsFiveEToolsMapImportOpen(true)],
           ]}
           onSelect={selectBoard}
-          onSettings={openBoardSettings}
+          onSettings={(id) => { setIsSettingsOpen(false); openBoardSettings(id); }}
           onDuplicate={duplicateBoard}
           onDelete={requestDeleteBoard}
           onPublish={playerMove.movePlayers}
@@ -1551,6 +1560,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
           </footer>
         )}
       </aside>
+      {isSettingsOpen && <SettingsScreen settings={settings} onChange={updateSettings} error={settingsError} />}
       </div>
 
       {isShortcutsOpen && <KeyboardShortcutsDialog onClose={() => setIsShortcutsOpen(false)} />}

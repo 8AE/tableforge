@@ -6,6 +6,8 @@ import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDockIconManager } from './dockIcon.js';
+import { failurePage, splashPage, windowBackground } from './pages.js';
+import { loadThemePreference, normalizeThemePreference, saveThemePreference } from './themePreference.js';
 import {
   LAUNCH_CHECK_DELAY_MS,
   checkFromMenu,
@@ -43,6 +45,10 @@ function getServerCwd() {
   return app.isPackaged ? process.resourcesPath : appRoot;
 }
 
+function getThemeFile() {
+  return path.join(app.getPath('userData'), 'theme.json');
+}
+
 function getDataDir() {
   return path.join(app.getPath('userData'), 'data');
 }
@@ -54,7 +60,7 @@ function createWindow() {
     minWidth: 1024,
     minHeight: 720,
     show: false,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#212121' : '#FFFFFF',
+    backgroundColor: windowBackground(nativeTheme.shouldUseDarkColors),
     title: 'Tableforge',
     webPreferences: {
       contextIsolation: true,
@@ -84,39 +90,7 @@ function createWindow() {
 }
 
 function loadSplash() {
-  const html = encodeURIComponent(`
-    <!doctype html>
-    <html>
-      <head>
-        <meta charset="utf-8" />
-        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';" />
-        <title>Starting Tableforge</title>
-        <style>
-          :root { color-scheme: light dark; font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
-          body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #FFFFFF; color: #0D0D0D; }
-          main { width: min(420px, calc(100vw - 48px)); }
-          h1 { margin: 0 0 12px; font-size: 28px; }
-          p { margin: 0; color: #5D5D5D; line-height: 1.5; }
-          .bar { height: 4px; margin-top: 24px; overflow: hidden; border-radius: 999px; background: #E5E5E5; }
-          @media (prefers-color-scheme: dark) {
-            body { background: #212121; color: #ECECEC; }
-            p { color: #B4B4B4; }
-            .bar { background: #383838; }
-          }
-          .bar::before { content: ""; display: block; width: 45%; height: 100%; border-radius: inherit; background: #74b9ff; animation: load 1.2s ease-in-out infinite; }
-          @keyframes load { 0% { transform: translateX(-120%); } 100% { transform: translateX(240%); } }
-        </style>
-      </head>
-      <body>
-        <main>
-          <h1>Starting Tableforge</h1>
-          <p>Launching the local server and preparing your desktop workspace.</p>
-          <div class="bar" aria-hidden="true"></div>
-        </main>
-      </body>
-    </html>
-  `);
-  mainWindow.loadURL(`data:text/html;charset=utf-8,${html}`);
+  mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(splashPage(nativeTheme.shouldUseDarkColors))}`);
 }
 
 function findFreePort(startPort) {
@@ -313,6 +287,21 @@ function registerUpdateIpc() {
   ipcMain.handle('tableforge:updates:open-release', guard(() => { updates?.openReleasePage(); return true; }));
 }
 
+// Settings > Appearance. nativeTheme.themeSource makes prefers-color-scheme in every
+// window follow the choice, so the app, its first paint, the splash and the failure
+// page all agree, and the choice survives a changed server port.
+function registerThemeIpc() {
+  ipcMain.handle('tableforge:theme:get', (event) => (isTrustedSender(event) ? nativeTheme.themeSource : null));
+  ipcMain.handle('tableforge:theme:set', (event, preference) => {
+    if (!isTrustedSender(event)) return null;
+    const next = normalizeThemePreference(preference);
+    nativeTheme.themeSource = next;
+    saveThemePreference(getThemeFile(), next);
+    mainWindow?.setBackgroundColor(windowBackground(nativeTheme.shouldUseDarkColors));
+    return next;
+  });
+}
+
 function checkForUpdatesFromMenu() {
   checkFromMenu({
     ready: updatesReady,
@@ -390,28 +379,7 @@ async function boot() {
     }, LAUNCH_CHECK_DELAY_MS);
   } catch (error) {
     console.error(error);
-    await mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(`
-      <!doctype html>
-      <html>
-        <head>
-          <meta charset="utf-8" />
-          <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';" />
-          <title>Tableforge failed to start</title>
-          <style>
-            body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #101418; color: #f5f7fb; font-family: system-ui, sans-serif; }
-            main { width: min(560px, calc(100vw - 48px)); }
-            pre { white-space: pre-wrap; color: #ffb4b4; }
-          </style>
-        </head>
-        <body>
-          <main>
-            <h1>Tableforge failed to start</h1>
-            <p>The local server did not become available.</p>
-            <pre>${String(error.stack || error.message || error).replace(/[<>&]/g, (char) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' })[char])}</pre>
-          </main>
-        </body>
-      </html>
-    `)}`);
+    await mainWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(failurePage(error, nativeTheme.shouldUseDarkColors))}`);
   }
 }
 
@@ -425,6 +393,8 @@ app.whenReady().then(async () => {
     assetsDir: path.join(__dirname, 'assets'),
     log: (message) => console.error(`[dock] ${message}`),
   }).start();
+  nativeTheme.themeSource = loadThemePreference(getThemeFile());
+  registerThemeIpc();
   registerUpdateIpc();
   // Updates are optional: setup runs beside the launch and a failure (or a slow
   // macOS signature probe) must never delay or stop the app from opening.

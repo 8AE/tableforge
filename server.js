@@ -12,6 +12,7 @@ import unzipper from 'unzipper';
 import { makeProject, normalizeBoard, normalizeLibraryToken } from './src/lib/board.js';
 import { makeFiveEToolsMapBoard, normalizeFiveEToolsBaseUrl } from './src/lib/fiveETools.js';
 import { ImportError } from './src/lib/importErrors.js';
+import { mergeSettings, normalizeSettings } from './src/lib/settings.js';
 import { createPlayerPresence, playerLocationsHeader } from './server/playerPresence.js';
 import { detectImageFormat, fetchRemoteJson, fetchRemoteImage, remoteErrorBody } from './server/remoteContent.js';
 
@@ -22,6 +23,7 @@ const host = process.env.HOST || '0.0.0.0';
 const dataDir = process.env.TABLEFORGE_DATA_DIR || path.join(__dirname, 'data');
 const legacyDataFile = path.join(dataDir, 'projects.json');
 const openProjectFile = path.join(dataDir, 'open-project.json');
+const settingsFile = path.join(dataDir, 'settings.json');
 const imageExtensions = new Set(['.png', '.jpg', '.jpeg', '.webp']);
 const audioExtensions = new Set(['.mp3', '.wav']);
 const videoExtensions = new Set(['.mp4', '.webm', '.mov']);
@@ -659,6 +661,26 @@ app.post('/api/players', (request, response) => {
 
 app.get('/api/players', (_request, response) => {
   response.set('Cache-Control', 'no-store').json({ players: playerPresence.read() });
+});
+
+app.get('/api/settings', async (_request, response, next) => {
+  try {
+    response.json(normalizeSettings(await readJson(settingsFile, null)));
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Only the fields that are sent change, so two windows saving different settings do not undo each other.
+app.put('/api/settings', async (request, response, next) => {
+  try {
+    const body = request.body && typeof request.body === 'object' ? request.body : {};
+    const merged = mergeSettings(await readJson(settingsFile, null), body);
+    await writeJsonAtomic(settingsFile, merged);
+    response.json(merged);
+  } catch (error) {
+    next(error);
+  }
 });
 
 app.get('/api/projects', async (request, response) => {
