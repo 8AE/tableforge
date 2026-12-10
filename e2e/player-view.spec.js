@@ -170,8 +170,9 @@ test('walls keep a constant screen width at any zoom, with a contrasting halo', 
   const row = await wallRow(page);
   const first = row.findIndex((lum) => lum < 40);
   const last = row.length - 1 - [...row].reverse().findIndex((lum) => lum < 40);
-  expect(row[first - 1]).toBeGreaterThan(row[0] + 10);
-  expect(row[last + 1]).toBeGreaterThan(row[row.length - 1] + 10);
+  // The halo is 1.5px a side, so take the brighter of the two pixels beside each edge (one is antialiased).
+  expect(Math.max(row[first - 1], row[first - 2])).toBeGreaterThan(row[0] + 10);
+  expect(Math.max(row[last + 1], row[last + 2])).toBeGreaterThan(row[row.length - 1] + 10);
 });
 
 test('the player view follows the OS theme live', async ({ page, request }) => {
