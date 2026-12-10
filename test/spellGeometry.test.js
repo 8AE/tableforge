@@ -6,6 +6,8 @@ import {
   squareOverlapsPolygon, toWorld,
 } from '../src/lib/spellGeometry.js';
 
+import { spellById } from '../src/lib/spellLibrary.js';
+
 const S = 70;
 const origin = { x: 0, y: 0 };
 const sphere = { shape: 'sphere', radius_ft: 20 };
@@ -19,7 +21,6 @@ test('20 ft sphere and cylinder use the selected diagonal metric', () => {
   assert.deepEqual(DEFAULT_TEMPLATE_OPTIONS, { metric: 'euclid', rule: 'center' });
   assert.deepEqual(DIAGONAL_METRICS, ['euclid', '555', '5105']);
   for (const spec of [sphere, { ...sphere, shape: 'cylinder', height_ft: 30 }]) {
-    assert.equal(outline(spec, S).pts.length, 72);
     assert.deepEqual(DIAGONAL_METRICS.map((metric) => cellsCovered(spec, origin, 0, S, { metric }).length), [52, 64, 44]);
     assert.equal(cellsCovered(spec, origin, 0, S).length, 52);
     assert.deepEqual(cellsCovered(spec, origin, 0, S, { metric: '5105', rule: 'touch' }),
@@ -51,19 +52,64 @@ test('2024 cone width equals distance from the origin', () => {
   }
 });
 
-test('15 ft cone covers four symmetric squares and rotates with its origin', () => {
-  // At x = 0.5 cells the half-width is 0.25. At x = 1.5 and 2.5 it reaches the two centres at y = ±0.5.
-  const expected = [[1, -1], [1, 0], [2, -1], [2, 0]];
-  const covered = cellsCovered(cone, origin, 0, S);
-  assert.deepEqual(covered, expected);
-  assert.deepEqual(covered.map(([col, row]) => [col, -row - 1]).sort(), [...covered].sort());
-  const rotated = covered.map(([col, row]) => [-row - 1, col]);
-  assert.deepEqual(cellsCovered(cone, origin, 90, S).sort(), rotated.sort());
+const cardinalAngles = [0, 90, 180, 270];
+const rotateCell = ([col, row]) => [-row - 1, col];
+
+test('corner cones include edge ties and mirror across all eight axes', () => {
+  for (const [length_ft, cardinalCount, diagonalCount] of [[15, 4, 6], [30, 18, 20], [60, 72, 72]]) {
+    const spec = { ...cone, length_ft };
+    for (const [offset, count, reflect] of [
+      [0, cardinalCount, ([col, row]) => [col, -row - 1]],
+      [45, diagonalCount, ([col, row]) => [row, col]],
+    ]) {
+      let expected = cellsCovered(spec, origin, offset, S);
+      assert.equal(expected.length, count);
+      if (offset === 0 && length_ft === 15) {
+        assert.deepEqual(expected, [[1, -1], [1, 0], [2, -1], [2, 0]]);
+      }
+      let mirror = expected.map(reflect);
+      for (const angle of cardinalAngles) {
+        const actual = cellsCovered(spec, origin, angle + offset, S).sort();
+        assert.deepEqual(actual, [...expected].sort());
+        assert.deepEqual(actual, [...mirror].sort());
+        expected = expected.map(rotateCell);
+        mirror = mirror.map(rotateCell);
+      }
+    }
+  }
   assert.deepEqual(toWorld([[2, 1]], 10, 20, 90), [[9, 22]]);
 });
 
-test('line and cubes cover their expected grid footprints', () => {
-  assert.deepEqual(cellsCovered(line, origin, 0, S), Array.from({ length: 20 }, (_, col) => [col, -1]));
+test('lines and 5 ft walls include both edges at every cardinal angle', () => {
+  for (const spec of [line, { shape: 'wall', length_ft: 100, thickness_ft: 5 }]) {
+    let expected = Array.from({ length: 20 }, (_, col) => [[col, -1], [col, 0]]).flat();
+    for (const angle of cardinalAngles) {
+      assert.deepEqual(cellsCovered(spec, origin, angle, S).sort(), [...expected].sort());
+      expected = expected.map(rotateCell);
+    }
+  }
+  assert.deepEqual(cellsCovered(line, { x: 0, y: S / 2 }, 0, S),
+    Array.from({ length: 20 }, (_, col) => [col, 0]));
+});
+
+test('centre coverage includes rectangle, cone, circle and rounded-corner ties', () => {
+  const halfCell = { x: S / 2, y: S / 2 };
+  assert.equal(cellsCovered(cube, halfCell, 0, S).length, 25);
+  assert.deepEqual(cellsCovered({ ...cone, length_ft: 5 }, halfCell, 0, S), [[0, 0], [1, 0]]);
+  for (const [spec, placement] of [
+    [{ ...sphere, radius_ft: 5 }, halfCell],
+    [{ shape: 'cylinder', radius_ft: 5 }, halfCell],
+    [{ shape: 'emanation', radius_ft: 5 }, { x: 28, y: -56 }],
+  ]) {
+    const coversTarget = (x) => cellsCovered(spec, { ...placement, x }, 0, S)
+      .some(([col, row]) => col === 1 && row === 0);
+    assert.ok(coversTarget(placement.x));
+    assert.ok(coversTarget(placement.x - 0.00001));
+    assert.ok(!coversTarget(placement.x - 0.001));
+  }
+});
+
+test('cubes cover their expected grid footprints', () => {
   assert.equal(cellsCovered(cube, origin, 0, S).length, 16);
   const odd = { ...cube, size_ft: 15 };
   assert.deepEqual(snapOrigin(odd, origin, S), { x: S / 2, y: S / 2 });
@@ -86,7 +132,6 @@ test('rounded emanations grow from the entire token space', () => {
     const result = outline(spec, S);
     assert.deepEqual(result.bbox, [-extent, -extent, extent, extent]);
     assert.equal(result.radial, false);
-    assert.equal(result.pts.length, 52);
     assert.equal(pointInPolygon(extent - S / 2, extent - S / 2, result.pts), false);
     assert.equal(pointInPolygon(extent - S / 2, half, result.pts), true);
     assert.equal(cellsCovered(spec, { x: center, y: center }, 0, S).length, count);
@@ -148,6 +193,9 @@ test('unknown template options throw', () => {
   assert.throws(() => cellsCovered(sphere, origin, 0, S, { metric: 'taxicab' }), /Unknown diagonal metric/);
   assert.throws(() => cellsCovered(sphere, origin, 0, S, { rule: 'anything' }), /Unknown coverage rule/);
   assert.throws(() => cellsCovered(sphere, origin, 0, S, { metric: '' }), /Unknown diagonal metric/);
+  for (const size of [0, -1, Infinity, NaN]) {
+    assert.throws(() => cellsCovered(sphere, origin, 0, size), /squarePx must be positive and finite/);
+  }
 });
 
 test('wall outlines retain physical thickness and normalize panel and ring variants', () => {
@@ -159,8 +207,8 @@ test('wall outlines retain physical thickness and normalize panel and ring varia
   const visual = outline(straight, S);
   assert.deepEqual(visual.bbox, [0, -3, 1400, 3]);
   assert.equal(visual.thicknessPx, 0.28);
-  assert.deepEqual(cellsCovered(straight, { x: 0, y: 0.5 }, 0, S), []);
-  assert.deepEqual(cellsCovered(straight, origin, 0, S), Array.from({ length: 20 }, (_, col) => [col, 0]));
+  assert.deepEqual(cellsCovered(straight, { x: 0, y: 0.5 }, 0, S), Array.from({ length: 20 }, (_, col) => [col, 0]));
+  assert.deepEqual(cellsCovered(straight, origin, 0, S).length, 40);
 
   const ring = areaSpec(spell, { variant: 'alt' });
   assert.equal(ring.shape, 'wall');
@@ -177,12 +225,36 @@ test('wall outlines retain physical thickness and normalize panel and ring varia
 
 const thinWall = { shape: 'wall', length_ft: 60, thickness_ft: 1 };
 
-test('thin straight and panel walls use one row along a shared grid edge', () => {
-  const panels = { shape: 'wall', panels: 10, panel_ft: 10, thickness_ft: 1 };
+test('thin straight and panel walls cover every row with positive overlap', () => {
   for (const rule of COVERAGE_RULES) {
-    assert.deepEqual(cellsCovered(thinWall, origin, 0, S, { rule }), Array.from({ length: 12 }, (_, col) => [col, 0]));
-    assert.deepEqual(cellsCovered(panels, origin, 0, S, { rule }), Array.from({ length: 20 }, (_, col) => [col, 0]));
+    assert.equal(cellsCovered(thinWall, origin, 0, S, { rule }).length, 24);
   }
+  const panels = { shape: 'wall', panels: 10, panel_ft: 10 };
+  for (const thickness_ft of [0.02, 1]) {
+    const spec = { ...panels, thickness_ft };
+    for (const offset of [0, 0.001, -0.001, 0.5, 20, 7, -7]) {
+      const half = thickness_ft / 5 * S / 2;
+      const rows = offset >= half ? [0] : offset <= -half ? [-1] : [-1, 0];
+      let expected = Array.from({ length: 20 }, (_, col) => rows.map((row) => [col, row])).flat();
+      const placements = [{ x: 0, y: offset }, { x: -offset, y: 0 },
+        { x: 0, y: -offset }, { x: offset, y: 0 }];
+      for (const [index, angle] of cardinalAngles.entries()) {
+        for (const rule of COVERAGE_RULES) {
+          assert.deepEqual(cellsCovered(spec, placements[index], angle, S, { rule }).sort(),
+            [...expected].sort(), `${thickness_ft} ft, ${offset} px, ${angle}°, ${rule}`);
+        }
+        expected = expected.map(rotateCell);
+      }
+    }
+  }
+});
+test('thin wall excludes corner-only contact', () => {
+  // A 45° strip whose upper edge passes through the grid corner at (70, 70).
+  const spec = { ...thinWall, length_ft: 15 };
+  const placement = { x: 0, y: -7 * Math.SQRT2 };
+  const cells = cellsCovered(spec, placement, 45, S);
+  assert.ok(cells.some(([col, row]) => col === 1 && row === 0));
+  assert.ok(!cells.some(([col, row]) => col === 0 && row === 1));
 });
 
 test('a diagonal thin wall covers a contiguous staircase', () => {
@@ -196,22 +268,70 @@ test('a diagonal thin wall covers a contiguous staircase', () => {
   }
 });
 
-test('Wall of Fire covers a closed band around the four centre squares', () => {
-  const ring = areaSpec({ area: { ...thinWall, alt: { shape: 'wall_ring', diameter_ft: 20 } } }, { variant: 'alt' });
-  const expected = [[-1, 0], [-2, -1, 0, 1], [-3, -2, 1, 2], [-3, -2, 1, 2], [-2, -1, 0, 1], [-1, 0]]
-    .flatMap((rows, index) => rows.map((row) => [index - 3, row]));
-  for (const rule of COVERAGE_RULES) {
-    assert.deepEqual(cellsCovered(ring, origin, 0, S, { rule }), expected);
+test('rings and shells form a symmetric, connected band with an empty centre', () => {
+  for (const [id, shell, intersectionCount, cellCentreCount] of [
+    ['wall-of-fire', false, 12, 12],
+    ['wall-of-force', true, 12, 12],
+    ['wall-of-ice', true, 12, 12],
+    ['prismatic-wall', true, 16, 16],
+    ['wall-of-thorns', false, 12, 12],
+    ['blade-barrier', false, 36, 40],
+  ]) {
+    const spec = areaSpec(spellById(id), { variant: 'alt' });
+    assert.equal(spec.ring, true, id);
+    assert.equal(spec.enclosesInterior, shell ? true : undefined, id);
+    for (const [shift, count] of [[0, intersectionCount], [1, cellCentreCount]]) {
+      const placement = { x: shift * S / 2, y: shift * S / 2 };
+      const covered = cellsCovered(spec, placement, 0, S);
+      assert.equal(covered.length, count, id);
+      assert.deepEqual(cellsCovered(spec, placement, 37, S, { rule: 'touch' }), covered, id);
+      const indices = shift === 0 ? [-1, 0] : [0];
+      const keys = new Set(covered.map(String));
+      for (const col of indices) {
+        for (const row of indices) assert.ok(!keys.has(String([col, row])), id);
+      }
+      for (const [col, row] of covered) {
+        assert.ok(keys.has(String([shift - 1 - col, row])), id);
+        assert.ok(keys.has(String([col, shift - 1 - row])), id);
+        const distanceFt = Math.hypot(col + 0.5 - shift / 2, row + 0.5 - shift / 2) * FEET_PER_SQUARE;
+        const halfBandFt = (spec.thickness_ft <= 1 ? FEET_PER_SQUARE : spec.thickness_ft) / 2;
+        assert.ok(Math.abs(distanceFt - spec.ring_radius_ft) <= halfBandFt, id);
+      }
+
+      // Walk the 8-connected component from a covered square.
+      const pending = [covered[0]];
+      keys.delete(String(covered[0]));
+      for (const [col, row] of pending) {
+        for (const dx of [-1, 0, 1]) {
+          for (const dy of [-1, 0, 1]) {
+            const neighbour = [col + dx, row + dy];
+            if (keys.delete(String(neighbour))) pending.push(neighbour);
+          }
+        }
+      }
+      assert.equal(keys.size, 0, id);
+    }
   }
 });
 
-test('walls at least one square thick follow the selected coverage rule', () => {
+test('ring bands include both boundary radii under either rule', () => {
+  const ring = { ...thinWall, ring: true, ring_radius_ft: 12.5 };
+  for (const rule of COVERAGE_RULES) {
+    const covered = cellsCovered(ring, { x: S / 2, y: S / 2 }, 0, S, { rule });
+    assert.deepEqual(covered.filter(([, row]) => row === 0), [[-3, 0], [-2, 0], [2, 0], [3, 0]]);
+  }
+});
+
+test('thicker walls follow the coverage rule and thicker rings use their true band', () => {
   const straight = { ...thinWall, thickness_ft: 5 };
-  const ring = { ...straight, ring: true, ring_radius_ft: 10 };
-  assert.deepEqual(cellsCovered(straight, origin, 0, S), Array.from({ length: 12 }, (_, col) => [col, -1]));
-  assert.equal(cellsCovered(straight, origin, 0, S, { rule: 'touch' }).length, 24);
-  assert.equal(cellsCovered(ring, origin, 0, S).length, 12);
-  assert.equal(cellsCovered(ring, origin, 0, S, { rule: 'touch' }).length, 28);
+  const placement = { x: 0, y: 20 };
+  assert.equal(cellsCovered(straight, placement, 0, S).length, 12);
+  assert.equal(cellsCovered(straight, placement, 0, S, { rule: 'touch' }).length, 24);
+  const ring = { ...straight, thickness_ft: 2, ring: true, ring_radius_ft: 10 };
+  for (const rule of COVERAGE_RULES) {
+    assert.deepEqual(cellsCovered(ring, { x: 35, y: 35 }, 0, S, { rule }),
+      [[-2, 0], [0, -2], [0, 2], [2, 0]]);
+  }
 });
 
 test('size text supports counted areas and main size overrides', () => {

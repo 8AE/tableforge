@@ -14,12 +14,43 @@ test('spell data preserves the library totals, attribution, and unsure IDs', () 
     assert.equal(spellById(spell.id), spell);
   }
   assert.deepEqual(shapeCounts, { sphere: 34, emanation: 26, cube: 15, cylinder: 11, wall: 9, cone: 7, line: 3 });
-  assert.equal(spells.filter(({ srd }) => srd === false).length, 17);
-  assert.deepEqual(spells.filter(({ unsure }) => unsure.length > 0).map(({ id }) => id), [
+  const note = 'Non-SRD: verify against the 2024 PHB';
+  const nonSrdIds = [
+    'arms-of-hadar', 'aura-of-purity', 'aura-of-vitality', 'circle-of-power',
+    'cloud-of-daggers', 'conjure-barrage', 'conjure-volley', 'crusader-s-mantle',
+    'destructive-wave', 'hail-of-thorns', 'hunger-of-hadar', 'jallarzi-s-storm-of-radiance',
+    'lightning-arrow', 'synaptic-static', 'thunderclap', 'word-of-radiance',
+    'yolande-s-regal-presence',
+  ];
+  const unsureIds = [
+    'arms-of-hadar', 'aura-of-purity', 'aura-of-vitality', 'circle-of-power',
     'cloud-of-daggers', 'conjure-barrage', 'conjure-celestial', 'conjure-elemental',
-    'conjure-volley', 'hail-of-thorns', 'holy-aura', 'hunger-of-hadar',
-    'jallarzi-s-storm-of-radiance', 'lightning-arrow', 'tsunami', 'wall-of-ice',
-  ]);
+    'conjure-volley', 'crusader-s-mantle', 'destructive-wave', 'hail-of-thorns',
+    'holy-aura', 'hunger-of-hadar', 'jallarzi-s-storm-of-radiance', 'lightning-arrow',
+    'synaptic-static', 'thunderclap', 'tsunami', 'wall-of-ice',
+    'word-of-radiance', 'yolande-s-regal-presence',
+  ];
+  const existingDoubts = {
+    "cloud-of-daggers": ["The 2024 move option (teleport the Cube) is from memory; confirm in the book."],
+    "conjure-barrage": ["2024 damage type believed to be Force (was weapon damage in 2014)."],
+    "conjure-celestial": ["Bright Light fills the Cylinder; whether it also sheds Dim Light beyond is not stated, so none is assumed."],
+    "conjure-elemental": ["Whether the spirit can be moved is not covered in the excerpt reviewed; treated as fixed."],
+    "conjure-volley": ["2024 damage type believed to be Force; size kept from 2014 (40-ft radius, 20 ft high)."],
+    "hail-of-thorns": ["2024 version is an instant rider on a weapon hit; area is the target plus 5 ft."],
+    "holy-aura": ["Dim light around affected creatures is from older editions; not confirmed for 2024."],
+    "hunger-of-hadar": ["Difficult Terrain carried over from 2014; confirm the 2024 text keeps it."],
+    "jallarzi-s-storm-of-radiance": ["Exact light it sheds; creatures inside are Blinded and Deafened. Not modelled as blocking sight."],
+    "lightning-arrow": ["Burst radius around the target: 10 ft, as in 2014."],
+    "tsunami": ["Whether a 300-ft-high wall of water blocks sight is not stated; not treated as an occluder."],
+    "wall-of-ice": ["Whether the ice blocks sight is not stated in 2024 text reviewed; default treats it as blocking movement but not sight (GM toggle)."],
+  };
+  assert.deepEqual(spells.filter(({ srd }) => srd === false).map(({ id }) => id), nonSrdIds);
+  assert.deepEqual(spells.filter(({ unsure }) => unsure.includes(note)).map(({ id }) => id), nonSrdIds);
+  assert.deepEqual(spells.filter(({ unsure }) => unsure.length > 0).map(({ id }) => id), unsureIds);
+  for (const { id, srd, unsure } of spells) {
+    const existing = existingDoubts[id] ?? [];
+    assert.deepEqual(unsure, srd ? existing : [...existing, note], id);
+  }
   assert.match(SPELL_ATTRIBUTION, /Wizards of the Coast LLC.*Creative Commons Attribution 4\.0/);
   assert.equal(spellById('missing-spell'), undefined);
 });

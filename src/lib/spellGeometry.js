@@ -14,6 +14,7 @@
  * @property {number} [count]
  * @property {number} [source_size_cells]
  * @property {boolean} [ring]
+ * @property {boolean} [enclosesInterior] Render-only shell flag. PR 2 draws a static enclosed fill at 8% of the family tint. Coverage is unaffected.
  * @property {number} [ring_radius_ft]
  * @property {boolean} [selfOrigin]
  */
@@ -21,7 +22,7 @@
  * @typedef {object} Spell
  * @property {string} id
  * @property {string} origin
- * @property {Area & {alt?: Partial<Omit<Area, 'shape'>> & {shape?: Shape|'wall_ring'}}} area
+ * @property {Area & {alt?: Partial<Omit<Area, 'shape'>> & {shape?: Shape|'wall_ring', role?: string}}} area
  */
 /** @typedef {{variant?: 'main'|'alt', sizeOverrideFt?: number, selfOrigin?: boolean}} AreaOptions */
 /** @typedef {{metric?: 'euclid'|'555'|'5105', rule?: 'center'|'touch'}} TemplateOptions */
@@ -42,6 +43,9 @@ export const DIAGONAL_METRICS = Object.freeze(['euclid', '555', '5105']);
 export const COVERAGE_RULES = Object.freeze(['center', 'touch']);
 /** @type {Readonly<TemplateOptions>} */
 export const DEFAULT_TEMPLATE_OPTIONS = Object.freeze({ metric: 'euclid', rule: 'center' });
+
+const EPS = 1e-6; // Cell units.
+const THIN_WALL_MAX_FT = 1;
 
 const sizeFields = {
   sphere: 'radius_ft',
@@ -64,6 +68,7 @@ export function areaSpec(spell, { variant = 'main', sizeOverrideFt, selfOrigin }
   if (spec.shape === 'wall_ring' || (spec.shape === 'wall' && spec.ring)) {
     spec.shape = 'wall';
     spec.ring = true;
+    if (variant === 'alt' && /dome|globe/i.test(alt?.role ?? '')) spec.enclosesInterior = true;
     spec.ring_radius_ft = sizeOverrideFt ?? spec.ring_radius_ft ?? spec.radius_ft ?? spec.diameter_ft / 2;
   } else if (sizeOverrideFt !== undefined) {
     spec[sizeFields[spec.shape]] = sizeOverrideFt;
@@ -170,9 +175,8 @@ export function outline(spec, squarePx) {
 
 export function toWorld(pts, x, y, angleDeg = 0) {
   const angle = radians(angleDeg % 360);
-  // Keep cardinal rotations exact so grid-centre boundary ties stay deterministic.
-  const cos = angleDeg % 90 === 0 ? Math.round(Math.cos(angle)) : Math.cos(angle);
-  const sin = angleDeg % 90 === 0 ? Math.round(Math.sin(angle)) : Math.sin(angle);
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
   return pts.map(([px, py]) => [x + px * cos - py * sin, y + px * sin + py * cos]);
 }
 
@@ -228,7 +232,7 @@ export function squareOverlapsPolygon(x0, y0, x1, y1, polygon) {
   return rectangleOverlapsPolygon(x0 + 1, y0 + 1, x1 - 1, y1 - 1, polygon);
 }
 
-function rectangleOverlapsPolygon(x0, y0, x1, y1, polygon) {
+function rectangleOverlapsPolygon(x0, y0, x1, y1, polygon, minArea = 0) {
   if (x1 <= x0 || y1 <= y0) return false;
   let clipped = clipEdge(polygon, 0, x0, 1);
   clipped = clipEdge(clipped, 0, x1, -1);
@@ -243,82 +247,151 @@ function rectangleOverlapsPolygon(x0, y0, x1, y1, polygon) {
     const [bx, by] = clipped[i + 1];
     area += (ax - x) * (by - y) - (ay - y) * (bx - x);
   }
-  return Math.abs(area) > 0;
+  return Math.abs(area) / 2 > minArea;
+}
+
+/** Validate coverage options and resolve defaults. */
+function templateOptions(options, squarePx) {
+  const { metric = DEFAULT_TEMPLATE_OPTIONS.metric, rule = DEFAULT_TEMPLATE_OPTIONS.rule } = options;
+  if (!DIAGONAL_METRICS.includes(metric)) throw new RangeError(`Unknown diagonal metric: ${metric}`);
+  if (!COVERAGE_RULES.includes(rule)) throw new RangeError(`Unknown coverage rule: ${rule}`);
+  if (!Number.isFinite(squarePx) || squarePx <= 0) throw new RangeError('squarePx must be positive and finite');
+  return { metric, rule };
+}
+
+/** Count outward from an intersection, starting at 1 in each adjacent square. */
+function gridDistancePredicate(radiusCells, squarePx, metric) {
+  return (dx, dy) => {
+    const sx = Math.round(Math.abs(dx) / squarePx + 0.5);
+    const sy = Math.round(Math.abs(dy) / squarePx + 0.5);
+    const extra = metric === '5105' ? Math.floor(Math.min(sx, sy) / 2) : 0;
+    return Math.max(sx, sy) + extra <= radiusCells + EPS;
+  };
+}
+
+/** Test squared distances with a linear tolerance on each band boundary. */
+function circlePredicate(outer, inner, epsilon) {
+  const outerSquared = (outer + epsilon) ** 2;
+  const innerSquared = Math.max(0, inner - epsilon) ** 2;
+  return (dx, dy) => {
+    const distance = dx ** 2 + dy ** 2;
+    return distance <= outerSquared && distance >= innerSquared;
+  };
+}
+
+/** Test the exact distance to the source rectangle, optionally from the inset square. */
+function roundedRectanglePredicate(radius, sourceHalf, squarePx, rule) {
+  const touch = rule === 'touch';
+  const halfInset = squarePx / 2 - 1;
+  if (touch && halfInset <= 0) return () => false;
+  const half = sourceHalf + (touch ? halfInset : 0);
+  const limit = (radius + (touch ? 0 : EPS * squarePx)) ** 2;
+  return (dx, dy) => {
+    const distance = Math.max(0, Math.abs(dx) - half) ** 2 + Math.max(0, Math.abs(dy) - half) ** 2;
+    return touch ? distance < limit : distance <= limit;
+  };
+}
+
+/** Inverse-rotate the centre and test the rectangle or cone in local space. */
+function localFramePredicate(shape, local, angleDeg, epsilon) {
+  const [minX, minY, maxX] = bounds(local);
+  const angle = radians(angleDeg % 360);
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  return (dx, dy) => {
+    const x = dx * cos + dy * sin;
+    const y = Math.abs(dy * cos - dx * sin);
+    const halfWidth = shape === 'cone' ? x / 2 : -minY;
+    return x >= minX - epsilon && x <= maxX + epsilon && y <= halfWidth + epsilon;
+  };
+}
+
+/** Clip the true wall rectangle against the whole square, ignoring zero-area contact. */
+function thinWallPredicate(polygon, squarePx) {
+  const minArea = EPS * squarePx ** 2;
+  return (_dx, _dy, x0, y0, x1, y1) => rectangleOverlapsPolygon(x0, y0, x1, y1, polygon, minArea);
+}
+
+/** Scan candidate squares in column-major order. */
+function scanCells([minX, minY, maxX, maxY], { x, y }, squarePx, hits) {
+  const covered = [];
+  const endCol = Math.ceil(maxX / squarePx);
+  const endRow = Math.ceil(maxY / squarePx);
+  for (let col = Math.floor(minX / squarePx); col < endCol; col++) {
+    for (let row = Math.floor(minY / squarePx); row < endRow; row++) {
+      const dx = (col + 0.5) * squarePx - x;
+      const dy = (row + 0.5) * squarePx - y;
+      if (hits(dx, dy, col * squarePx, row * squarePx, (col + 1) * squarePx, (row + 1) * squarePx)) {
+        covered.push([col, row]);
+      }
+    }
+  }
+  return covered;
+}
+
+/** Build the scan bounds and predicate for circles, bands and emanations. */
+function radialCoverage(spec, origin, squarePx, { metric, rule }) {
+  const { x, y } = origin;
+  const epsilon = EPS * squarePx;
+  const radius = toPixels(spec.ring ? spec.ring_radius_ft : spec.radius_ft, squarePx);
+  const sourceHalf = spec.shape === 'emanation' ? (spec.source_size_cells ?? 1) * squarePx / 2 : 0;
+  let extent = radius + sourceHalf;
+  let hits;
+  if (spec.ring) {
+    const thickness = spec.thickness_ft ?? THIN_WALL_MAX_FT;
+    const halfBand = thickness <= THIN_WALL_MAX_FT ? squarePx / 2 : toPixels(thickness, squarePx) / 2;
+    extent += halfBand;
+    hits = circlePredicate(extent, radius - halfBand, epsilon);
+  } else if (spec.shape !== 'emanation' && metric !== 'euclid') {
+    hits = gridDistancePredicate(radius / squarePx, squarePx, metric);
+  } else if (spec.shape === 'emanation' || rule === 'touch') {
+    hits = roundedRectanglePredicate(radius, sourceHalf, squarePx, rule);
+  } else {
+    hits = circlePredicate(radius, 0, epsilon);
+  }
+  extent += epsilon;
+  return { bbox: [x - extent, y - extent, x + extent, y + extent], hits };
+}
+
+/** Build polygon bounds and select whole-cell overlap, inset overlap or centre coverage. */
+function convexCoverage(spec, origin, angleDeg, squarePx, rule) {
+  const { pts, thicknessPx } = outline(spec, squarePx);
+  const wall = spec.shape === 'wall';
+  const local = wall ? rectangle(0, pts[1][0], thicknessPx) : pts;
+  const polygon = toWorld(local, origin.x, origin.y, angleDeg);
+  const bbox = bounds(polygon);
+  const epsilon = EPS * squarePx;
+  let hits;
+  if (wall && (spec.thickness_ft ?? THIN_WALL_MAX_FT) <= THIN_WALL_MAX_FT) {
+    hits = thinWallPredicate(polygon, squarePx);
+  } else if (rule === 'touch') {
+    hits = (_dx, _dy, x0, y0, x1, y1) => squareOverlapsPolygon(x0, y0, x1, y1, polygon);
+  } else {
+    // A cone's lateral tolerance is measured against y = ±x/2 in local space.
+    const padding = 2 * epsilon;
+    bbox[0] -= padding;
+    bbox[1] -= padding;
+    bbox[2] += padding;
+    bbox[3] += padding;
+    hits = localFramePredicate(spec.shape, local, angleDeg, epsilon);
+  }
+  return { bbox, hits };
 }
 
 /**
- * Walls thinner than a square use positive-area overlap at their true thickness
- * regardless of rule. A straight wall on a grid line belongs to the row or
- * column on the positive side. The shared-edge inset is waived if the wall
- * would otherwise fit entirely inside the inset gap.
- * Ring walls cover their stroke band.
+ * Centre coverage includes edge ties. Touch uses positive-area overlap with a 1 px inset.
+ * Straight walls at most 1 ft thick use true-thickness overlap with the whole cell.
+ * Rings, domes and globes always use centre coverage of the band. The touch option
+ * and the render-only enclosesInterior flag have no effect on ring coverage.
  * @param {Area} spec @param {Point} origin @param {number} angleDeg
  * @param {number} squarePx @param {TemplateOptions} [options]
  * @returns {Vertex[]}
  */
 export function cellsCovered(spec, origin, angleDeg, squarePx, options = DEFAULT_TEMPLATE_OPTIONS) {
-  const { metric = DEFAULT_TEMPLATE_OPTIONS.metric, rule = DEFAULT_TEMPLATE_OPTIONS.rule } = options;
-  if (!DIAGONAL_METRICS.includes(metric)) throw new RangeError(`Unknown diagonal metric: ${metric}`);
-  if (!COVERAGE_RULES.includes(rule)) throw new RangeError(`Unknown coverage rule: ${rule}`);
-  if (!Number.isFinite(squarePx) || squarePx <= 0) throw new RangeError('squarePx must be positive and finite');
-
-  const { x, y } = origin;
-  const { pts, radial, r, thicknessPx } = outline(spec, squarePx);
-  const gridDistance = (spec.shape === 'sphere' || spec.shape === 'cylinder') && metric !== 'euclid';
-  const thinWall = spec.shape === 'wall' && (spec.thickness_ft ?? 1) < FEET_PER_SQUARE;
-  const touch = rule === 'touch' || thinWall;
-  const straightWall = spec.shape === 'wall' && !spec.ring;
-  const emanation = spec.shape === 'emanation';
-  const sourceHalf = emanation ? (spec.source_size_cells ?? 1) * squarePx / 2 : 0;
-  const radius = emanation ? toPixels(spec.radius_ft, squarePx) : r;
-  const outer = spec.ring ? r + thicknessPx / 2 : radius;
-  const inner = spec.ring ? Math.max(0, r - thicknessPx / 2) : 0;
-  const local = straightWall ? rectangle(0, pts[1][0], thicknessPx) : pts;
-  const polygon = radial || emanation ? null : toWorld(local, x, y, angleDeg);
-  const extent = outer + sourceHalf;
-  const [minX, minY, maxX, maxY] = polygon
-    ? bounds(polygon)
-    : [x - extent, y - extent, x + extent, y + extent];
-  // Assign shared grid lines to the positive side and keep very thin walls out of the inset gap.
-  const sharedRow = thinWall && straightWall && angleDeg % 180 === 0 && y % squarePx === 0;
-  const sharedCol = thinWall && straightWall && angleDeg % 180 !== 0
-    && angleDeg % 90 === 0 && x % squarePx === 0;
-  const sharedEdgeInset = thicknessPx <= 2 ? 0 : 1;
-  const halfInset = squarePx / 2 - 1;
-  const radiusCells = r / squarePx;
-  const covered = [];
-
-  for (let col = Math.floor((sharedCol ? x : minX) / squarePx); col < Math.ceil(maxX / squarePx); col++) {
-    for (let row = Math.floor((sharedRow ? y : minY) / squarePx); row < Math.ceil(maxY / squarePx); row++) {
-      const dx = Math.abs((col + 0.5) * squarePx - x);
-      const dy = Math.abs((row + 0.5) * squarePx - y);
-      let hit;
-      if (gridDistance) {
-        // Count outward from an intersection, starting at 1 in each adjacent square.
-        const sx = Math.round(dx / squarePx + 0.5);
-        const sy = Math.round(dy / squarePx + 0.5);
-        const extra = metric === '5105' ? Math.floor(Math.min(sx, sy) / 2) : 0;
-        hit = Math.max(sx, sy) + extra <= radiusCells + 1e-6;
-      } else if (radial || emanation) {
-        if (touch) {
-          const nearest = Math.max(0, dx - halfInset - sourceHalf) ** 2
-            + Math.max(0, dy - halfInset - sourceHalf) ** 2;
-          const farthest = (dx + halfInset) ** 2 + (dy + halfInset) ** 2;
-          hit = halfInset > 0 && nearest < outer ** 2 && (inner === 0 || farthest > inner ** 2);
-        } else {
-          const distance = Math.max(0, dx - sourceHalf) ** 2 + Math.max(0, dy - sourceHalf) ** 2;
-          hit = distance <= outer ** 2 && distance >= inner ** 2;
-        }
-      } else if (touch) {
-        hit = rectangleOverlapsPolygon(
-          col * squarePx + (sharedCol ? sharedEdgeInset : 1), row * squarePx + (sharedRow ? sharedEdgeInset : 1),
-          (col + 1) * squarePx - 1, (row + 1) * squarePx - 1, polygon,
-        );
-      } else {
-        hit = pointInPolygon((col + 0.5) * squarePx, (row + 0.5) * squarePx, polygon);
-      }
-      if (hit) covered.push([col, row]);
-    }
-  }
-  return covered;
+  const resolved = templateOptions(options, squarePx);
+  const radial = spec.ring || ['sphere', 'cylinder', 'emanation'].includes(spec.shape);
+  const { bbox, hits } = radial
+    ? radialCoverage(spec, origin, squarePx, resolved)
+    : convexCoverage(spec, origin, angleDeg, squarePx, resolved.rule);
+  return scanCells(bbox, origin, squarePx, hits);
 }
