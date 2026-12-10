@@ -1,0 +1,153 @@
+:root {
+  --fx-fire-deep: #C2410C;      --fx-fire-tint: #FF8A4C;
+  --fx-cold-deep: #0E7C8C;      --fx-cold-tint: #5FD4E6;
+  --fx-lightning-deep: #4F46E5; --fx-lightning-tint: #A5B4FC;
+  --fx-thunder-deep: #4B6584;   --fx-thunder-tint: #A9BCD4;
+  --fx-acid-deep: #4D7C0F;      --fx-acid-tint: #B5E655;
+  --fx-poison-deep: #2B8A3E;    --fx-poison-tint: #74DB8A;
+  --fx-necrotic-deep: #56654A;  --fx-necrotic-tint: #B4C4A2;
+  --fx-radiant-deep: #A16207;   --fx-radiant-tint: #FCD34D;
+  --fx-force-deep: #0D0D0D;     --fx-force-tint: #ECECEC;
+  --fx-psychic-deep: #A21CAF;   --fx-psychic-tint: #E9A2F5;
+  --fx-physical-deep: #6F6358;  --fx-physical-tint: #CFC3B6;
+  --fx-control-deep: #8A5A2B;   --fx-control-tint: #E2AE7A;
+  --fx-healing-deep: #BE185D;   --fx-healing-tint: #F9A8C9;
+  --fx-ward-deep: #1D4ED8;      --fx-ward-tint: #93C5FD;
+  --fx-darkness-deep: #0A0A0C;  --fx-darkness-tint: #8E8EA0;
+  --fx-obscure-deep: #6E6E80;   --fx-obscure-tint: #C9C9D6;
+}
+
+.spell-effects-layer,
+.spell-effect-labels {
+  pointer-events: none;
+}
+
+.fx {
+  --fx-map-fill: var(--fx-tint);
+}
+
+.light .board-gm .spell-effects-layer:not([data-map-tone]) .fx,
+.spell-effects-layer[data-map-tone="light"] .fx {
+  --fx-map-fill: var(--fx-deep);
+}
+
+.fx-fill {
+  fill: var(--fx-map-fill);
+  fill-opacity: 0.28;
+}
+
+.fx-emanation .fx-fill { fill-opacity: 0.2; }
+.fx-light-obscure .fx-fill { fill-opacity: 0.32; }
+.fx-barrier .fx-fill { fill-opacity: 0.75; }
+
+.fx-void .fx-fill {
+  fill: var(--fx-darkness-deep);
+  fill-opacity: 0.62;
+}
+
+.fx-fog .fx-fill {
+  fill: #B9B9C6;
+  fill-opacity: 0.5;
+}
+
+.fx-halo,
+.fx-edge,
+.fx-ring {
+  fill: none;
+  stroke-linejoin: round;
+}
+
+.fx-halo {
+  stroke: var(--fx-deep);
+  stroke-width: calc(4.5px / var(--zoom, 1));
+}
+
+.fx-edge {
+  stroke: var(--fx-tint);
+  stroke-width: calc(2px / var(--zoom, 1));
+}
+
+:is(.fx-void, .fx-fog) :is(.fx-halo, .fx-edge) {
+  stroke-dasharray: calc(10px / var(--zoom, 1)) calc(6px / var(--zoom, 1));
+}
+
+.fx-ring {
+  stroke: var(--fx-deep);
+  stroke-width: max(var(--fx-band), calc(6px / var(--zoom, 1)));
+}
+
+.fx-enclosed {
+  fill: var(--fx-tint);
+  fill-opacity: 0.08;
+}
+
+.spell-effect-labels {
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  overflow: clip;
+}
+
+.spell-effect-label {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 4px 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-sm);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  transform-origin: top center;
+  transform: translateX(-50%) scale(calc(1 / var(--zoom, 1))) translateY(var(--spell-label-gap));
+}
+
+.spell-effect-label-name::before {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: var(--fx-deep);
+  content: "";
+}
+
+.dark .spell-effect-label-name::before { background: var(--fx-tint); }
+
+.spell-effect-label-size {
+  padding: 2px 5px;
+  border-radius: var(--r-pill);
+  background: var(--sunken);
+  color: var(--ink2);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.lighting-player-layer,
+.spell-occluder-layer,
+.spell-effect-leaders {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.lighting-player-layer { z-index: 2; }
+
+.spell-occluder-layer { z-index: 8; }
+
+.spell-occluder-layer .fx-void .fx-fill { fill: #000; }
+
+.spell-occluder-layer :is(.fx-void, .fx-fog) .fx-fill { fill-opacity: 1; }
+
+.spell-effect-leaders line {
+  stroke: var(--ink2);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}

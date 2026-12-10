@@ -14,7 +14,9 @@
 // blindsight and tremorsense still detect where they are.
 // Light and darkness spells that overlap: the higher level one dispels the
 // other (Daylight, 3rd, dispels Darkness, 2nd; Darkness dispels Light).
-import { boardFeetPerCell, normalizeGrid, normalizePointLight, tokenCenter, tokenFootprint, createVisionPolygonCaster } from './board.js';
+import { boardFeetPerCell, normalizeGrid, normalizePointLight, tokenCenter, tokenFootprint, createVisionPolygonCaster, wallEndpoints } from './board.js';
+import { castFromWallOrigin, originHitEpsilon, polygonArea } from './originNudge.js';
+import { wallHash, wallSignature } from './wallSignature.js';
 
 export const LIGHT_LEVELS = ['dark', 'dim', 'bright'];
 export const AMBIENT_OPTIONS = [
@@ -265,13 +267,13 @@ const hasTokenLight = (token) => token.visible !== false && (feet(token.lightBri
  *  go to the one later in the Light Sources list (carried lights count as
  *  older than placed ones, and two lights never dispel each other).
  * Areas are spheres: magical darkness's radius, and a light spell's bright
- * radius (its whole radius if it has no bright light), ignoring walls and
- * cone shape. Light that isn't from a spell is never dispelled (it just can't
- * light magical darkness). `includeToken(token)` chooses which carried
+ * radius (its whole radius if it has no bright light). The scene supplies
+ * an overlap check for wall-clipped zones. Light from other sources cannot
+ * light magical darkness and cannot be dispelled. `includeToken(token)` chooses which carried
  * lights take part (the scene leaves out GM-layer or invisible carriers the
  * party can't see). Returns Map(source key -> dispelling source).
  */
-export function resolveSpellDispels(board = {}, includeToken = () => true) {
+export function resolveSpellDispels(board = {}, includeToken = () => true, zonesOverlap = () => true) {
   const feetPerCell = boardFeetPerCell(board);
   const entries = [];
   (board.lighting?.lights || []).map(normalizePointLight).forEach((light, index) => {
@@ -281,7 +283,7 @@ export function resolveSpellDispels(board = {}, includeToken = () => true) {
     const isDarkness = light.kind === 'darkness';
     entries.push({
       key: `light:${light.id}`, id: light.id, name: light.name, kind: isDarkness ? 'darkness' : 'light', level, order: index + 1,
-      x: light.x, y: light.y, radiusFeet: isDarkness ? light.radiusFeet : (light.brightFeet > 0 ? light.brightFeet : light.radiusFeet),
+      x: light.x, y: light.y, origin: sourceOrigin(light), cone: lightCone(light.coneDegrees, light.facingDegrees), radiusFeet: isDarkness ? light.radiusFeet : (light.brightFeet > 0 ? light.brightFeet : light.radiusFeet),
     });
   });
   (board.tokens || []).filter((token) => hasTokenLight(token) && includeToken(token)).forEach((token) => {
@@ -291,7 +293,7 @@ export function resolveSpellDispels(board = {}, includeToken = () => true) {
     const bright = feet(token.lightBrightFeet);
     entries.push({
       key: `token:${token.id}`, id: token.id, name: token.label, kind: 'light', level, order: 0,
-      x: center.x, y: center.y, radiusFeet: tokenReachFeet(token, bright || bright + feet(token.lightDimFeet), board),
+      x: center.x, y: center.y, origin: token, cone: lightCone(token.lightConeDegrees, token.facingDegrees), radiusFeet: tokenReachFeet(token, bright || bright + feet(token.lightDimFeet), board),
     });
   });
   const beats = (a, b) => {
@@ -308,10 +310,102 @@ export function resolveSpellDispels(board = {}, includeToken = () => true) {
   [...entries].sort((a, b) => b.level - a.level || (a.kind === b.kind ? 0 : a.kind === 'light' ? 1 : -1) || b.order - a.order).forEach((spell) => {
     if (dispelled.has(spell.key)) return;
     entries.forEach((other) => {
-      if (other.kind !== spell.kind && !dispelled.has(other.key) && overlaps(spell, other) && beats(spell, other)) dispelled.set(other.key, spell);
+      if (other.kind === spell.kind || dispelled.has(other.key) || !overlaps(spell, other)
+        || !beats(spell, other) || !zonesOverlap(spell, other)) return;
+      const { origin, cone, ...source } = spell;
+      dispelled.set(other.key, source);
     });
   });
   return dispelled;
+}
+
+function zoneBounds(points) {
+  let left = Infinity;
+  let top = Infinity;
+  let right = -Infinity;
+  let bottom = -Infinity;
+  for (const { x, y } of points) {
+    left = Math.min(left, x);
+    right = Math.max(right, x);
+    top = Math.min(top, y);
+    bottom = Math.max(bottom, y);
+  }
+  return { left, top, right, bottom };
+}
+
+function crossDistance(a, b, p, length) {
+  return ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / length;
+}
+
+function zoneEdges(points) {
+  return points.map((a, i) => {
+    const b = points[(i + 1) % points.length];
+    return { a, b, length: Math.hypot(b.x - a.x, b.y - a.y) };
+  }).filter(({ length }) => length > 0);
+}
+
+function zonesIntersect(a, b, eps) {
+  if (!a || !b) return false;
+  const u = a.bounds;
+  const v = b.bounds;
+  if (Math.min(u.right, v.right) - Math.max(u.left, v.left) <= eps
+    || Math.min(u.bottom, v.bottom) - Math.max(u.top, v.top) <= eps) return false;
+
+  // Shared wall edges have no area. Check interior vertices, proper crossings,
+  // and points just inside edges to handle coincident polygons.
+  const inside = (p, zone) => pointInPolygon(p, zone) && !zone.edges.some(({ a, b, length }) =>
+    Math.abs(crossDistance(a, b, p, length)) <= eps
+    && p.x >= Math.min(a.x, b.x) - eps && p.x <= Math.max(a.x, b.x) + eps
+    && p.y >= Math.min(a.y, b.y) - eps && p.y <= Math.max(a.y, b.y) + eps);
+  if (a.parsed.some((p) => inside(p, b)) || b.parsed.some((p) => inside(p, a))) return true;
+  const straddles = ({ a, b, length }, edge) => {
+    const first = crossDistance(a, b, edge.a, length);
+    const second = crossDistance(a, b, edge.b, length);
+    return (first > eps && second < -eps) || (second > eps && first < -eps);
+  };
+  for (const edge of a.edges) {
+    if (b.edges.some((other) => straddles(edge, other) && straddles(other, edge))) return true;
+    const { a: start, b: end, length } = edge;
+    if (length <= eps * 4) continue;
+    // The caster walks clockwise in board (y-down) coordinates.
+    const p = {
+      x: (start.x + end.x) / 2 - (end.y - start.y) / length * eps * 4,
+      y: (start.y + end.y) / 2 + (end.x - start.x) / length * eps * 4,
+    };
+    if (inside(p, a) && inside(p, b)) return true;
+  }
+  return false;
+}
+
+const dispelOverlapCache = new Map();
+const DISPEL_OVERLAP_CACHE_SIZE = 256;
+
+function dispelSourceKey({ key, kind, level, x, y, radiusFeet, cone }) {
+  return [key, kind, level, x, y, radiusFeet, cone?.facing, cone?.width];
+}
+
+function clearlyOverlapInOpenSpace(a, b, segments, tile, pixelsPerFoot, eps) {
+  if (a.cone || b.cone) return false;
+  const ar = a.radiusFeet * pixelsPerFoot;
+  const br = b.radiusFeet * pixelsPerFoot;
+  const ax = a.x * tile;
+  const ay = a.y * tile;
+  const bx = b.x * tile;
+  const by = b.y * tile;
+  // The unobstructed polygons contain the nominal circles. Leave thin overlaps
+  // to the polygon test, which applies its own edge tolerance.
+  if (Math.min(ar, br, (ar + br - Math.hypot(ax - bx, ay - by)) / 2) <= eps * 8) return false;
+  // Cover both casts' ray bounds, including their padding and wall-hit tolerance.
+  const outer = (radius) => radius * CIRCUMSCRIBE + RANGE_EPSILON_FEET * pixelsPerFoot + eps;
+  const ra = outer(ar);
+  const rb = outer(br);
+  const left = Math.min(ax - ra, bx - rb);
+  const right = Math.max(ax + ra, bx + rb);
+  const top = Math.min(ay - ra, by - rb);
+  const bottom = Math.max(ay + ra, by + rb);
+  return !segments.some(({ x1, y1, x2, y2 }) =>
+    Math.max(x1, x2) >= left && Math.min(x1, x2) <= right
+    && Math.max(y1, y2) >= top && Math.min(y1, y2) <= bottom);
 }
 
 /**
@@ -334,18 +428,73 @@ export function buildLightingScene({
   board, tile, walls = lightBlockingWalls(board), viewerTokens, player = '',
   createCaster = createVisionPolygonCaster, parsePoints = parsePolygon,
 }) {
-  const withParsedPoints = (cast) => (token, radius, cone) => {
-    const points = cast(token, radius, cone);
+  const withParsedPoints = (cast) => (token, radius, cone, hitEpsilon) => {
+    const points = cast(token, radius, cone, hitEpsilon);
     return points ? { points, parsed: parsePoints(points) } : null;
   };
   const cast = withParsedPoints(createCaster(walls, tile, board));
-  const castUnblocked = withParsedPoints(createCaster([], tile, board, { unblocked: true }));
-  const base = (dispelled) => assembleScene({ board, tile, cast, castUnblocked, viewerTokens, player, dispelled });
-  let dispelled = resolveSpellDispels(board, (token) => !isHiddenCarrier(token));
+  const segments = walls.map((wall) => wallEndpoints(wall, tile));
+  const eps = originHitEpsilon(tile);
+  const darkZones = new Map();
+  const darknessCast = (token, radius) => {
+    const key = `${token.x},${token.y},${radius}`;
+    if (!darkZones.has(key)) {
+      const origin = tokenCenter(token, board);
+      const zone = castFromWallOrigin(segments, { x: origin.x * tile, y: origin.y * tile }, tile, [],
+        (point, trim) => {
+          const polygon = cast(trim ? sourceOrigin({ x: point.x / tile, y: point.y / tile }) : token, radius, null, eps);
+          if (!trim || !polygon) return polygon;
+          const pairs = polygon.parsed.map(({ x, y }) => [x, y]);
+          const clipped = trim(pairs);
+          return clipped === pairs ? polygon : {
+            points: clipped.map(([x, y]) => `${x},${y}`).join(' '),
+            parsed: clipped.map(([x, y]) => ({ x, y })),
+          };
+        },
+        (polygon) => polygon ? polygonArea(polygon.parsed.map(({ x, y }) => [x, y])) : 0);
+      darkZones.set(key, zone);
+    }
+    return darkZones.get(key);
+  };
+  const zoneCache = new Map();
+  const getZone = (spell) => {
+    if (!zoneCache.has(spell.key)) {
+      const dark = spell.kind === 'darkness';
+      const zone = rangePolygon(spell.key, spell.origin, dark ? darknessCast : cast,
+        spell.radiusFeet, {}, dark ? null : spell.cone);
+      zoneCache.set(spell.key, zone && {
+        ...zone, bounds: zoneBounds(zone.parsed), edges: zoneEdges(zone.parsed),
+      });
+    }
+    return zoneCache.get(spell.key);
+  };
+  const feetPerCell = boardFeetPerCell(board);
+  let overlapContext;
+  const overlap = (a, b) => {
+    if (!walls.length && !a.cone && !b.cone) return true;
+    const intersect = () => zonesIntersect(getZone(a), getZone(b), eps);
+    if (createCaster !== createVisionPolygonCaster) return intersect();
+    overlapContext ??= [board.id, tile, feetPerCell, wallHash(wallSignature(walls))];
+    const key = JSON.stringify([overlapContext, dispelSourceKey(a), dispelSourceKey(b)]);
+    const cached = dispelOverlapCache.get(key);
+    if (cached !== undefined) {
+      dispelOverlapCache.delete(key);
+      dispelOverlapCache.set(key, cached);
+      return cached;
+    }
+    const result = clearlyOverlapInOpenSpace(a, b, segments, tile, tile / feetPerCell, eps) || intersect();
+    dispelOverlapCache.set(key, result);
+    if (dispelOverlapCache.size > DISPEL_OVERLAP_CACHE_SIZE) {
+      dispelOverlapCache.delete(dispelOverlapCache.keys().next().value);
+    }
+    return result;
+  };
+  const base = (dispelled) => assembleScene({ board, tile, cast, darknessCast, viewerTokens, player, dispelled });
+  let dispelled = resolveSpellDispels(board, (token) => !isHiddenCarrier(token), overlap);
   let stage = base(dispelled);
   const shownIds = new Set(stage.shownHidden.map((token) => token.id));
   if (stage.shownHidden.some((token) => spellLevelOf(token, 'lightSpellLevel') !== null)) {
-    const next = resolveSpellDispels(board, (token) => !isHiddenCarrier(token) || shownIds.has(token.id));
+    const next = resolveSpellDispels(board, (token) => !isHiddenCarrier(token) || shownIds.has(token.id), overlap);
     if (next.size !== dispelled.size || [...next.keys()].some((key) => !dispelled.has(key))) {
       dispelled = next;
       stage = base(next);
@@ -359,7 +508,7 @@ export function buildLightingScene({
   };
 }
 
-function assembleScene({ board, tile, cast, castUnblocked, viewerTokens, player, dispelled }) {
+function assembleScene({ board, tile, cast, darknessCast, viewerTokens, player, dispelled }) {
   const lighting = board.lighting || {};
   const ambient = normalizeAmbient(lighting.ambient);
   const feetPerCell = boardFeetPerCell(board);
@@ -378,8 +527,8 @@ function assembleScene({ board, tile, cast, castUnblocked, viewerTokens, player,
 
   (lighting.lights || []).map(normalizePointLight).filter((light) => light.visible && light.radiusFeet > 0 && !dispelled.has(`light:${light.id}`)).forEach((light) => {
     if (light.kind === 'darkness') {
-      // Magical darkness spreads around corners, so walls don't clip it.
-      const zone = rangePolygon(`darkness-${light.id}`, sourceOrigin(light), castUnblocked, light.radiusFeet);
+      // Walls and closed doors block magical darkness from its origin.
+      const zone = rangePolygon(`darkness-${light.id}`, sourceOrigin(light), darknessCast, light.radiusFeet);
       if (zone) darknessZones.push(zone);
       return;
     }

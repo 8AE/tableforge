@@ -350,3 +350,109 @@ test('the old-vision note appears only for conversions that changed something', 
   assert.equal(note({}), false);
   assert.equal(shouldExplainLegacyVision(null), false);
 });
+
+test('magical darkness stops at a wall corner and a closed door, then reaches through the open doorway', () => {
+  const wall = (x1, y1, x2, y2) => ({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, freeform: true });
+  const door = { id: 'corner-door', state: 'closed', lightingSegment: [[6, 5], [6, 6]] };
+  const b = {
+    ...board([], {
+      ambient: 'bright',
+      walls: [wall(6, 0, 6, 5), wall(6, 5, 9, 5), wall(6, 6, 6, 10)],
+      lights: [{ id: 'void', kind: 'darkness', x: 4.5, y: 5.5, radiusFeet: 15 }],
+    }),
+    doors: [door],
+  };
+  const closed = getLightingScene(b, tile);
+  assert.equal(illuminationAt(at(5.3, 5.5), closed), 'magical-darkness');
+  assert.equal(illuminationAt(at(6.8, 4.4), closed), 'bright');
+  assert.equal(illuminationAt(at(6.8, 5.5), closed), 'bright');
+
+  const open = getLightingScene({ ...b, doors: [{ ...door, state: 'open' }] }, tile);
+  assert.notEqual(open.key, closed.key);
+  assert.equal(illuminationAt(at(6.8, 5.5), open), 'magical-darkness');
+  assert.equal(illuminationAt(at(6.8, 4.4), open), 'bright');
+  assert.equal(illuminationAt(at(7.8, 5.5), open), 'bright');
+});
+
+const wallSegment = (x1, y1, x2, y2) => ({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, freeform: true });
+const spellDarkness = { id: 'spell-darkness', x: 6, y: 5.5, kind: 'darkness', radiusFeet: 15, spellLevel: 2, visible: true };
+
+test('magical darkness from a wall interior darkens one side and a wall end darkens both', () => {
+  const lighting = { ambient: 'bright', lights: [spellDarkness] };
+  const left = at(5.5, 5.5);
+  const right = at(6.5, 5.5);
+  const mid = buildLightingScene({ board: board([], { ...lighting, walls: [wallSegment(6, 5, 6, 6)] }), tile });
+  assert.equal(illuminationAt(left, mid), 'magical-darkness');
+  assert.equal(illuminationAt(right, mid), 'bright');
+  const end = buildLightingScene({ board: board([], { ...lighting, walls: [wallSegment(6, 5.5, 6, 14)] }), tile });
+  assert.equal(illuminationAt(left, end), 'magical-darkness');
+  assert.equal(illuminationAt(right, end), 'magical-darkness');
+});
+
+test('an ordinary light on a wall keeps its existing zero-distance behavior', () => {
+  const s = buildLightingScene({ board: board([], {
+    walls: [wallSegment(6, 0, 6, 14)],
+    lights: [{ id: 'wall-light', x: 6, y: 5.5, radiusFeet: 15, brightFeet: 15, visible: true }],
+  }), tile });
+  assert.equal(illuminationAt(at(5.5, 5.5), s), 'dark');
+  assert.equal(illuminationAt(at(6.5, 5.5), s), 'dark');
+});
+
+test('spell dispels respect a solid wall and closed door but work through an open door and in the same room', () => {
+  const light = { id: 'spell-light', x: 7.5, y: 5.5, radiusFeet: 20, brightFeet: 20, spellLevel: 1, visible: true };
+  const darkness = { ...spellDarkness, x: 4.5 };
+  const lights = [light, darkness];
+  const door = { state: 'closed', lightingSegment: [[6, 5], [6, 6]] };
+  const doorWalls = [wallSegment(6, 0, 6, 5), wallSegment(6, 6, 6, 14)];
+  const dispelled = (walls, doors = [], sources = lights) =>
+    buildLightingScene({ board: { ...board([], { walls, lights: sources }), doors }, tile }).dispelled.map(({ key }) => key);
+  assert.deepEqual(dispelled([wallSegment(6, 0, 6, 14)]), []);
+  assert.deepEqual(dispelled(doorWalls, [door]), []);
+  assert.deepEqual(dispelled(doorWalls, [{ ...door, state: 'open' }]), ['light:spell-light']);
+  assert.deepEqual(dispelled([]), ['light:spell-light']);
+  assert.deepEqual(dispelled([wallSegment(6, 0, 6, 14)], [], [{ ...light, x: 3.5 }, darkness]), ['light:spell-light']);
+});
+
+test('diagnostic: lighting scene with six light spells, three darkness zones and 400 walls', (t) => {
+  const lights = [
+    ...Array.from({ length: 6 }, (_, i) => ({
+      id: `light-${i}`, x: 5 + i * 4, y: 10, radiusFeet: 25, brightFeet: 20, spellLevel: 0,
+    })),
+    ...Array.from({ length: 3 }, (_, i) => ({
+      id: `darkness-${i}`, kind: 'darkness', x: 7 + i * 8, y: 10, radiusFeet: 20, spellLevel: 2,
+    })),
+  ];
+  const cold = [];
+  const warm = [];
+  const samples = 40;
+  const warmup = 5;
+  for (let i = 0; i < samples + warmup; i += 1) {
+    const walls = Array.from({ length: 400 }, (_, j) => {
+      if (j === 0) return wallSegment(8, 4, 8, 16);
+      const x = (j % 40) + i / 100;
+      const y = 16 + Math.floor(j / 40) * 2;
+      return wallSegment(x, y, x + 0.75, y);
+    });
+    const initial = { ...board([pc('viewer', 5, 13)], { walls, lights }), id: `dispel-perf-${i}` };
+    const moved = { ...initial, tokens: [{ ...initial.tokens[0], x: 6 }] };
+    let start = performance.now();
+    const first = getLightingScene(initial, tile);
+    const coldTime = performance.now() - start;
+    start = performance.now();
+    const second = getLightingScene(moved, tile);
+    const warmTime = performance.now() - start;
+    assert.notEqual(first.key, second.key);
+    assert.equal(first.dispelled.length, 6);
+    assert.deepEqual(first.dispelled, second.dispelled);
+    if (i >= warmup) {
+      cold.push(coldTime);
+      warm.push(warmTime);
+    }
+  }
+  const median = (samples) => {
+    const sorted = samples.sort((a, b) => a - b);
+    const mid = sorted.length / 2;
+    return ((sorted[mid - 1] + sorted[mid]) / 2).toFixed(2);
+  };
+  t.diagnostic(`Median of ${samples} builds: cold ${median(cold)} ms, warm (viewer moved) ${median(warm)} ms`);
+});

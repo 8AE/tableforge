@@ -197,12 +197,24 @@ export function snapAngle(angleDeg, stepDeg = 15) {
   return Math.round(angleDeg / stepDeg) * stepDeg + 0;
 }
 
-/** Ray crossing with half-open boundaries, so a centre on a shared edge counts on one side. */
-export function pointInPolygon(x, y, polygon) {
+/** Ray crossing with inclusive edges and a tolerance scaled to the grid. */
+export function pointInPolygon(x, y, polygon, squarePx = 1) {
+  const epsilon = EPS * squarePx;
   let inside = false;
   for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
     const [xi, yi] = polygon[i];
     const [xj, yj] = polygon[j];
+    const dx = xj - xi;
+    const dy = yj - yi;
+    if (x >= Math.min(xi, xj) - epsilon && x <= Math.max(xi, xj) + epsilon
+      && y >= Math.min(yi, yj) - epsilon && y <= Math.max(yi, yj) + epsilon) {
+      const length = Math.hypot(dx, dy);
+      const along = (x - xi) * dx + (y - yi) * dy;
+      const across = (x - xi) * dy - (y - yi) * dx;
+      const tolerance = epsilon * length;
+      if (length > 0 && along >= -tolerance && along <= length ** 2 + tolerance
+        && Math.abs(across) <= tolerance) return true;
+    }
     if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
   }
   return inside;
@@ -314,12 +326,12 @@ function thinWallPredicate(polygon, squarePx) {
 }
 
 /** Scan candidate squares in column-major order. */
-function scanCells([minX, minY, maxX, maxY], { x, y }, squarePx, hits) {
+function scanCells([minX, minY, maxX, maxY], { x, y }, squarePx, hits, [left, top, right, bottom]) {
   const covered = [];
-  const endCol = Math.ceil(maxX / squarePx);
-  const endRow = Math.ceil(maxY / squarePx);
-  for (let col = Math.floor(minX / squarePx); col < endCol; col++) {
-    for (let row = Math.floor(minY / squarePx); row < endRow; row++) {
+  const endCol = Math.min(right, Math.ceil(maxX / squarePx));
+  const endRow = Math.min(bottom, Math.ceil(maxY / squarePx));
+  for (let col = Math.max(left, Math.floor(minX / squarePx)); col < endCol; col++) {
+    for (let row = Math.max(top, Math.floor(minY / squarePx)); row < endRow; row++) {
       const dx = (col + 0.5) * squarePx - x;
       const dy = (row + 0.5) * squarePx - y;
       if (hits(dx, dy, col * squarePx, row * squarePx, (col + 1) * squarePx, (row + 1) * squarePx)) {
@@ -387,13 +399,14 @@ function convexCoverage(spec, origin, angleDeg, squarePx, rule) {
  * and the render-only enclosesInterior flag have no effect on ring coverage.
  * @param {Area} spec @param {Point} origin @param {number} angleDeg
  * @param {number} squarePx @param {TemplateOptions} [options]
+ * @param {number[]} [cellBounds] Optional grid bounds, with exclusive upper limits.
  * @returns {Vertex[]}
  */
-export function cellsCovered(spec, origin, angleDeg, squarePx, options = DEFAULT_TEMPLATE_OPTIONS) {
+export function cellsCovered(spec, origin, angleDeg, squarePx, options = DEFAULT_TEMPLATE_OPTIONS, cellBounds = [-Infinity, -Infinity, Infinity, Infinity]) {
   const resolved = templateOptions(options, squarePx);
   const radial = spec.ring || ['sphere', 'cylinder', 'emanation'].includes(spec.shape);
   const { bbox, hits } = radial
     ? radialCoverage(spec, origin, squarePx, resolved)
     : convexCoverage(spec, origin, angleDeg, squarePx, resolved.rule);
-  return scanCells(bbox, origin, squarePx, hits);
+  return scanCells(bbox, origin, squarePx, hits, cellBounds);
 }

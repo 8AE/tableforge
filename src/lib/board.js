@@ -59,6 +59,7 @@ export function makeBoard(name = 'Blackstone Crossing', gridMode = GRID_SQUARE_5
     },
     lighting: { ...defaultLighting },
     doors: [],
+    effects: [],
     tokens: [
       { id: 'hero-1', x: 5, y: 7, label: 'Kara', color: '#3ea7ff', layer: 'player', size: 1, visible: true, visionEnabled: true },
       { id: 'hero-2', x: 7, y: 8, label: 'Brom', color: '#f2c94c', layer: 'player', size: 1, visible: true, visionEnabled: true },
@@ -114,15 +115,7 @@ export function migrateState(raw) {
       ...raw,
       fiveEToolsBaseUrl: raw.fiveEToolsBaseUrl || 'https://5e.tools/',
       tokenLibrary: (raw.tokenLibrary || []).map((token) => normalizeLibraryToken(token)),
-      boards: raw.boards.map((board) => ({
-        ...board,
-        grid: normalizeGrid(board.grid || { mode: board.gridMode }),
-        lighting: normalizeLighting(board.lighting),
-        tokens: (board.tokens || []).map((token) => normalizeBoardToken(token)),
-        drawings: (board.drawings || []).map((drawing) => normalizeDrawing(drawing)),
-        doors: normalizeDoors(board.doors || board.dungeonMetadata?.doors || []),
-        background: normalizeBackground(board.background),
-      })),
+      boards: raw.boards.map(normalizeBoard),
       playerBoardId: raw.playerBoardId || raw.activeBoardId || raw.boards[0].id,
     };
   }
@@ -144,6 +137,7 @@ export function migrateState(raw) {
       },
       lighting: { ...defaultLighting },
       doors: [],
+      effects: normalizeEffects(raw.board.effects),
       tokens: (raw.tokens || []).map((token) => normalizeBoardToken(token)),
       drawings: (raw.drawings || []).map((drawing) => normalizeDrawing(drawing)),
     };
@@ -394,12 +388,34 @@ export function normalizeGrid(grid = {}) {
   };
 }
 
+function normalizeSpellEffect(input) {
+  if (!input || typeof input !== 'object') return null;
+  const { id, spellId, x, y, angle, sizeFt, visibleToPlayers, casterId } = input;
+  if (typeof id !== 'string' || !id.trim() || typeof spellId !== 'string' || !spellId.trim()
+    || !Number.isFinite(x) || !Number.isFinite(y)) return null;
+
+  return {
+    id, spellId, x, y,
+    variant: input.variant === 'alt' ? 'alt' : 'main',
+    angle: Number.isFinite(angle) ? angle : 0,
+    ...(Number.isFinite(sizeFt) && sizeFt > 0 ? { sizeFt } : {}),
+    ...(visibleToPlayers === undefined ? {} : { visibleToPlayers: Boolean(visibleToPlayers) }),
+    ...(typeof casterId === 'string' && casterId.trim() ? { casterId } : {}),
+    wallsBlock: input.wallsBlock !== false,
+  };
+}
+
+function normalizeEffects(effects) {
+  return Array.isArray(effects) ? effects.map(normalizeSpellEffect).filter(Boolean) : [];
+}
+
 export function normalizeBoard(board = {}) {
   return {
     ...board,
     grid: normalizeGrid(board.grid || { mode: board.gridMode }),
     background: normalizeBackground(board.background),
     lighting: normalizeLighting(board.lighting),
+    effects: normalizeEffects(board.effects),
     tokens: (board.tokens || []).map((token) => normalizeBoardToken(token)),
     drawings: (board.drawings || []).map((drawing) => normalizeDrawing(drawing)),
     doors: normalizeDoors(board.doors || board.dungeonMetadata?.doors || []),
@@ -860,9 +876,11 @@ const makeVisionLayout = (segments) => ({
   characters: 0,
 });
 
-const unblockedLayout = makeVisionLayout(new Float64Array());
+const emptyVisionLayout = makeVisionLayout(new Float64Array());
 // x1, y1, x2, y2, dx, dy, minX, maxX, minY, maxY
 const segmentStride = 10;
+const fullTurn = Math.PI * 2;
+const baseVisionAngles = Array.from({ length: 112 }, (_, index) => fullTurn * index / 112);
 
 function getVisionLayout(walls, tile, board) {
   const endpoints = walls.map((wall) => wallEndpoints(wall, tile));
@@ -877,13 +895,13 @@ function getVisionLayout(walls, tile, board) {
   const baseKey = baseCount === keys.length ? key : keys.slice(0, baseCount).join(',');
   if (visionBoardId !== board.id || visionBaseWallKey !== baseKey) {
     visionWallCache.clear();
-    unblockedLayout.origins.clear();
-    unblockedLayout.originLimit = minimumOriginLimit;
-    unblockedLayout.characters = 0;
+    emptyVisionLayout.origins.clear();
+    emptyVisionLayout.originLimit = minimumOriginLimit;
+    emptyVisionLayout.characters = 0;
     visionBoardId = board.id;
     visionBaseWallKey = baseKey;
   }
-  if (!walls.length) return unblockedLayout;
+  if (!walls.length) return emptyVisionLayout;
 
   let layout = visionWallCache.get(key);
   if (!layout) {
@@ -902,8 +920,8 @@ function getVisionLayout(walls, tile, board) {
 }
 
 function trimVisionCache(layout) {
-  let characters = unblockedLayout.characters;
-  let current = layout === unblockedLayout;
+  let characters = emptyVisionLayout.characters;
+  let current = layout === emptyVisionLayout;
   for (const item of visionWallCache.values()) {
     characters += item.characters;
     if (item === layout) current = true;
@@ -930,11 +948,11 @@ function trimVisionCache(layout) {
   }
 }
 
-export function createVisionPolygonCaster(walls, tile, board = {}, { unblocked = false } = {}) {
-  const layout = unblocked ? unblockedLayout : getVisionLayout(walls || [], tile, board);
+export function createVisionPolygonCaster(walls, tile, board = {}) {
+  const layout = getVisionLayout(walls || [], tile, board);
   const requestedOrigins = new Set();
   const feetPerCell = boardFeetPerCell(board);
-  return (token, radiusFeet, cone = null) => {
+  return (token, radiusFeet, cone = null, hitEpsilon = 0) => {
     const radius = (Number(radiusFeet) / feetPerCell) * tile;
     if (!radius) return '';
     const center = tokenCenter(token, board);
@@ -947,13 +965,14 @@ export function createVisionPolygonCaster(walls, tile, board = {}, { unblocked =
 
     const polygons = layout.origins.get(originKey) || new Map();
     remember(layout.origins, originKey, polygons);
-    const polygonKey = geometryKey([radius, cone?.facing, cone?.width]);
+    const polygonKey = geometryKey(hitEpsilon > 0
+      ? [radius, cone?.facing, cone?.width, hitEpsilon] : [radius, cone?.facing, cone?.width]);
     let points = polygons.get(polygonKey);
     if (points !== undefined) {
       remember(polygons, polygonKey, points);
       return points;
     }
-    points = castVisionPolygon(origin, radius, cone, layout.segments);
+    points = castVisionPolygon(origin, radius, cone, layout.segments, undefined, hitEpsilon);
     polygons.set(polygonKey, points);
     layout.characters += points.length;
     // A viewer can have six sight polygons plus two carried-light radii.
@@ -976,28 +995,47 @@ export function visionPolygonPoints(token, walls, tile, radiusFeet = token.visio
   return createVisionPolygonCaster(walls, tile, board)(token, radiusFeet, cone);
 }
 
-function castVisionPolygon(origin, radius, cone, segments) {
+/** Cast in board pixels and return coordinate pairs, or null when no wall can clip the area. */
+export function createBoundedVisionCaster(walls, tile, board) {
+  const { segments } = getVisionLayout(walls, tile, board);
+  return (origin, radius, bounds, cone) => castVisionPolygon(origin, radius, cone, segments, bounds, 1e-6 * tile);
+}
+
+// Clip the segment's parameter range to the rectangle on each axis.
+function segmentIntersectsBounds(x, y, dx, dy, [left, top, right, bottom]) {
+  if ((x >= left && x <= right && y >= top && y <= bottom)
+    || (x + dx >= left && x + dx <= right && y + dy >= top && y + dy <= bottom)) return true;
+  const tx1 = dx ? (left - x) / dx : -Infinity;
+  const tx2 = dx ? (right - x) / dx : Infinity;
+  const ty1 = dy ? (top - y) / dy : -Infinity;
+  const ty2 = dy ? (bottom - y) / dy : Infinity;
+  return Math.max(0, Math.min(tx1, tx2), Math.min(ty1, ty2))
+    <= Math.min(1, Math.max(tx1, tx2), Math.max(ty1, ty2));
+}
+
+function castVisionPolygon(origin, radius, cone, segments, bounds, hitEpsilon) {
   // Scratch data for this radius only. Retain the finished polygon and
   // discard the origin-dependent intersection terms when the cast ends.
   const wallTerms = new Float64Array(segments.length / segmentStride * 5);
   let termCount = 0;
-  const angles = [];
-  const baseRayCount = 112;
-
-  for (let index = 0; index < baseRayCount; index += 1) {
-    angles.push((Math.PI * 2 * index) / baseRayCount);
-  }
   const isCone = cone && cone.width > 0 && cone.width < Math.PI * 2;
   const coneStart = isCone ? normalizeAngle(cone.facing - cone.width / 2) : 0;
   const coneOffset = (angle) => normalizeAngle(angle - coneStart);
-  const addEndpointRays = (x, y) => {
-    const angle = normalizeAngle(Math.atan2(y, x));
-    angles.push(angle - 0.0008, angle, angle + 0.0008);
+  const angles = bounds && isCone ? [0, cone.width] : baseVisionAngles.slice();
+  const addBoundedRay = (angle) => {
+    const positive = angle < 0 ? angle + fullTurn : angle;
+    const offset = isCone ? positive - coneStart : positive;
+    const wrapped = offset < 0 ? offset + fullTurn : offset >= fullTurn ? offset - fullTurn : offset;
+    if (!isCone || wrapped < cone.width) angles.push(wrapped);
   };
-  const left = origin.x - radius;
-  const right = origin.x + radius;
-  const top = origin.y - radius;
-  const bottom = origin.y + radius;
+  if (bounds && isCone) for (const angle of baseVisionAngles) addBoundedRay(angle);
+  const [left, top, right, bottom] = bounds ?? [
+    origin.x - radius, origin.y - radius, origin.x + radius, origin.y + radius,
+  ];
+  // Each ray only tests segments that subtend its angular bucket.
+  const bucketCount = 64;
+  const buckets = bounds && Array.from({ length: bucketCount }, () => []);
+  const bucketOf = (angle) => Math.min(bucketCount - 1, Math.floor(angle * bucketCount / fullTurn));
   for (let index = 0; index < segments.length; index += segmentStride) {
     if (!(segments[index + 7] >= left && segments[index + 6] <= right
       && segments[index + 9] >= top && segments[index + 8] <= bottom)) continue;
@@ -1005,14 +1043,54 @@ function castVisionPolygon(origin, radius, cone, segments) {
     const oy = segments[index + 1] - origin.y;
     const dx = segments[index + 4];
     const dy = segments[index + 5];
+    if (bounds && !segmentIntersectsBounds(segments[index], segments[index + 1], dx, dy, bounds)) continue;
+    if (bounds) {
+      const lengthSquared = dx * dx + dy * dy;
+      const closest = lengthSquared ? Math.max(0, Math.min(1, -(ox * dx + oy * dy) / lengthSquared)) : 0;
+      if ((ox + dx * closest) ** 2 + (oy + dy * closest) ** 2 > radius * radius) continue;
+    }
+    const ax = segments[index + 2] - origin.x;
+    const ay = segments[index + 3] - origin.y;
+    const startAngle = Math.atan2(oy, ox);
+    const endAngle = Math.atan2(ay, ax);
+    if (bounds) {
+      let start = startAngle;
+      let end = endAngle;
+      const cross = ox * dy - oy * dx;
+      if (cross === 0) {
+        for (const bucket of buckets) bucket.push(termCount);
+      } else {
+        if (cross < 0) [start, end] = [end, start];
+        // Account for rounding at a segment or bucket boundary.
+        start = normalizeAngle(start - 1e-12);
+        end = normalizeAngle(end + 1e-12);
+        const first = bucketOf(start);
+        const last = bucketOf(end) + (end < start ? bucketCount : 0);
+        for (let bin = first; bin <= Math.min(last, first + bucketCount - 1); bin++) {
+          buckets[bin % bucketCount].push(termCount);
+        }
+      }
+    }
     wallTerms[termCount++] = dx;
     wallTerms[termCount++] = dy;
     wallTerms[termCount++] = ox;
     wallTerms[termCount++] = oy;
     wallTerms[termCount++] = ox * dy - oy * dx;
-    addEndpointRays(ox, oy);
-    addEndpointRays(segments[index + 2] - origin.x, segments[index + 3] - origin.y);
+    if (bounds) {
+      addBoundedRay(startAngle - 0.0008);
+      addBoundedRay(startAngle);
+      addBoundedRay(startAngle + 0.0008);
+      addBoundedRay(endAngle - 0.0008);
+      addBoundedRay(endAngle);
+      addBoundedRay(endAngle + 0.0008);
+    } else {
+      const start = normalizeAngle(startAngle);
+      const end = normalizeAngle(endAngle);
+      angles.push(start - 0.0008, start, start + 0.0008, end - 0.0008, end, end + 0.0008);
+    }
   }
+
+  if (bounds && !termCount) return null;
 
   let previousAngle;
   let previousPoint;
@@ -1023,29 +1101,37 @@ function castVisionPolygon(origin, radius, cone, segments) {
     const x = Math.cos(angle);
     const y = Math.sin(angle);
     let distance = radius;
-    for (let index = 0; index < termCount; index += 5) {
+    const bucket = buckets?.[bucketOf(angle >= fullTurn ? angle - fullTurn : angle)];
+    const count = bucket ? bucket.length : termCount / 5;
+    for (let i = 0; i < count; i++) {
+      const index = bucket ? bucket[i] : i * 5;
       const denominator = x * wallTerms[index + 1] - y * wallTerms[index];
       if (Math.abs(denominator) < 0.000001) continue;
       const hit = wallTerms[index + 4] / denominator;
-      if (hit < 0 || hit > distance) continue;
+      if (hit < 0 || hit > distance || (hitEpsilon > 0 && hit <= hitEpsilon)) continue;
       const ratio = (wallTerms[index + 2] * y - wallTerms[index + 3] * x) / denominator;
       if (ratio < 0 || ratio > 1) continue;
       distance = Math.min(distance, hit);
     }
     previousAngle = angle;
-    previousPoint = `${origin.x + x * distance},${origin.y + y * distance}`;
+    const px = origin.x + x * distance;
+    const py = origin.y + y * distance;
+    previousPoint = bounds ? [px, py] : `${px},${py}`;
     return previousPoint;
   };
+  if (bounds) {
+    angles.sort((a, b) => a - b);
+    if (!isCone) return angles.map(ray);
+    return [[origin.x, origin.y], ...angles.map((offset) => ray(coneStart + offset))];
+  }
   if (isCone) {
     const offsets = [0, cone.width, ...angles.map(coneOffset).filter((offset) => offset < cone.width)];
     const inside = [...new Set(offsets)].sort((a, b) => a - b);
-    return [`${origin.x},${origin.y}`, ...inside.map((offset) => ray(coneStart + offset))].join(' ');
+    const points = inside.map((offset) => ray(coneStart + offset));
+    return [`${origin.x},${origin.y}`, ...points].join(' ');
   }
-  return angles
-    .map(normalizeAngle)
-    .sort((a, b) => a - b)
-    .map(ray)
-    .join(' ');
+  const points = angles.map(normalizeAngle).sort((a, b) => a - b).map(ray);
+  return points.join(' ');
 }
 
 export function normalizePointLight(light = {}) {
