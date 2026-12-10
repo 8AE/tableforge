@@ -318,32 +318,17 @@
   }
 }
 
-/* Narrow windows: the toolbar wraps, Size and Layer give way to the actions,
-   and an open edit panel covers the table inside the dialog so Done stays
-   on screen. */
-@media (max-width: 800px) {
-  .dialog-scrim:has(> .tokenlib) {
-    padding: 8px;
-  }
-
-  .tokenlib {
-    height: calc(100dvh - 16px);
-  }
-
-  .tokenlib-main {
-    padding: 16px;
-  }
-
+/* Up to 960px an open edit panel covers the table inside the dialog (the
+   table goes inert and focus moves into the panel; see PANEL_OVERLAY_QUERY in
+   TokenLibrary.jsx), so the table always has the full width. Size and Layer
+   give way to the actions. */
+@media (max-width: 960px) {
   .tokenlib-toolbar {
     flex-wrap: wrap;
   }
 
   .tokenlib-table :is(th, td) {
     padding-inline: 6px;
-  }
-
-  .tokenlib-token {
-    gap: 10px;
   }
 
   .tokenlib-size,
@@ -361,5 +346,28 @@
     inset: 0;
     z-index: 1;
     border-left: 0;
+  }
+}
+
+/* Grow 16px into the shared scrim's 24px padding on each side. */
+@media (max-width: 600px) {
+  .dialog-scrim:has(> .tokenlib) > .tokenlib {
+    width: calc(100% + 32px);
+    height: calc(100dvh - 16px);
+    margin: -16px;
+  }
+
+  .tokenlib-main {
+    padding: 16px 12px;
+  }
+
+  .tokenlib-token {
+    gap: 10px;
+  }
+}
+
+@media (max-width: 420px) {
+  .tokenlib-table .tokenlib-token > .tok {
+    display: none;
   }
 }

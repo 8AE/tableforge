@@ -35,6 +35,9 @@ import {
 
 const hexTokenRingPoints = '50,0 93,25 93,75 50,100 7,75 7,25';
 
+// How long zoom must stay still before GM stroke widths catch up with it.
+const STROKE_ZOOM_SETTLE_MS = 200;
+
 export function BoardCanvas({
   board,
   view,
@@ -95,7 +98,7 @@ export function BoardCanvas({
     dragRef.current = next;
     setDrag(next);
   };
-  const [zoom, setZoom] = useState(1);
+  const [{ zoom, strokeZoom }, setZoomState] = useState({ zoom: 1, strokeZoom: 1 });
   const [autoFit, setAutoFit] = useState(fitToViewport);
   const devicePixelRatio = useDevicePixelRatio();
   const zoomAnchorRef = useRef(null);
@@ -112,6 +115,25 @@ export function BoardCanvas({
   const gridGeometry = useMemo(() => gridVisible ? renderBoardGrid(board, isGm) : null,
     [gridVisible, isGm, board.columns, board.rows, board.tileSize, grid.mode]);
   const scale = zoom;
+  // GM and TV overlays divide their dimensions by --zoom to stay constant on
+  // screen. --zoom inherits through the whole board, so changing it
+  // restyles thousands of nodes: it follows the zoom only once a wheel or pinch
+  // gesture has settled, and during the gesture strokes scale with the board.
+  const setZoom = (value, deferStrokeZoom = false) => {
+    setZoomState((current) => {
+      const nextZoom = typeof value === 'function' ? value(current.zoom) : value;
+      const nextStrokeZoom = deferStrokeZoom ? current.strokeZoom : nextZoom;
+      if (nextZoom === current.zoom && nextStrokeZoom === current.strokeZoom) return current;
+      return { zoom: nextZoom, strokeZoom: nextStrokeZoom };
+    });
+  };
+  useLayoutEffect(() => {
+    if (strokeZoom === zoom) return undefined;
+    const timer = setTimeout(() => setZoomState((current) => (
+      current.zoom === zoom ? { zoom, strokeZoom: zoom } : current
+    )), STROKE_ZOOM_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [zoom, strokeZoom]);
   const normalizedRotation = ((playerRotation % 360) + 360) % 360;
   const isRotatedSideways = normalizedRotation === 90 || normalizedRotation === 270;
   const rotatedWidth = isRotatedSideways ? height : width;
@@ -188,7 +210,7 @@ export function BoardCanvas({
     return dmTokens.filter((token) => isPartyViewer(token) || tokenSight[token.id]?.level !== 'dark' || tokenSight[token.id]?.sensed);
   }, [dmTokens, lighting.enabled, tokenSight, view]);
 
-  const zoomAt = (value, clientPoint) => {
+  const zoomAt = (value, clientPoint, deferStrokeZoom = false) => {
     const shell = shellRef.current;
     if (!shell) return;
     const rect = shell.getBoundingClientRect();
@@ -198,7 +220,7 @@ export function BoardCanvas({
       y: (clientPoint?.y ?? rect.top + shell.clientHeight / 2) - rect.top - parseFloat(padding.paddingTop || 0),
     };
     setAutoFit(false);
-    setZoom((current) => Math.max(minimumZoom, Math.min(maximumZoom, typeof value === 'function' ? value(current) : value)));
+    setZoom((current) => Math.max(minimumZoom, Math.min(maximumZoom, typeof value === 'function' ? value(current) : value)), deferStrokeZoom);
   };
 
   const applyFit = () => {
@@ -235,7 +257,7 @@ export function BoardCanvas({
       event.preventDefault();
       if (event.altKey || event.ctrlKey || event.metaKey) {
         const delta = event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? shell.clientHeight : 1);
-        zoomAt((current) => current * Math.exp(-delta * 0.002), { x: event.clientX, y: event.clientY });
+        zoomAt((current) => current * Math.exp(-delta * 0.002), { x: event.clientX, y: event.clientY }, true);
       } else {
         const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? shell.clientHeight : 1;
         shell.scrollLeft += (event.shiftKey && !event.deltaX ? event.deltaY : event.deltaX) * unit;
@@ -972,8 +994,9 @@ export function BoardCanvas({
             width,
             height,
             '--tile': `${tile}px`,
-            // Overlays divide by the zoom to keep strokes a constant width on screen, on the GM board and the TV.
-            '--zoom': scale,
+            // Overlays divide by --zoom (the settled stroke zoom) to keep strokes
+            // constant on screen on the GM board and the TV.
+            '--zoom': strokeZoom,
             '--authored-grid-color': grid.color || undefined,
             '--lighting-darkness': isGm ? undefined : lighting.darkness,
             '--authored-grid-width': !isGm || grid.thickness !== defaultGridAppearance.thickness ? `${grid.thickness}px` : undefined,
@@ -1060,10 +1083,10 @@ export function BoardCanvas({
             {liveShape && renderLiveShape(liveShape, tile, board)}
             {isGm && <React.Fragment key={lightingKey}>{lightingOverlay}</React.Fragment>}
             {lightMarkers}
-            {view === 'dm' && displayWalls.filter((wall) => !importedWallSources.includes(wall.source) || activeLayer === 'walls' || isSelected('wall', wall.id)).map((wall) => renderDraggedGroupItem('wall', wall, renderLightingWall(wall, tile, selected, false, isSelected('wall', wall.id))))}
+            {view === 'dm' && displayWalls.filter((wall) => !importedWallSources.includes(wall.source) || activeLayer === 'walls' || isSelected('wall', wall.id)).map((wall) => renderDraggedGroupItem('wall', wall, renderLightingWall(wall, tile, selected, false, isSelected('wall', wall.id), Boolean(background.src))))}
             {!isGm && renderPlayerWalls(lighting.walls, tile)}
-            {displayDoors.map((door) => renderDraggedGroupItem('door', door, renderDoor(door, tile, view, isSelected('door', door.id), boardObjectMotion.doors[door.id])))}
-            {boardObjectMotion.exiting.doors.map((door) => renderDoor(door, tile, view, false, { className: 'player-object-exit player-door-motion' }, `exiting-door-${door.id}`))}
+            {displayDoors.map((door) => renderDraggedGroupItem('door', door, renderDoor(door, tile, view, isSelected('door', door.id), strokeZoom, boardObjectMotion.doors[door.id])))}
+            {boardObjectMotion.exiting.doors.map((door) => renderDoor(door, tile, view, false, strokeZoom, { className: 'player-object-exit player-door-motion' }, `exiting-door-${door.id}`))}
             {view === 'player' && board.liveMeasurement && renderLiveShape({ type: 'ruler', ...board.liveMeasurement }, tile, board)}
             {!isGm && <React.Fragment key={lightingKey}>{lightingOverlay}</React.Fragment>}
           </svg>
@@ -1483,7 +1506,7 @@ function renderLiveShape(shape, tile, board) {
   const start = shape.start;
   const end = shape.end;
   if (shape.type === 'wall') {
-    return renderLightingWall({ id: 'live-wall', start, end }, tile, null, true);
+    return renderLightingWall({ id: 'live-wall', start, end }, tile, null, true, false, Boolean(board.background?.src));
   }
   if (shape.type === 'light' || shape.type === 'light-hide') {
     const box = revealBox(shape);
@@ -1506,15 +1529,21 @@ function renderLiveShape(shape, tile, board) {
 
 const importedWallSources = ['dungeon-scrawl', 'inkarnate'];
 
-function renderLightingWall(wall, tile, selected = null, isLive = false, selectedOverride = false) {
+// GM boards draw only what shows: the halo only over map art, and the endpoint
+// handles only on the selected or live wall. Fewer nodes keep zoom restyles cheap.
+function renderLightingWall(wall, tile, selected = null, isLive = false, selectedOverride = false, halo = false) {
   const points = wallEndpoints(wall, tile);
   const isSelected = selectedOverride || (selected?.type === 'wall' && selected.id === wall.id);
   return (
     <g key={`wall-${wall.id}`} className={`${isLive ? 'live-light-wall' : 'lighting-wall'} ${isSelected ? 'selected-lighting-wall' : ''}`}>
-      <line className="wall-halo" x1={points.x1} y1={points.y1} x2={points.x2} y2={points.y2} />
+      {halo && <line className="wall-halo" x1={points.x1} y1={points.y1} x2={points.x2} y2={points.y2} />}
       <line x1={points.x1} y1={points.y1} x2={points.x2} y2={points.y2} />
-      <circle cx={points.x1} cy={points.y1} r="5" />
-      <circle cx={points.x2} cy={points.y2} r="5" />
+      {(isSelected || isLive) && (
+        <>
+          <circle cx={points.x1} cy={points.y1} r="5" />
+          <circle cx={points.x2} cy={points.y2} r="5" />
+        </>
+      )}
     </g>
   );
 }
@@ -1533,7 +1562,7 @@ function renderPlayerWalls(walls, tile) {
   );
 }
 
-function renderDoor(door, tile, view, isSelected = false, motion = {}, keyOverride = null) {
+function renderDoor(door, tile, view, isSelected, strokeZoom, motion = {}, keyOverride = null) {
   const x = door.position.x * tile;
   const y = door.position.y * tile;
   const isOpen = door.state === 'open';
@@ -1546,6 +1575,8 @@ function renderDoor(door, tile, view, isSelected = false, motion = {}, keyOverri
     ? Math.max(10, Math.hypot(dx, dy) * tile)
     : 26;
   const hinge = -doorWidth / 2;
+  // Keep the GM jambs at least as long on screen as they are at 100%.
+  const jambHalfLength = 5 / Math.min(1, strokeZoom);
   const openAngle = 28;
   const openRadians = openAngle * Math.PI / 180;
   return (
@@ -1559,7 +1590,7 @@ function renderDoor(door, tile, view, isSelected = false, motion = {}, keyOverri
             <path className="door-swing"
               d={`M${doorWidth / 2},0 A${doorWidth},${doorWidth} 0 0 1 ${hinge + doorWidth * Math.cos(openRadians)},${doorWidth * Math.sin(openRadians)}`} />
           )}
-          <path className="door-jamb" d={`M${-doorWidth / 2},-5v10 M${doorWidth / 2},-5v10`} />
+          <path className="door-jamb" d={`M${hinge},${-jambHalfLength}V${jambHalfLength} M${doorWidth / 2},${-jambHalfLength}V${jambHalfLength}`} />
         </>
       ) : (
         <>
