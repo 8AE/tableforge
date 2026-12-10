@@ -123,7 +123,7 @@ test('imports room geometry and estimated light sources into an existing campaig
   ] });
   await page.goto('/');
   await page.getByRole('button', { name: project.name, exact: true }).click();
-  await page.getByRole('button', { name: /^Boards:/ }).click();
+  await page.getByLabel('Add new board', { exact: true }).click();
   await page.getByRole('button', { name: 'Import Inkarnate (.ink)', exact: true }).click();
   await page.getByLabel('Choose an .ink file or drop it here').setInputFiles({ name: 'lit.ink', mimeType: 'application/octet-stream', buffer: Buffer.from(gzipSync(strToU8(JSON.stringify(save)))) });
   await expect(page.getByText(/2 saved wall segments · 17 estimated blockers · 1 estimated lights/)).toBeVisible({ timeout: previewTimeout });

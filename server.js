@@ -12,6 +12,7 @@ import unzipper from 'unzipper';
 import { makeProject, normalizeBoard, normalizeLibraryToken } from './src/lib/board.js';
 import { makeFiveEToolsMapBoard, normalizeFiveEToolsBaseUrl } from './src/lib/fiveETools.js';
 import { ImportError } from './src/lib/importErrors.js';
+import { createPlayerPresence } from './server/playerPresence.js';
 import { detectImageFormat, fetchRemoteJson, fetchRemoteImage, remoteErrorBody } from './server/remoteContent.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -634,12 +635,54 @@ async function projectsETag() {
   return `W/"${signature}"`;
 }
 
+const playerPresence = createPlayerPresence();
+
+function reportPlayer(clientId, projectId, boardId, version) {
+  if (typeof clientId !== 'string' || !/^[a-f0-9]{32}$/.test(clientId)) return false;
+  if (!Number.isSafeInteger(version) || version < 1) return false;
+  if (projectId !== null && (!isProjectId(projectId) || projectId.length > 120)) return false;
+  if (projectId === null ? boardId !== null : typeof boardId !== 'string' || !boardId || boardId.length > 120) return false;
+  playerPresence.report(clientId, projectId, boardId, version);
+  return true;
+}
+
+app.post('/api/players', (request, response) => {
+  const { clientId, projectId, boardId, version, gone } = request.body || {};
+  if (gone === true) {
+    if (typeof clientId !== 'string' || !/^[a-f0-9]{32}$/.test(clientId)
+      || !Number.isSafeInteger(version) || version < 1) return response.sendStatus(400);
+    playerPresence.remove(clientId, version);
+    return response.sendStatus(204);
+  }
+  response.sendStatus(reportPlayer(clientId, projectId, boardId, version) ? 204 : 400);
+});
+
+app.get('/api/players', (_request, response) => {
+  response.set('Cache-Control', 'no-store').json({ players: playerPresence.read() });
+});
+
 app.get('/api/projects', async (request, response) => {
+  if (request.get('X-Tableforge-Player-Id')) {
+    try {
+      const boardId = request.get('X-Tableforge-Player-Board');
+      reportPlayer(request.get('X-Tableforge-Player-Id'),
+        request.get('X-Tableforge-Player-Project') || null,
+        boardId ? decodeURIComponent(boardId) : null, Number(request.get('X-Tableforge-Player-Version')));
+    } catch {
+      // A malformed presence header does not interrupt project polling.
+    }
+  }
   // Capture the validator before reading the body so a racing write is checked
   // again on the next poll.
   const etag = await projectsETag();
   response.set('ETag', etag);
-  response.set('Cache-Control', 'no-cache');
+  response.vary('X-Tableforge-GM-Presence');
+  const includePresence = request.get('X-Tableforge-GM-Presence') === '1';
+  response.set('Cache-Control', includePresence ? 'no-store' : 'no-cache');
+  if (includePresence) {
+    const locations = [...new Set(playerPresence.read().map(({ projectId, boardId }) => JSON.stringify([projectId, boardId])))].sort();
+    response.set('X-Tableforge-Player-Locations', encodeURIComponent(`[${locations.join(',')}]`));
+  }
   const validators = request.get('If-None-Match')?.split(',') || [];
   if (validators.some((value) => value.trim() === '*' || value.trim().replace(/^W\//, '') === etag.slice(2))) {
     response.status(304).end();

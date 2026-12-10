@@ -34,7 +34,7 @@ test('player screen follows 5e light: bright clear, dim shaded, darkness hidden,
   // The DM switches the world to daylight: everything in line of sight is bright.
   await page.goto('/');
   await page.getByRole('button', { name: 'Lighting rules campaign', exact: true }).click();
-  await page.getByRole('button', { name: 'Board Setup', exact: true }).click();
+  await page.getByRole('button', { name: 'Board setup', exact: true }).click();
   await page.getByLabel('World light').selectOption('bright');
   await expect(token('Lurker')).toHaveAttribute('data-light', 'bright', { timeout: 10000 });
   await expect(token('Goblin')).toHaveAttribute('data-light', 'bright');

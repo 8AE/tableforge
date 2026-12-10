@@ -22,7 +22,8 @@ const shortcuts = [
   ['Duplicate selection', 'Ctrl / ⌘ + D'],
   ['Delete selection', 'Delete / Backspace'],
   ['Undo / redo', 'Ctrl / ⌘ + Z / Shift + Z'],
-  ['Show / hide sidebar', 'B'],
+  ['Show / hide board list', 'B'],
+  ['Show / hide inspector', 'I'],
   ['Keyboard shortcuts', '?'],
   ['Cancel / deselect', 'Escape'],
 ];

@@ -14,9 +14,13 @@ const appVersion = __APP_VERSION__;
 const gitCommit = __GIT_COMMIT__;
 
 export function App() {
+  const [mode] = useState(() => new URLSearchParams(window.location.search).get('view') === 'player' ? 'player' : 'dm');
   const {
     state,
     playerState,
+    reportPlayerBoard,
+    locations,
+    updateLocations,
     projects,
     selectedProjectId,
     playerProjectId,
@@ -40,9 +44,8 @@ export function App() {
     redo,
     canUndo,
     canRedo,
-  } = useSyncedBoard();
+  } = useSyncedBoard(mode);
   const desktopUpdates = useDesktopUpdates();
-  const [mode] = useState(() => new URLSearchParams(window.location.search).get('view') === 'player' ? 'player' : 'dm');
 
   useEffect(() => {
     const url = new URL(window.location.href);
@@ -69,8 +72,11 @@ export function App() {
         />
       ) : mode === 'dm' ? (
         <DungeonMasterPortal
+          key={selectedProjectId}
           state={state}
           projects={projects}
+          locations={locations}
+          updateLocations={updateLocations}
           openProjectId={selectedProjectId}
           setState={setState}
           createProject={createProject}
@@ -88,7 +94,7 @@ export function App() {
           importInkarnate={importInkarnate}
         />
       ) : (
-        <PlayerViewer state={playerState} projectId={playerProjectId} updateProjectState={updateProjectState} />
+        <PlayerViewer reportPlayerBoard={reportPlayerBoard} state={playerState} projectId={playerProjectId} updateProjectState={updateProjectState} />
       )}
       {mode === 'dm' && <UpdateNotice updates={desktopUpdates} />}
     </main>
