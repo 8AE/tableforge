@@ -62,6 +62,19 @@ test('magical darkness and daylight rules survive the data import', () => {
   assert.ok(hunger.dispelledBy.some(({ source, maxLevel }) => source === 'daylight' && maxLevel === 3));
 });
 
+test('only the three dome and globe alternates carry the enclosure flag', () => {
+  const flagged = [];
+  for (const { id, area } of spells) {
+    assert.equal(Object.hasOwn(area, 'enclosesInterior'), false, id);
+    if (area.alt && Object.hasOwn(area.alt, 'enclosesInterior')) {
+      assert.equal(area.alt.shape, 'wall_ring', id);
+      assert.equal(area.alt.enclosesInterior, true, id);
+      flagged.push(id);
+    }
+  }
+  assert.deepEqual(flagged.sort(), ['prismatic-wall', 'wall-of-force', 'wall-of-ice']);
+});
+
 const S = 70;
 
 function placement(spec) {

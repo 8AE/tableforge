@@ -3433,6 +3433,7 @@
     "alt": {
      "shape": "wall_ring",
      "diameter_ft": 30,
+     "enclosesInterior": true,
      "role": "globe"
     }
    },
@@ -4423,6 +4424,7 @@
     "alt": {
      "shape": "wall_ring",
      "radius_ft": 10,
+     "enclosesInterior": true,
      "role": "dome or globe"
     }
    },
@@ -4472,6 +4474,7 @@
     "alt": {
      "shape": "wall_ring",
      "radius_ft": 10,
+     "enclosesInterior": true,
      "role": "dome or globe"
     }
    },

@@ -68,7 +68,6 @@ export function areaSpec(spell, { variant = 'main', sizeOverrideFt, selfOrigin }
   if (spec.shape === 'wall_ring' || (spec.shape === 'wall' && spec.ring)) {
     spec.shape = 'wall';
     spec.ring = true;
-    if (variant === 'alt' && /dome|globe/i.test(alt?.role ?? '')) spec.enclosesInterior = true;
     spec.ring_radius_ft = sizeOverrideFt ?? spec.ring_radius_ft ?? spec.radius_ft ?? spec.diameter_ft / 2;
   } else if (sizeOverrideFt !== undefined) {
     spec[sizeFields[spec.shape]] = sizeOverrideFt;
@@ -77,6 +76,7 @@ export function areaSpec(spell, { variant = 'main', sizeOverrideFt, selfOrigin }
       delete spec.panel_ft;
     }
   }
+  if (spec.enclosesInterior !== true) delete spec.enclosesInterior;
   if (spec.shape === 'wall') spec.thickness_ft ??= 1;
   if (spec.shape === 'cube') spec.selfOrigin = selfOrigin ?? (spell.origin === 'self');
   return spec;
@@ -175,8 +175,9 @@ export function outline(spec, squarePx) {
 
 export function toWorld(pts, x, y, angleDeg = 0) {
   const angle = radians(angleDeg % 360);
-  const cos = Math.cos(angle);
-  const sin = Math.sin(angle);
+  const cardinal = angleDeg % 90 === 0;
+  const cos = cardinal ? Math.round(Math.cos(angle)) : Math.cos(angle);
+  const sin = cardinal ? Math.round(Math.sin(angle)) : Math.sin(angle);
   return pts.map(([px, py]) => [x + px * cos - py * sin, y + px * sin + py * cos]);
 }
 
@@ -228,8 +229,8 @@ function clipEdge(polygon, axis, limit, direction) {
 }
 
 /** Test positive-area overlap with a square inset by one board pixel on each side. */
-export function squareOverlapsPolygon(x0, y0, x1, y1, polygon) {
-  return rectangleOverlapsPolygon(x0 + 1, y0 + 1, x1 - 1, y1 - 1, polygon);
+export function squareOverlapsPolygon(x0, y0, x1, y1, polygon, minArea = 0) {
+  return rectangleOverlapsPolygon(x0 + 1, y0 + 1, x1 - 1, y1 - 1, polygon, minArea);
 }
 
 function rectangleOverlapsPolygon(x0, y0, x1, y1, polygon, minArea = 0) {
@@ -262,8 +263,8 @@ function templateOptions(options, squarePx) {
 /** Count outward from an intersection, starting at 1 in each adjacent square. */
 function gridDistancePredicate(radiusCells, squarePx, metric) {
   return (dx, dy) => {
-    const sx = Math.round(Math.abs(dx) / squarePx + 0.5);
-    const sy = Math.round(Math.abs(dy) / squarePx + 0.5);
+    const sx = Math.round(Math.abs(dx) / squarePx + 0.5 + 1e-9);
+    const sy = Math.round(Math.abs(dy) / squarePx + 0.5 + 1e-9);
     const extra = metric === '5105' ? Math.floor(Math.min(sx, sy) / 2) : 0;
     return Math.max(sx, sy) + extra <= radiusCells + EPS;
   };
@@ -365,7 +366,8 @@ function convexCoverage(spec, origin, angleDeg, squarePx, rule) {
   if (wall && (spec.thickness_ft ?? THIN_WALL_MAX_FT) <= THIN_WALL_MAX_FT) {
     hits = thinWallPredicate(polygon, squarePx);
   } else if (rule === 'touch') {
-    hits = (_dx, _dy, x0, y0, x1, y1) => squareOverlapsPolygon(x0, y0, x1, y1, polygon);
+    const minArea = EPS * squarePx ** 2;
+    hits = (_dx, _dy, x0, y0, x1, y1) => squareOverlapsPolygon(x0, y0, x1, y1, polygon, minArea);
   } else {
     // A cone's lateral tolerance is measured against y = ±x/2 in local space.
     const padding = 2 * epsilon;
