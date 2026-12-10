@@ -170,18 +170,26 @@ test('GM walls and doors stay 4 screen pixels wide at any zoom', async ({ page, 
       }, png);
     };
     const zoomLabel = page.getByRole('button', { name: /Reset to 100 percent/ });
-    // Stroke widths follow the zoom once it settles.
-    const settled = (percent) => expect.poll(() => map.evaluate((element) => Math.round(Number.parseFloat(element.style.getPropertyValue('--zoom')) * 100))).toBe(percent);
+    const strokePercent = () => map.evaluate((element) => Math.round(Number.parseFloat(element.style.getPropertyValue('--zoom')) * 100));
+    const jamb = map.locator('.door-jamb');
+    const jambGeometry = () => jamb.evaluate((element) => {
+      const matrix = element.getScreenCTM();
+      return {
+        length: element.getBBox().height * Math.hypot(matrix.c, matrix.d),
+        width: Number.parseFloat(getComputedStyle(element).strokeWidth) * Math.hypot(matrix.a, matrix.b),
+      };
+    });
     await zoomLabel.click();
     await expect(zoomLabel).toHaveText('100%');
-    await settled(100);
+    expect(await strokePercent()).toBe(100);
+    const fullSizeJamb = await jambGeometry();
     expect(await screenWidth()).toBeGreaterThanOrEqual(3);
     expect(await screenWidth()).toBeLessThanOrEqual(5);
     expect(await doorWidth()).toBeGreaterThanOrEqual(3);
     expect(await doorWidth()).toBeLessThanOrEqual(5);
     for (let step = 0; step < 4; step += 1) await page.getByRole('button', { name: 'Zoom in', exact: true }).click();
     await expect(zoomLabel).toHaveText('207%');
-    await settled(207);
+    expect(await strokePercent()).toBe(207);
     expect(await screenWidth()).toBeGreaterThanOrEqual(3);
     expect(await screenWidth()).toBeLessThanOrEqual(5);
     expect(await doorWidth()).toBeGreaterThanOrEqual(3);
@@ -189,11 +197,30 @@ test('GM walls and doors stay 4 screen pixels wide at any zoom', async ({ page, 
     await zoomLabel.click();
     for (let step = 0; step < 5; step += 1) await page.getByRole('button', { name: 'Zoom out', exact: true }).click();
     await expect(zoomLabel).toHaveText('40%');
-    await settled(40);
+    expect(await strokePercent()).toBe(40);
+    const smallJamb = await jambGeometry();
+    expect(smallJamb.length).toBeGreaterThanOrEqual(fullSizeJamb.length - 1);
+    expect(smallJamb.length).toBeGreaterThan(smallJamb.width * 2);
     expect(await screenWidth()).toBeGreaterThanOrEqual(3);
     expect(await screenWidth()).toBeLessThanOrEqual(5);
     expect(await doorWidth()).toBeGreaterThanOrEqual(3);
     expect(await doorWidth()).toBeLessThanOrEqual(5);
+
+    await zoomLabel.click();
+    // Capture the stroke zoom when the label first reflects the wheel update.
+    const strokeDuringWheel = await zoomLabel.evaluate((label) => new Promise((resolve) => {
+      const board = document.querySelector('.board-gm');
+      const observer = new MutationObserver(() => {
+        if (label.textContent === '100%') return;
+        observer.disconnect();
+        resolve(Number.parseFloat(board.style.getPropertyValue('--zoom')));
+      });
+      observer.observe(label, { childList: true, characterData: true, subtree: true });
+      board.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY: 100 }));
+    }));
+    expect(strokeDuringWheel).toBe(1);
+    await expect(zoomLabel).toHaveText('82%');
+    await expect.poll(strokePercent, { timeout: 3000 }).toBe(82);
   } finally {
     await request.delete(`/api/projects/${project.id}`);
   }
@@ -250,11 +277,8 @@ test('GM walls over map art get a constant-width halo; plain boards do not', asy
       }, png);
     };
     const zoomLabel = page.getByRole('button', { name: /Reset to 100 percent/ });
-    // Stroke widths follow the zoom once it settles.
-    const settled = (percent) => expect.poll(() => map.evaluate((element) => Math.round(Number.parseFloat(element.style.getPropertyValue('--zoom')) * 100))).toBe(percent);
     const checkHalo = async (label) => {
       await expect(zoomLabel).toHaveText(label);
-      await settled(Number.parseInt(label, 10));
       const { ink, halo: haloPixels } = await strip();
       expect(ink, `ink at ${label}`).toBeGreaterThanOrEqual(3);
       expect(ink, `ink at ${label}`).toBeLessThanOrEqual(5);
@@ -289,7 +313,7 @@ test('GM walls over map art get a constant-width halo; plain boards do not', asy
     await expect(map).not.toHaveClass(/\bboard-has-art\b/);
     await expect(halo).toBeHidden();
     await zoomLabel.click();
-    await settled(100);
+    await expect(zoomLabel).toHaveText('100%');
     const { ink, light } = await strip();
     expect(ink).toBeGreaterThanOrEqual(3);
     expect(ink).toBeLessThanOrEqual(5);

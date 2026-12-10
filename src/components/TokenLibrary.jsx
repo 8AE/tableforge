@@ -212,6 +212,7 @@ export function TokenLibraryModal({
   onDeleteToken,
   onAddLibraryToken,
   onClose,
+  opener,
 }) {
   const [activeTab, setActiveTab] = useState(mode === 'create' ? 'search' : 'saved');
   const [librarySearch, setLibrarySearch] = useState('');
@@ -240,8 +241,8 @@ export function TokenLibraryModal({
   const tableSectionRef = useRef(null);
   const panelRef = useRef(null);
   const returnFocusTo = useRef(null);
-  const closeEditor = () => {
-    returnFocusTo.current = editingTokenId;
+  const closeEditor = (id) => {
+    returnFocusTo.current = { id };
     setEditingTokenId(null);
   };
   useEffect(() => {
@@ -249,9 +250,10 @@ export function TokenLibraryModal({
   }, [panelCoversTable, editingTokenId]);
   useEffect(() => {
     if (editingToken || !returnFocusTo.current) return;
-    const id = returnFocusTo.current;
+    const { id } = returnFocusTo.current;
     returnFocusTo.current = null;
-    tableSectionRef.current?.querySelector(`.tokenlib-table tr[data-token-id="${CSS.escape(id)}"] .tokenlib-edit`)?.focus();
+    const edit = id && tableSectionRef.current?.querySelector(`.tokenlib-table tr[data-token-id="${CSS.escape(id)}"] .tokenlib-edit`);
+    (edit || tableSectionRef.current?.querySelector('.tokenlib-search input'))?.focus();
   }, [editingToken]);
   const isPlacing = mode === 'pick' || mode === 'create';
   const isDirectUrl = source === '5etools' && importMethod === 'url';
@@ -263,8 +265,7 @@ export function TokenLibraryModal({
       if (event.key !== 'Escape') return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      returnFocusTo.current = editingToken.id;
-      setEditingTokenId(null);
+      closeEditor(editingToken.id);
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
@@ -277,6 +278,12 @@ export function TokenLibraryModal({
       .filter(Boolean)
       .some((text) => String(text).toLowerCase().includes(searchText));
   });
+
+  const deleteEditedToken = () => {
+    const index = filteredTokens.findIndex((token) => token.id === editingToken.id);
+    closeEditor((filteredTokens[index + 1] || filteredTokens[index - 1])?.id);
+    onDeleteToken(editingToken.id);
+  };
 
   const clearSearch = () => {
     searchAttempts.clear();
@@ -355,7 +362,7 @@ export function TokenLibraryModal({
       : `${tokenLibrary.length} saved token${tokenLibrary.length === 1 ? '' : 's'} in this project`;
 
   return (
-    <Dialog className="tokenlib" label="Token library" onClose={onClose}>
+    <Dialog className="tokenlib" label="Token library" onClose={onClose} returnFocusTo={opener}>
       <DialogHeader title={title} caption={caption} closeLabel="Close token library" onClose={onClose}>
         <div className="tokenlib-tabs" role="tablist" aria-label="Token library sections">
           {tabs.map(([id, label], index) => (
@@ -485,8 +492,8 @@ export function TokenLibraryModal({
                 isUploadingAsset={isUploadingAsset}
                 onUploadImage={onUploadImage}
                 onUpdate={(patch) => onUpdateToken(editingToken.id, patch)}
-                onDelete={() => { onDeleteToken(editingToken.id); setEditingTokenId(null); }}
-                onDone={closeEditor}
+                onDelete={deleteEditedToken}
+                onDone={() => closeEditor(editingToken.id)}
                 panelRef={panelRef}
               />
             ) : (
