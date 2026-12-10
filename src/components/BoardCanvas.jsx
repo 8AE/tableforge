@@ -34,6 +34,9 @@ import {
 
 const hexTokenRingPoints = '50,0 93,25 93,75 50,100 7,75 7,25';
 
+// How long zoom must stay still before GM stroke widths catch up with it.
+const STROKE_ZOOM_SETTLE_MS = 200;
+
 export function BoardCanvas({
   board,
   view,
@@ -112,6 +115,16 @@ export function BoardCanvas({
   const gridGeometry = useMemo(() => gridVisible ? renderBoardGrid(board, isGm) : null,
     [gridVisible, isGm, board.columns, board.rows, board.tileSize, grid.mode]);
   const scale = zoom;
+  // GM walls, halos and doors divide their stroke by --zoom to stay a constant
+  // width on screen. --zoom inherits through the whole board, so changing it
+  // restyles thousands of nodes: it follows the zoom only once a wheel or pinch
+  // gesture has settled, and during the gesture strokes scale with the board.
+  const [strokeZoom, setStrokeZoom] = useState(zoom);
+  useEffect(() => {
+    if (strokeZoom === zoom) return undefined;
+    const timer = setTimeout(() => setStrokeZoom(zoom), STROKE_ZOOM_SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [zoom, strokeZoom]);
   const normalizedRotation = ((playerRotation % 360) + 360) % 360;
   const isRotatedSideways = normalizedRotation === 90 || normalizedRotation === 270;
   const rotatedWidth = isRotatedSideways ? height : width;
@@ -972,8 +985,7 @@ export function BoardCanvas({
             width,
             height,
             '--tile': `${tile}px`,
-            // GM overlays divide by the zoom to keep strokes a constant width on screen.
-            '--zoom': isGm ? scale : undefined,
+            '--zoom': isGm ? strokeZoom : undefined,
             '--authored-grid-color': isGm && grid.color !== defaultGridAppearance.color ? grid.color : undefined,
             '--grid-rgb': gridRgb,
             '--lighting-darkness': isGm ? undefined : lighting.darkness,
@@ -1061,7 +1073,7 @@ export function BoardCanvas({
             {liveShape && renderLiveShape(liveShape, tile, board)}
             {isGm && <React.Fragment key={lightingKey}>{lightingOverlay}</React.Fragment>}
             {lightMarkers}
-            {view === 'dm' && displayWalls.filter((wall) => !['dungeon-scrawl', 'inkarnate'].includes(wall.source) || activeLayer === 'walls' || isSelected('wall', wall.id)).map((wall) => renderDraggedGroupItem('wall', wall, renderLightingWall(wall, tile, selected, false, isSelected('wall', wall.id))))}
+            {view === 'dm' && displayWalls.filter((wall) => !['dungeon-scrawl', 'inkarnate'].includes(wall.source) || activeLayer === 'walls' || isSelected('wall', wall.id)).map((wall) => renderDraggedGroupItem('wall', wall, renderLightingWall(wall, tile, selected, false, isSelected('wall', wall.id), Boolean(background.src))))}
             {displayDoors.map((door) => renderDraggedGroupItem('door', door, renderDoor(door, tile, view, isSelected('door', door.id), boardObjectMotion.doors[door.id])))}
             {boardObjectMotion.exiting.doors.map((door) => renderDoor(door, tile, view, false, { className: 'player-object-exit player-door-motion' }, `exiting-door-${door.id}`))}
             {view === 'player' && board.liveMeasurement && renderLiveShape({ type: 'ruler', ...board.liveMeasurement }, tile, board)}
@@ -1477,7 +1489,7 @@ function renderLiveShape(shape, tile, board) {
   const start = shape.start;
   const end = shape.end;
   if (shape.type === 'wall') {
-    return renderLightingWall({ id: 'live-wall', start, end }, tile, null, true);
+    return renderLightingWall({ id: 'live-wall', start, end }, tile, null, true, false, Boolean(board.background?.src));
   }
   if (shape.type === 'light' || shape.type === 'light-hide') {
     const box = revealBox(shape);
@@ -1498,15 +1510,21 @@ function renderLiveShape(shape, tile, board) {
   }, tile, board);
 }
 
-function renderLightingWall(wall, tile, selected = null, isLive = false, selectedOverride = false) {
+// GM boards draw only what shows: the halo only over map art, and the endpoint
+// handles only on the selected or live wall. Fewer nodes keep zoom restyles cheap.
+function renderLightingWall(wall, tile, selected = null, isLive = false, selectedOverride = false, halo = false) {
   const points = wallEndpoints(wall, tile);
   const isSelected = selectedOverride || (selected?.type === 'wall' && selected.id === wall.id);
   return (
     <g key={`wall-${wall.id}`} className={`${isLive ? 'live-light-wall' : 'lighting-wall'} ${isSelected ? 'selected-lighting-wall' : ''}`}>
-      <line className="wall-halo" x1={points.x1} y1={points.y1} x2={points.x2} y2={points.y2} />
+      {halo && <line className="wall-halo" x1={points.x1} y1={points.y1} x2={points.x2} y2={points.y2} />}
       <line x1={points.x1} y1={points.y1} x2={points.x2} y2={points.y2} />
-      <circle cx={points.x1} cy={points.y1} r="5" />
-      <circle cx={points.x2} cy={points.y2} r="5" />
+      {(isSelected || isLive) && (
+        <>
+          <circle cx={points.x1} cy={points.y1} r="5" />
+          <circle cx={points.x2} cy={points.y2} r="5" />
+        </>
+      )}
     </g>
   );
 }

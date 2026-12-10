@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { Copy, Image, Images, Pencil, Plus, RotateCw, Search, Trash2 } from 'lucide-react';
 import { areTokenAndBoardCompatible, incompatibleTokenGridMessage, isHexBoard } from '../lib/board';
 
@@ -129,9 +129,9 @@ function VehicleEditor({ vehicle = {}, onChange, rotateTitle }) {
   );
 }
 
-function TokenEditPanel({ token, imageAssets, isUploadingAsset, onUploadImage, onUpdate, onDelete, onDone }) {
+function TokenEditPanel({ token, imageAssets, isUploadingAsset, onUploadImage, onUpdate, onDelete, onDone, panelRef }) {
   return (
-    <aside className="tokenlib-panel" aria-label={`Edit ${token.label || 'token'}`}>
+    <aside ref={panelRef} className="tokenlib-panel" aria-label={`Edit ${token.label || 'token'}`}>
       <div className="tokenlib-panel-scroll">
         <p className="tokenlib-eyebrow">Edit token</p>
         <div className="tokenlib-who">
@@ -181,6 +181,21 @@ function TokenEditPanel({ token, imageAssets, isUploadingAsset, onUploadImage, o
 
 const tabs = [['saved', 'Saved Tokens'], ['search', 'Find Monsters']];
 
+// Keep in step with the overlay breakpoint in tokenLibrary.css.
+const PANEL_OVERLAY_QUERY = '(max-width: 960px)';
+
+function useMediaQuery(query) {
+  return useSyncExternalStore(
+    (onChange) => {
+      const list = window.matchMedia(query);
+      list.addEventListener('change', onChange);
+      return () => list.removeEventListener('change', onChange);
+    },
+    () => window.matchMedia(query).matches,
+    () => false,
+  );
+}
+
 export function TokenLibraryModal({
   mode = 'manage',
   board,
@@ -219,6 +234,25 @@ export function TokenLibraryModal({
   const tabRefs = useRef({});
   const isManaging = mode === 'manage';
   const editingToken = isManaging ? tokenLibrary.find((token) => token.id === editingTokenId) || null : null;
+  // At the overlay width the edit panel covers the table, so it takes focus,
+  // the table goes inert, and closing returns focus to that row's Edit button.
+  const panelCoversTable = useMediaQuery(PANEL_OVERLAY_QUERY) && Boolean(editingToken);
+  const tableSectionRef = useRef(null);
+  const panelRef = useRef(null);
+  const returnFocusTo = useRef(null);
+  const closeEditor = () => {
+    returnFocusTo.current = editingTokenId;
+    setEditingTokenId(null);
+  };
+  useEffect(() => {
+    if (panelCoversTable) panelRef.current?.querySelector('input, select, button')?.focus();
+  }, [panelCoversTable, editingTokenId]);
+  useEffect(() => {
+    if (editingToken || !returnFocusTo.current) return;
+    const id = returnFocusTo.current;
+    returnFocusTo.current = null;
+    tableSectionRef.current?.querySelector(`.tokenlib-table tr[data-token-id="${CSS.escape(id)}"] .tokenlib-edit`)?.focus();
+  }, [editingToken]);
   const isPlacing = mode === 'pick' || mode === 'create';
   const isDirectUrl = source === '5etools' && importMethod === 'url';
   const findSavedResult = (result) => tokenLibrary.find((token) => token.meta?.importKey === result.key || (token.label === result.name && token.meta?.source === result.source && token.meta?.origin === result.origin));
@@ -229,6 +263,7 @@ export function TokenLibraryModal({
       if (event.key !== 'Escape') return;
       event.preventDefault();
       event.stopImmediatePropagation();
+      returnFocusTo.current = editingToken.id;
       setEditingTokenId(null);
     };
     window.addEventListener('keydown', onKeyDown, true);
@@ -347,7 +382,7 @@ export function TokenLibraryModal({
       <div className="tokenlib-body" id={`${tabIds}-panel`} role="tabpanel" aria-labelledby={`${tabIds}-tab-${activeTab}`}>
         {activeTab === 'saved' && (
           <>
-            <section className="tokenlib-main">
+            <section ref={tableSectionRef} className="tokenlib-main" inert={panelCoversTable || undefined}>
               <div className="tokenlib-toolbar">
                 <label className="field tokenlib-search">
                   <Search size={16} aria-hidden="true" />
@@ -389,7 +424,7 @@ export function TokenLibraryModal({
                         const isEditing = editingToken?.id === token.id;
                         const vision = describeSenses(token);
                         return (
-                          <tr key={token.id} className={isEditing ? 'is-selected' : undefined} aria-selected={isManaging ? isEditing : undefined}
+                          <tr key={token.id} data-token-id={token.id} className={isEditing ? 'is-selected' : undefined}
                             onClick={isManaging ? (event) => { if (!event.target.closest('button, a, input, label')) setEditingTokenId(token.id); } : undefined}>
                             <td>
                               <div className="tokenlib-token">
@@ -416,7 +451,7 @@ export function TokenLibraryModal({
                                 </button>
                                 {isManaging && (
                                   <>
-                                    <button type="button" className="btn btn-sm" title="Edit this library token" aria-pressed={isEditing} onClick={() => setEditingTokenId(token.id)}>
+                                    <button type="button" className="btn btn-sm tokenlib-edit" title="Edit this library token" aria-pressed={isEditing} onClick={() => setEditingTokenId(token.id)}>
                                       <Pencil size={15} /> Edit
                                     </button>
                                     <button type="button" className="btn btn-icon btn-sm tokenlib-remove" aria-label="Remove from library" title="Remove this token from the library" onClick={() => onDeleteToken(token.id)}>
@@ -451,7 +486,8 @@ export function TokenLibraryModal({
                 onUploadImage={onUploadImage}
                 onUpdate={(patch) => onUpdateToken(editingToken.id, patch)}
                 onDelete={() => { onDeleteToken(editingToken.id); setEditingTokenId(null); }}
-                onDone={() => setEditingTokenId(null)}
+                onDone={closeEditor}
+                panelRef={panelRef}
               />
             ) : (
               <aside className="tokenlib-panel tokenlib-panel-empty" aria-label="Edit token">
