@@ -1329,7 +1329,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
                       <h2>{selectedToken.label || 'Unnamed token'}</h2>
                       <p>Selected token · {layerLabel(selectedToken.layer)} layer</p>
                     </div>
-                    <button type="button" className="btn btn-icon btn-sm" aria-label="Duplicate token" onClick={() => duplicateSelection()}><Copy size={16} /></button>
+                    <button type="button" className="btn btn-icon btn-sm" aria-label="Duplicate token" title="Duplicate token (Ctrl+D)" onClick={() => duplicateSelection()}><Copy size={16} /></button>
                   </header>
                   <label>
                     Label
@@ -1507,7 +1507,6 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
         </div>
         {tokenFooter && (
           <footer className="inspector-footer">
-            <button className="btn btn-secondary" onClick={() => duplicateSelection()}><Copy size={16} /> Duplicate</button>
             <button className="btn btn-secondary btn-danger" onClick={() => deleteSelection()}><Trash2 size={16} /> Delete</button>
           </footer>
         )}
