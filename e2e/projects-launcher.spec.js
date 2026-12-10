@@ -34,6 +34,21 @@ const primaryButtons = (scope) => scope.evaluate((element) => {
     .map((button) => button.textContent.trim());
 });
 
+// Destructive confirms use the solid danger fill: danger background, onprimary text.
+async function expectSolidDanger(button) {
+  const [danger, onprimary] = await button.evaluate(() => ['--danger', '--onprimary'].map((name) => {
+    const probe = document.createElement('span');
+    probe.style.color = 'var(' + name + ')';
+    document.body.append(probe);
+    const value = getComputedStyle(probe).color;
+    probe.remove();
+    return value;
+  }));
+  await expect(button).toHaveCSS('background-color', danger);
+  await expect(button).toHaveCSS('border-top-color', danger);
+  await expect(button).toHaveCSS('color', onprimary);
+}
+
 test('lists projects with board counts and one primary action, and opens a project', async ({ page, request }) => {
   const project = await addProject(request, 'Launcher list', 3);
   const single = await addProject(request, 'Launcher single');
@@ -80,6 +95,21 @@ test('creates, renames, exports and deletes a project from the row menu', async 
   await page.getByLabel(`Rename ${name}`).fill(renamed);
   await page.keyboard.press('Enter');
   await expect(page.getByRole('button', { name: renamed, exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: `Actions for ${renamed}` })).toBeFocused();
+
+  // A blank name keeps the old one; Escape cancels and focus returns to the row's menu button.
+  await page.getByRole('button', { name: `Actions for ${renamed}` }).click();
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  await page.getByLabel(`Rename ${renamed}`).fill('   ');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('button', { name: renamed, exact: true })).toBeVisible();
+  await page.getByRole('button', { name: `Actions for ${renamed}` }).click();
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  await page.getByLabel(`Rename ${renamed}`).fill('Not saved');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('button', { name: renamed, exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: `Actions for ${renamed}` })).toBeFocused();
+  expect((await (await request.get('/api/projects')).json()).projects.some((project) => project.name === 'Not saved')).toBe(false);
 
   await page.getByRole('button', { name: `Actions for ${renamed}` }).click();
   await page.mouse.click(5, 5);
@@ -89,6 +119,16 @@ test('creates, renames, exports and deletes a project from the row menu', async 
   await page.getByRole('menuitem', { name: 'Delete' }).click();
   const confirm = page.getByRole('dialog', { name: 'Delete campaign' });
   await expect(confirm.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await expectSolidDanger(confirm.getByRole('button', { name: 'Delete Campaign' }));
+  expect(await primaryButtons(confirm)).toEqual([]);
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(confirm.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(confirm).toHaveCount(0);
+  await expect(page.getByRole('button', { name: `Actions for ${renamed}` })).toBeFocused();
+  await page.getByRole('button', { name: `Actions for ${renamed}` }).click();
+  await page.getByRole('menuitem', { name: 'Delete' }).click();
   await confirm.getByRole('button', { name: 'Delete Campaign' }).click();
   await expect(page.getByRole('button', { name: renamed, exact: true })).toHaveCount(0);
 });
@@ -104,6 +144,9 @@ test('imports a campaign zip and asks before overwriting an existing one', async
   await conflict.getByRole('button', { name: 'Cancel' }).click();
   await expect(conflict).toHaveCount(0);
   await page.getByLabel('Import Campaign (.zip)').setInputFiles(archive);
+  await expect(conflict.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await expectSolidDanger(conflict.getByRole('button', { name: 'Overwrite and Replace' }));
+  expect(await primaryButtons(conflict)).toEqual([]);
   await conflict.getByRole('button', { name: 'Overwrite and Replace' }).click();
   await expect(page.locator('.board')).toBeVisible();
   await expect(page.getByRole('complementary', { name: 'Project navigation' })).toContainText(project.name);
@@ -161,8 +204,131 @@ test('board dialogs inside a project use the shared dialog frame', async ({ page
   await page.getByRole('button', { name: 'Delete board', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: 'Delete board' });
   await expect(confirm).toHaveClass(/\bdialog\b/);
-  await expect(confirm.getByRole('button', { name: 'Delete Board' })).toBeFocused();
+  await expect(confirm.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await expectSolidDanger(confirm.getByRole('button', { name: 'Delete Board' }));
+  expect(await primaryButtons(confirm)).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(confirm).toHaveCount(0);
+  await page.getByLabel('Actions for Board 2', { exact: true }).click();
+  await page.getByRole('button', { name: 'Delete board', exact: true }).click();
+  await expect(confirm.getByRole('button', { name: 'Cancel' })).toBeFocused();
   await confirm.getByRole('button', { name: 'Delete Board' }).click();
   await expect(confirm).toHaveCount(0);
   await expect(boards.getByRole('button', { name: 'Board 2', exact: true })).toHaveCount(0);
+});
+
+test('a junk zip shows one friendly error', async ({ page }) => {
+  await openLauncher(page);
+  await page.getByLabel('Import Campaign (.zip)').setInputFiles({ name: 'junk.zip', mimeType: 'application/zip', buffer: Buffer.from('PK not really a zip') });
+  const message = page.getByText('That file isn’t a Tableforge campaign export. Choose a .zip that Tableforge exported.');
+  await expect(message).toHaveCount(1);
+  await expect(page.getByText(/FILE_ENDED|central directory/)).toHaveCount(0);
+});
+
+test('an empty New project field creates New Campaign through the usual naming', async ({ page, request }) => {
+  await openLauncher(page);
+  const field = page.getByLabel('New project');
+  await expect(field).toHaveValue('');
+  await expect(field).toHaveAttribute('placeholder', 'New Campaign');
+  const [placeholder, ink3] = await field.evaluate((input) => {
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--ink3)';
+    document.body.append(probe);
+    const value = getComputedStyle(probe).color;
+    probe.remove();
+    return [getComputedStyle(input, '::placeholder').color, value];
+  });
+  expect(placeholder).toBe(ink3);
+  await page.getByRole('button', { name: 'Create project', exact: true }).click();
+  await expect(page.locator('.board')).toBeVisible();
+  const { projects } = await (await request.get('/api/projects')).json();
+  const created = projects.filter((project) => project.name === 'New Campaign');
+  expect(created).toHaveLength(1);
+  // The name is taken now, so the same empty submit gets the usual duplicate-name answer.
+  await openLauncher(page);
+  await page.getByLabel('New project').press('Enter');
+  await expect(page.getByText('A project with that name already exists.')).toBeVisible();
+  expect((await (await request.get('/api/projects')).json()).projects.filter((project) => project.name === 'New Campaign')).toHaveLength(1);
+  await request.delete(`/api/projects/${created[0].id}`);
+});
+
+test('picking a second .ds file after a good one replaces the preview without a blank screen', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await openLauncher(page);
+  await page.getByRole('button', { name: 'Import Dungeon Scrawl (.ds)' }).click();
+  const scrawl = page.getByRole('dialog', { name: 'Import from Dungeon Scrawl' });
+  const input = scrawl.getByLabel('Choose a .ds file or drop it here');
+  await input.setInputFiles(scrawlFixture);
+  await expect(scrawl.getByRole('img', { name: /Preview of/ })).toBeVisible();
+  await input.setInputFiles(scrawlFixture);
+  await expect(scrawl.getByRole('status')).toHaveText('Map ready to import.');
+  await expect(scrawl.getByRole('img', { name: /Preview of/ })).toBeVisible();
+  await input.setInputFiles({ name: 'broken.ds', mimeType: 'application/octet-stream', buffer: Buffer.from('not a map') });
+  await expect(scrawl.getByRole('alert')).toBeVisible();
+  await expect(scrawl.getByRole('img', { name: /Preview of/ })).toHaveCount(0);
+  await expect(scrawl).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('with many projects the launcher scrolls to New project and the footer at 1440 × 900', async ({ page, request }) => {
+  const added = [];
+  for (let index = 0; index < 10; index += 1) added.push(await addProject(request, 'Launcher scroll ' + index));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openLauncher(page);
+  const launcher = page.locator('.project-launcher');
+  expect(await launcher.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
+  const field = page.getByLabel('New project');
+  await field.scrollIntoViewIfNeeded();
+  await expect(field).toBeInViewport();
+  await page.getByRole('button', { name: 'Create project', exact: true }).scrollIntoViewIfNeeded();
+  await expect(page.getByRole('button', { name: 'Create project', exact: true })).toBeInViewport();
+  const footer = page.getByText(/^v\d+\.\d+\.\d+ · /);
+  await footer.scrollIntoViewIfNeeded();
+  await expect(footer).toBeInViewport();
+  const fieldBox = await field.boundingBox();
+  const footerBox = await footer.boundingBox();
+  expect(footerBox.y).toBeGreaterThan(fieldBox.y + fieldBox.height);
+  for (const project of added) await request.delete(`/api/projects/${project.id}`);
+});
+
+test('the update toast leaves the New project field clear at 1440 × 900', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.tableforgeDesktop = { updates: {
+      getState: async () => ({ status: 'downloading', mode: 'auto', version: '9.9.9', currentVersion: '1.0.0', percent: 40, transferred: 40, total: 100, bytesPerSecond: 10 }),
+      onState: () => () => {}, check() {}, install() {}, dismiss() {}, openReleasePage() {},
+    } };
+  });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openLauncher(page);
+  const toast = page.locator('.update-notice');
+  await expect(toast).toBeVisible();
+  const field = page.getByLabel('New project');
+  await field.scrollIntoViewIfNeeded();
+  const [a, b] = [await toast.boundingBox(), await field.boundingBox()];
+  const overlaps = a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  expect(overlaps).toBe(false);
+});
+
+test('the empty launcher offers one black primary that creates a campaign', async ({ page, request }) => {
+  const real = await (await request.get('/api/projects')).json();
+  let empty = true;
+  await page.route('**/api/projects', async (route) => {
+    if (route.request().method() !== 'GET' || !empty) return route.fallback();
+    await route.fulfill({ json: { ...real, projects: [] } });
+  });
+  await openLauncher(page);
+  const emptyState = page.locator('.launcher-empty');
+  await expect(emptyState).toContainText('No projects yet');
+  await expect(emptyState.locator('.launcher-empty-icon')).toHaveCSS('border-radius', '50%');
+  expect(await primaryButtons(page.locator('.project-launcher'))).toEqual(['New campaign']);
+  const name = unique('Empty state campaign');
+  await page.getByLabel('New project').fill(name);
+  empty = false;
+  await emptyState.getByRole('button', { name: 'New campaign' }).click();
+  await expect(page.locator('.board')).toBeVisible();
+  const { projects } = await (await request.get('/api/projects')).json();
+  const created = projects.find((project) => project.name === name);
+  expect(created).toBeTruthy();
+  await request.delete(`/api/projects/${created.id}`);
 });

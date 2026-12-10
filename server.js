@@ -904,7 +904,10 @@ app.post('/api/projects/import', importUpload.single('file'), async (request, re
     const data = await readProjects();
     response.status(existingDirectory ? 200 : 201).json({ ...data, importedProjectId: project.id });
   } catch (error) {
-    response.status(error.status || 400).json({ error: error.message || 'Unable to import project archive.' });
+    // Zip readers fail with bare codes such as FILE_ENDED; say what went wrong instead.
+    const raw = error.message || '';
+    const unreadable = !raw || /^[A-Z][A-Z0-9_]+$/.test(raw) || /central directory|invalid (?:zip|signature)|end of (?:file|data)/i.test(raw);
+    response.status(error.status || 400).json({ error: unreadable ? 'That file isn’t a Tableforge campaign export. Choose a .zip that Tableforge exported.' : raw });
   } finally {
     if (uploadedDir) await fs.rm(uploadedDir, { recursive: true, force: true }).catch(() => {});
   }

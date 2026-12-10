@@ -85,3 +85,39 @@
   font-size: 13px;
   line-height: 18px;
 }
+
+/* Destructive confirm: solid danger, never the black primary. */
+.btn.btn-danger-solid {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--onprimary);
+}
+
+/* There is no danger-hover token, so hover and pressed step the danger fill down in brightness. */
+.btn.btn-danger-solid:hover:not(:disabled) {
+  background: var(--danger);
+  filter: brightness(0.9);
+}
+
+.btn.btn-danger-solid:active:not(:disabled) {
+  background: var(--danger);
+  filter: brightness(0.8);
+}
+
+.btn.btn-danger-solid:disabled {
+  border-color: var(--primary-disabled);
+  background: var(--primary-disabled);
+  color: var(--onprimary-disabled);
+}
+
+.btn.btn-danger-solid[aria-busy="true"]:disabled {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--onprimary);
+  opacity: 0.7;
+}
+
+.btn.btn-danger-solid:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
