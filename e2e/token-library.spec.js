@@ -174,3 +174,49 @@ test('the New token dialog has one primary action and closes with Escape', async
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
+
+test('saved tokens keep their actions and Done on screen at narrow widths', async ({ page, request }) => {
+  const project = makeProject(`Token library widths ${crypto.randomUUID().slice(0, 8)}`);
+  project.state.tokenLibrary = [
+    libraryToken('lib-devil', 'Horned Devil', '#a33a2a', 'dm', { darkvisionFeet: 120, visionFeet: 120, blindsightFeet: 30, tremorsenseFeet: 30, truesightFeet: 60, meta: { cr: '11', type: 'fiend', sizeName: 'Large', ac: '18', hp: '178', source: 'MM' } }),
+    libraryToken('lib-wolf', 'Wolf', '#62677a', 'dm'),
+  ];
+  expect((await request.post('/api/projects', { data: project })).status()).toBe(201);
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/');
+  await page.getByRole('button', { name: project.name, exact: true }).click();
+  await openLibrary(page);
+  const dialog = page.getByRole('dialog', { name: 'Token library', exact: true });
+  await expect(dialog).toBeVisible();
+  const row = dialog.getByRole('row').filter({ hasText: 'Horned Devil' });
+  const vision = row.locator('td.tokenlib-vision');
+  await expect(vision).toHaveAttribute('title', /Tremorsense 30 ft/);
+  const edit = row.getByRole('button', { name: 'Edit', exact: true });
+  await edit.click();
+  await expect(edit).toHaveAttribute('aria-pressed', 'true');
+  await expect(row).toHaveAttribute('aria-selected', 'true');
+  const done = dialog.getByRole('button', { name: 'Done', exact: true });
+
+  const inView = async (locator) => {
+    const box = await locator.boundingBox();
+    const viewport = page.viewportSize();
+    return Boolean(box) && box.x >= 0 && box.y >= 0 && box.x + box.width <= viewport.width + 0.5 && box.y + box.height <= viewport.height + 0.5;
+  };
+  for (const width of [1300, 1101, 800, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(done).toBeVisible();
+    expect(await inView(done), `Done on screen at ${width}px`).toBe(true);
+    const wrap = dialog.locator('.tokenlib-table-wrap');
+    const overflow = await wrap.evaluate((element) => element.scrollWidth - element.clientWidth);
+    expect(overflow, `table scrolls sideways at ${width}px`).toBeLessThanOrEqual(0);
+    if (width > 800) {
+      for (const name of ['Import', 'Edit']) expect(await inView(row.getByRole('button', { name, exact: true })), `${name} at ${width}px`).toBe(true);
+      expect(await inView(row.getByRole('button', { name: 'Remove from library' })), `Remove at ${width}px`).toBe(true);
+    }
+  }
+  // At 390 px the panel covers the table; Done returns to it with every action reachable.
+  await done.click();
+  for (const name of ['Import', 'Edit']) expect(await inView(row.getByRole('button', { name, exact: true })), `${name} at 390px`).toBe(true);
+  expect(await inView(row.getByRole('button', { name: 'Remove from library' })), 'Remove at 390px').toBe(true);
+  expect(await dialog.locator('.tokenlib-table-wrap').evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+});

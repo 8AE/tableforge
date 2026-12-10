@@ -189,6 +189,15 @@
   white-space: nowrap;
 }
 
+/* Long sense lists truncate (the full text is in the cell's title) instead of
+   widening the table past the actions. */
+.tokenlib-table td.tokenlib-vision {
+  width: 30%;
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .tokenlib-table th.tokenlib-actions-head {
   text-align: right;
 }
@@ -365,13 +374,51 @@
   justify-content: flex-end;
 }
 
-/* Below 1100 px the Vision column is hidden so the actions and side panel keep their room. */
-@media (max-width: 1100px) {
+/* Below 1300 px the Vision column is hidden so the actions and side panel keep their room. */
+@media (max-width: 1300px) {
   .tokenlib-vision {
     display: none;
   }
 
   .tokenlib-panel {
     flex-basis: 320px;
+  }
+}
+
+/* Narrow windows: the toolbar wraps, Size and Layer give way to the actions,
+   and an open edit panel covers the table inside the dialog so Done stays
+   on screen. */
+@media (max-width: 800px) {
+  .tokenlib-scrim {
+    padding: 8px;
+  }
+
+  .tokenlib {
+    height: calc(100dvh - 16px);
+  }
+
+  .tokenlib-main {
+    padding: 16px;
+  }
+
+  .tokenlib-toolbar {
+    flex-wrap: wrap;
+  }
+
+  .tokenlib-size,
+  .tokenlib-layer,
+  .tokenlib-panel-empty {
+    display: none;
+  }
+
+  .tokenlib-body {
+    position: relative;
+  }
+
+  .tokenlib-panel {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border-left: 0;
   }
 }

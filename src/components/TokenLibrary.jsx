@@ -390,9 +390,9 @@ export function TokenLibraryModal({
                       <thead>
                         <tr>
                           <th>Token</th>
-                          <th>Size</th>
+                          <th className="tokenlib-size">Size</th>
                           <th className="tokenlib-vision">Vision</th>
-                          <th>Layer</th>
+                          <th className="tokenlib-layer">Layer</th>
                           <th className="tokenlib-actions-head">Actions</th>
                         </tr>
                       </thead>
@@ -400,8 +400,9 @@ export function TokenLibraryModal({
                         {filteredTokens.map((token) => {
                           const compatible = areTokenAndBoardCompatible(token, board);
                           const isEditing = editingToken?.id === token.id;
+                          const vision = describeSenses(token);
                           return (
-                            <tr key={token.id} className={isEditing ? 'is-selected' : undefined}
+                            <tr key={token.id} className={isEditing ? 'is-selected' : undefined} aria-selected={isManaging ? isEditing : undefined}
                               onClick={isManaging ? (event) => { if (!event.target.closest('button, a, input, label')) setEditingTokenId(token.id); } : undefined}>
                               <td>
                                 <div className="tokenlib-token">
@@ -412,9 +413,9 @@ export function TokenLibraryModal({
                                   </div>
                                 </div>
                               </td>
-                              <td className="tokenlib-soft">{tokenKindText(token)}</td>
-                              <td className="tokenlib-soft tokenlib-vision">{describeSenses(token)}</td>
-                              <td><LayerTag layer={token.layer} /></td>
+                              <td className="tokenlib-soft tokenlib-size">{tokenKindText(token)}</td>
+                              <td className="tokenlib-soft tokenlib-vision" title={vision}>{vision}</td>
+                              <td className="tokenlib-layer"><LayerTag layer={token.layer} /></td>
                               <td>
                                 <div className="tokenlib-actions">
                                   <button
@@ -428,7 +429,7 @@ export function TokenLibraryModal({
                                   </button>
                                   {isManaging && (
                                     <>
-                                      <button type="button" className="btn btn-sm" title="Edit this library token" onClick={() => setEditingTokenId(token.id)}>
+                                      <button type="button" className="btn btn-sm" title="Edit this library token" aria-pressed={isEditing} onClick={() => setEditingTokenId(token.id)}>
                                         <Pencil size={15} /> Edit
                                       </button>
                                       <button type="button" className="btn btn-icon btn-sm tokenlib-remove" aria-label="Remove from library" title="Remove this token from the library" onClick={() => onDeleteToken(token.id)}>
