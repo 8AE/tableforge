@@ -339,8 +339,7 @@ export function buildLightingScene({
     return points ? { points, parsed: parsePoints(points) } : null;
   };
   const cast = withParsedPoints(createCaster(walls, tile, board));
-  const castUnblocked = withParsedPoints(createCaster([], tile, board, { unblocked: true }));
-  const base = (dispelled) => assembleScene({ board, tile, cast, castUnblocked, viewerTokens, player, dispelled });
+  const base = (dispelled) => assembleScene({ board, tile, cast, viewerTokens, player, dispelled });
   let dispelled = resolveSpellDispels(board, (token) => !isHiddenCarrier(token));
   let stage = base(dispelled);
   const shownIds = new Set(stage.shownHidden.map((token) => token.id));
@@ -359,7 +358,7 @@ export function buildLightingScene({
   };
 }
 
-function assembleScene({ board, tile, cast, castUnblocked, viewerTokens, player, dispelled }) {
+function assembleScene({ board, tile, cast, viewerTokens, player, dispelled }) {
   const lighting = board.lighting || {};
   const ambient = normalizeAmbient(lighting.ambient);
   const feetPerCell = boardFeetPerCell(board);
@@ -378,8 +377,8 @@ function assembleScene({ board, tile, cast, castUnblocked, viewerTokens, player,
 
   (lighting.lights || []).map(normalizePointLight).filter((light) => light.visible && light.radiusFeet > 0 && !dispelled.has(`light:${light.id}`)).forEach((light) => {
     if (light.kind === 'darkness') {
-      // Magical darkness spreads around corners, so walls don't clip it.
-      const zone = rangePolygon(`darkness-${light.id}`, sourceOrigin(light), castUnblocked, light.radiusFeet);
+      // Walls and closed doors block magical darkness from its origin.
+      const zone = rangePolygon(`darkness-${light.id}`, sourceOrigin(light), cast, light.radiusFeet);
       if (zone) darknessZones.push(zone);
       return;
     }

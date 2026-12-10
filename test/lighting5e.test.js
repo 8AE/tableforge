@@ -350,3 +350,26 @@ test('the old-vision note appears only for conversions that changed something', 
   assert.equal(note({}), false);
   assert.equal(shouldExplainLegacyVision(null), false);
 });
+
+test('magical darkness stops at a wall corner and a closed door, then reaches through the open doorway', () => {
+  const wall = (x1, y1, x2, y2) => ({ start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, freeform: true });
+  const door = { id: 'corner-door', state: 'closed', lightingSegment: [[6, 5], [6, 6]] };
+  const b = {
+    ...board([], {
+      ambient: 'bright',
+      walls: [wall(6, 0, 6, 5), wall(6, 5, 9, 5), wall(6, 6, 6, 10)],
+      lights: [{ id: 'void', kind: 'darkness', x: 4.5, y: 5.5, radiusFeet: 15 }],
+    }),
+    doors: [door],
+  };
+  const closed = getLightingScene(b, tile);
+  assert.equal(illuminationAt(at(5.3, 5.5), closed), 'magical-darkness');
+  assert.equal(illuminationAt(at(6.8, 4.4), closed), 'bright');
+  assert.equal(illuminationAt(at(6.8, 5.5), closed), 'bright');
+
+  const open = getLightingScene({ ...b, doors: [{ ...door, state: 'open' }] }, tile);
+  assert.notEqual(open.key, closed.key);
+  assert.equal(illuminationAt(at(6.8, 5.5), open), 'magical-darkness');
+  assert.equal(illuminationAt(at(6.8, 4.4), open), 'bright');
+  assert.equal(illuminationAt(at(7.8, 5.5), open), 'bright');
+});

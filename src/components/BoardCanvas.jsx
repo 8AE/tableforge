@@ -1,5 +1,6 @@
 import React, { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { SpellEffectsLayer, SpellEffectLabels } from './SpellEffectsLayer.jsx';
 import { Minus, Plus, Scan } from 'lucide-react';
 import { shouldKeepStrokePoint, simplifyStroke, STROKE_SIMPLIFICATION_EPSILON } from '../lib/strokes';
 import { tokenInitials, tokenInitialsTone } from '../lib/playerTokens';
@@ -1083,6 +1084,7 @@ export function BoardCanvas({
             {liveShape && renderLiveShape(liveShape, tile, board)}
             {isGm && <React.Fragment key={lightingKey}>{lightingOverlay}</React.Fragment>}
             {lightMarkers}
+            {board.effects?.length > 0 && <SpellEffectsLayer board={board} tile={tile} isGm={isGm} backgroundSrc={background.type === 'image' ? background.src : ''} />}
             {view === 'dm' && displayWalls.filter((wall) => !importedWallSources.includes(wall.source) || activeLayer === 'walls' || isSelected('wall', wall.id)).map((wall) => renderDraggedGroupItem('wall', wall, renderLightingWall(wall, tile, selected, false, isSelected('wall', wall.id), Boolean(background.src))))}
             {displayDoors.map((door) => renderDraggedGroupItem('door', door, renderDoor(door, tile, view, isSelected('door', door.id), strokeZoom, boardObjectMotion.doors[door.id])))}
             {boardObjectMotion.exiting.doors.map((door) => renderDoor(door, tile, view, false, strokeZoom, { className: 'player-object-exit player-door-motion' }, `exiting-door-${door.id}`))}
@@ -1217,6 +1219,7 @@ export function BoardCanvas({
               </div>
             );
           })}
+          {isGm && <SpellEffectLabels board={board} tile={tile} />}
           {tokenPrompt && (
             <div className="context-menu token-prompt" style={{ left: tokenPrompt.x, top: tokenPrompt.y }} onPointerDown={(event) => event.stopPropagation()}>
               <span className="token-prompt-title">Add a token here</span>

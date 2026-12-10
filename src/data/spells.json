@@ -285,7 +285,7 @@
     "animation": "orbit-slow",
     "color_token": "--fx-ward",
     "render_mode": "area",
-    "visible_to_players_default": true,
+    "visible_to_players_default": false,
     "phases": "cast-loop"
    },
    "unsure": []
@@ -3097,7 +3097,7 @@
     "animation": "orbit-slow",
     "color_token": "--fx-ward",
     "render_mode": "area",
-    "visible_to_players_default": true,
+    "visible_to_players_default": false,
     "phases": "cast-loop"
    },
    "unsure": []
@@ -4852,7 +4852,7 @@
     "animation": "orbit",
     "color_token": "--fx-psychic",
     "render_mode": "area",
-    "visible_to_players_default": true,
+    "visible_to_players_default": false,
     "phases": "cast-loop"
    },
    "unsure": []
