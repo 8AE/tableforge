@@ -1,0 +1,4895 @@
+{
+ "meta": {
+  "title": "Table Forge spell area-of-effect library",
+  "version": "0.2 (design; magical darkness vision)",
+  "generated": "2026-12-10",
+  "rules": "D&D 2024 (5.5e). Mechanical facts only; no rules text.",
+  "attribution": "This work includes material from the System Reference Document 5.2 (\"SRD 5.2\") by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.",
+  "non_srd_note": "Spells marked srd:false are from the 2024 Player's Handbook and are not open content. Only their names and game mechanics (shape, size, timing) are recorded, as facts. Verify them against the book.",
+  "units": "feet; 1 grid cell = 5 ft",
+  "families": [
+   "fire",
+   "cold",
+   "lightning",
+   "thunder",
+   "acid",
+   "poison",
+   "necrotic",
+   "radiant",
+   "force",
+   "psychic",
+   "physical",
+   "darkness",
+   "obscure",
+   "control",
+   "healing",
+   "ward"
+  ],
+  "animations": {
+   "fire": "ripple-out",
+   "cold": "edge-shimmer",
+   "lightning": "flicker",
+   "thunder": "shockwave",
+   "acid": "seep",
+   "poison": "drift",
+   "necrotic": "ripple-in",
+   "radiant": "glow",
+   "force": "edge-breathe",
+   "psychic": "orbit",
+   "physical": "hatch-slide",
+   "darkness": "void-drift",
+   "obscure": "drift",
+   "control": "hatch-pulse",
+   "healing": "breathe",
+   "ward": "orbit-slow"
+  },
+  "fields": {
+   "area.shape": "sphere | cube | cone | line | cylinder | emanation | wall",
+   "origin": "point_in_range | self | target_creature | touched_creature | object_in_range",
+   "anchor": "fixed | moves_with_caster | movable (caster can move it later) | drifts (moves on its own each turn) | attached_to_creature",
+   "blocks_vision": "null | magical_darkness | heavily_obscured | lightly_obscured | opaque | opaque_one_way",
+   "difficult_terrain": "false | true | enemies_only | 4x",
+   "effect.render_mode": "area | occluder | barrier",
+   "magicalDarkness": "true for Darkness and Hunger of Hadar; on the TV it suppresses light inside and hides everything in it from viewers without seesMagicalDarkness",
+   "suppressesLight": "true when lights inside or reaching into the area give no illumination on the TV (unless dispelled)",
+   "dispels": "[{what: light_spell, light: [bright|dim], maxLevel, trigger: overlap}] what this spell removes when areas overlap",
+   "dispelledBy": "[{source, kind, maxLevel (null = any level), trigger, option?, levelRule?, mode?}] what removes this spell",
+   "seesMagicalDarkness": "null | {sense, rangeFt}: the spell grants a creature the ability to see through magical darkness"
+  },
+  "decisions": [
+   {
+    "topic": "Shared TV and magical darkness",
+    "decision": "Everyone sees into magical darkness if any one party token has the ability (Devil's Sight, Truesight, Blindsight). Per-player views use only that player's tokens.",
+    "by": "Ahmad",
+    "date": "2026-12-10"
+   },
+   {
+    "topic": "Walls and magical darkness",
+    "decision": "Match 2024 rules: magical darkness is clipped by walls and closed doors from its point of origin, like other areas.",
+    "by": "Ahmad",
+    "date": "2026-12-10"
+   }
+  ],
+  "vision_grants": [
+   {
+    "id": "true-seeing",
+    "name": "True Seeing",
+    "level": 6,
+    "srd": true,
+    "target": "touched willing creature",
+    "duration": "1 hour",
+    "seesMagicalDarkness": {
+     "sense": "truesight",
+     "rangeFt": 120
+    },
+    "source_text": "SRD 5.2.1: the willing creature you touch has Truesight with a range of 120 feet."
+   }
+  ],
+  "senses": {
+   "devils_sight": {
+    "label": "Devil's Sight",
+    "rangeFt": 120,
+    "fixed": true,
+    "wallsBlock": true,
+    "source_text": "SRD 5.2.1 invocation: You can see normally in Dim Light and Darkness, both magical and nonmagical, within 120 feet of yourself."
+   },
+   "truesight": {
+    "label": "Truesight",
+    "rangeFt": null,
+    "fixed": false,
+    "wallsBlock": true,
+    "source_text": "SRD 5.2.1: Within that range, your vision pierces through Darkness: you can see in normal and magical Darkness."
+   },
+   "blindsight": {
+    "label": "Blindsight",
+    "rangeFt": null,
+    "fixed": false,
+    "wallsBlock": true,
+    "source_text": "SRD 5.2.1: you can see anything that is not behind Total Cover even if you have the Blinded condition or are in Darkness."
+   },
+   "darkvision": {
+    "label": "Darkvision",
+    "rangeFt": null,
+    "seesMagicalDarkness": false,
+    "source_text": "Darkness spell: Darkvision can't see through it"
+   }
+  },
+  "token_vision_field": {
+   "seesMagicalDarkness": {
+    "rangeFt": 0,
+    "preset": "off | devils_sight | truesight | blindsight | custom"
+   },
+   "note": "New design field. Maps onto the existing app fields in src/lib/lighting5e.js: devilsSight (bool, 120 ft), truesightFeet, blindsightFeet. 0 = off."
+  }
+ },
+ "spells": [
+  {
+   "id": "acid-splash",
+   "name": "Acid Splash",
+   "level": 0,
+   "school": "Evocation",
+   "concentration": false,
+   "duration": {
+    "text": "Instantaneous",
+    "kind": "instant",
+    "rounds": 0
+   },
+   "range_ft": 60,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "sphere",
+    "radius_ft": 5
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": false,
+   "damage_types": [
+    "acid"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "acid",
+    "animation": "seep",
+    "color_token": "--fx-acid",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-fade"
+   },
+   "unsure": []
+  },
+  {
+   "id": "alarm",
+   "name": "Alarm",
+   "level": 1,
+   "school": "Abjuration",
+   "concentration": false,
+   "duration": {
+    "text": "8 hours",
+    "kind": "hours",
+    "rounds": 4800
+   },
+   "range_ft": 30,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "cube",
+    "size_ft": 20
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "ward",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "ward",
+    "animation": "orbit-slow",
+    "color_token": "--fx-ward",
+    "render_mode": "area",
+    "visible_to_players_default": false,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "Size is a maximum; can also ward a single door or window."
+  },
+  {
+   "id": "antilife-shell",
+   "name": "Antilife Shell",
+   "level": 5,
+   "school": "Abjuration",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 hour",
+    "kind": "hours",
+    "rounds": 600
+   },
+   "range_ft": "self",
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "emanation",
+    "radius_ft": 10
+   },
+   "origin": "self",
+   "anchor": "moves_with_caster",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "barrier",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "ward",
+    "animation": "orbit-slow",
+    "color_token": "--fx-ward",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": []
+  },
+  {
+   "id": "antimagic-field",
+   "name": "Antimagic Field",
+   "level": 8,
+   "school": "Abjuration",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 hour",
+    "kind": "hours",
+    "rounds": 600
+   },
+   "range_ft": "self",
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "emanation",
+    "radius_ft": 10
+   },
+   "origin": "self",
+   "anchor": "moves_with_caster",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "ward",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "ward",
+    "animation": "orbit-slow",
+    "color_token": "--fx-ward",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": []
+  },
+  {
+   "id": "arms-of-hadar",
+   "name": "Arms of Hadar",
+   "level": 1,
+   "school": "Conjuration",
+   "concentration": false,
+   "duration": {
+    "text": "Instantaneous",
+    "kind": "instant",
+    "rounds": 0
+   },
+   "range_ft": "self",
+   "source": "Player's Handbook (2024), not in SRD 5.2",
+   "srd": false,
+   "area": {
+    "shape": "emanation",
+    "radius_ft": 10
+   },
+   "origin": "self",
+   "anchor": "fixed",
+   "lingering": false,
+   "damage_types": [
+    "necrotic"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "necrotic",
+    "animation": "ripple-in",
+    "color_token": "--fx-necrotic",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-fade"
+   },
+   "unsure": ["Non-SRD: verify against the 2024 PHB"]
+  },
+  {
+   "id": "aura-of-life",
+   "name": "Aura of Life",
+   "level": 4,
+   "school": "Abjuration",
+   "concentration": true,
+   "duration": {
+    "text": "up to 10 minutes",
+    "kind": "minutes",
+    "rounds": 100
+   },
+   "range_ft": "self",
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "emanation",
+    "radius_ft": 30
+   },
+   "origin": "self",
+   "anchor": "moves_with_caster",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "buff",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "healing",
+    "animation": "breathe",
+    "color_token": "--fx-healing",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": []
+  },
+  {
+   "id": "aura-of-purity",
+   "name": "Aura of Purity",
+   "level": 4,
+   "school": "Abjuration",
+   "concentration": true,
+   "duration": {
+    "text": "up to 10 minutes",
+    "kind": "minutes",
+    "rounds": 100
+   },
+   "range_ft": "self",
+   "source": "Player's Handbook (2024), not in SRD 5.2",
+   "srd": false,
+   "area": {
+    "shape": "emanation",
+    "radius_ft": 30
+   },
+   "origin": "self",
+   "anchor": "moves_with_caster",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "buff",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "healing",
+    "animation": "breathe",
+    "color_token": "--fx-healing",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": ["Non-SRD: verify against the 2024 PHB"]
+  },
+  {
+   "id": "aura-of-vitality",
+   "name": "Aura of Vitality",
+   "level": 3,
+   "school": "Abjuration",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 minute",
+    "kind": "rounds",
+    "rounds": 10
+   },
+   "range_ft": "self",
+   "source": "Player's Handbook (2024), not in SRD 5.2",
+   "srd": false,
+   "area": {
+    "shape": "emanation",
+    "radius_ft": 30
+   },
+   "origin": "self",
+   "anchor": "moves_with_caster",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "heal",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "healing",
+    "animation": "breathe",
+    "color_token": "--fx-healing",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": ["Non-SRD: verify against the 2024 PHB"]
+  },
+  {
+   "id": "black-tentacles",
+   "name": "Black Tentacles",
+   "level": 4,
+   "school": "Conjuration",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 minute",
+    "kind": "rounds",
+    "rounds": 10
+   },
+   "range_ft": 90,
+   "source": "SRD 5.2",
+   "srd": true,
+   "phb_name": "Evard's Black Tentacles",
+   "area": {
+    "shape": "cube",
+    "size_ft": 20
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [
+    "bludgeoning"
+   ],
+   "effect_kind": "control",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": true,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "control",
+    "animation": "hatch-pulse",
+    "color_token": "--fx-control",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "A square on the ground (flat cube)."
+  },
+  {
+   "id": "blade-barrier",
+   "name": "Blade Barrier",
+   "level": 6,
+   "school": "Evocation",
+   "concentration": true,
+   "duration": {
+    "text": "up to 10 minutes",
+    "kind": "minutes",
+    "rounds": 100
+   },
+   "range_ft": 90,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "wall",
+    "length_ft": 100,
+    "height_ft": 20,
+    "thickness_ft": 5,
+    "alt": {
+     "shape": "wall_ring",
+     "diameter_ft": 60,
+     "height_ft": 20,
+     "thickness_ft": 5
+    }
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [
+    "force"
+   ],
+   "effect_kind": "barrier",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": true,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "force",
+    "animation": "edge-breathe",
+    "color_token": "--fx-force",
+    "render_mode": "barrier",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "Wall gives Three-Quarters Cover; its space is Difficult Terrain."
+  },
+  {
+   "id": "burning-hands",
+   "name": "Burning Hands",
+   "level": 1,
+   "school": "Evocation",
+   "concentration": false,
+   "duration": {
+    "text": "Instantaneous",
+    "kind": "instant",
+    "rounds": 0
+   },
+   "range_ft": "self",
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "cone",
+    "length_ft": 15
+   },
+   "origin": "self",
+   "anchor": "fixed",
+   "lingering": false,
+   "damage_types": [
+    "fire"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "fire",
+    "animation": "ripple-out",
+    "color_token": "--fx-fire",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-fade"
+   },
+   "unsure": []
+  },
+  {
+   "id": "call-lightning",
+   "name": "Call Lightning",
+   "level": 3,
+   "school": "Conjuration",
+   "concentration": true,
+   "duration": {
+    "text": "up to 10 minutes",
+    "kind": "minutes",
+    "rounds": 100
+   },
+   "range_ft": 120,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "sphere",
+    "radius_ft": 5,
+    "alt": {
+     "shape": "cylinder",
+     "radius_ft": 60,
+     "height_ft": 10,
+     "role": "storm cloud overhead; strikes land under it"
+    }
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "move": "Magic action on later turns: a new strike anywhere under the cloud",
+   "lingering": true,
+   "damage_types": [
+    "lightning"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "lightning",
+    "animation": "flicker",
+    "color_token": "--fx-lightning",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "Each strike is a 5-ft radius around the chosen point."
+  },
+  {
+   "id": "calm-emotions",
+   "name": "Calm Emotions",
+   "level": 2,
+   "school": "Enchantment",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 minute",
+    "kind": "rounds",
+    "rounds": 10
+   },
+   "range_ft": 60,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "sphere",
+    "radius_ft": 20
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "control",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "psychic",
+    "animation": "orbit",
+    "color_token": "--fx-psychic",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "Affects Humanoids only."
+  },
+  {
+   "id": "circle-of-death",
+   "name": "Circle of Death",
+   "level": 6,
+   "school": "Necromancy",
+   "concentration": false,
+   "duration": {
+    "text": "Instantaneous",
+    "kind": "instant",
+    "rounds": 0
+   },
+   "range_ft": 150,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "sphere",
+    "radius_ft": 60
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": false,
+   "damage_types": [
+    "necrotic"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "necrotic",
+    "animation": "ripple-in",
+    "color_token": "--fx-necrotic",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-fade"
+   },
+   "unsure": []
+  },
+  {
+   "id": "circle-of-power",
+   "name": "Circle of Power",
+   "level": 5,
+   "school": "Abjuration",
+   "concentration": true,
+   "duration": {
+    "text": "up to 10 minutes",
+    "kind": "minutes",
+    "rounds": 100
+   },
+   "range_ft": "self",
+   "source": "Player's Handbook (2024), not in SRD 5.2",
+   "srd": false,
+   "area": {
+    "shape": "emanation",
+    "radius_ft": 30
+   },
+   "origin": "self",
+   "anchor": "moves_with_caster",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "buff",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "ward",
+    "animation": "orbit-slow",
+    "color_token": "--fx-ward",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": ["Non-SRD: verify against the 2024 PHB"]
+  },
+  {
+   "id": "cloud-of-daggers",
+   "name": "Cloud of Daggers",
+   "level": 2,
+   "school": "Conjuration",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 minute",
+    "kind": "rounds",
+    "rounds": 10
+   },
+   "range_ft": 60,
+   "source": "Player's Handbook (2024), not in SRD 5.2",
+   "srd": false,
+   "area": {
+    "shape": "cube",
+    "size_ft": 5
+   },
+   "origin": "point_in_range",
+   "anchor": "movable",
+   "move": "Magic action: teleport up to 30 ft",
+   "lingering": true,
+   "damage_types": [
+    "slashing"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "physical",
+    "animation": "hatch-slide",
+    "color_token": "--fx-physical",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [
+    "The 2024 move option (teleport the Cube) is from memory; confirm in the book.",
+    "Non-SRD: verify against the 2024 PHB"
+   ]
+  },
+  {
+   "id": "cloudkill",
+   "name": "Cloudkill",
+   "level": 5,
+   "school": "Conjuration",
+   "concentration": true,
+   "duration": {
+    "text": "up to 10 minutes",
+    "kind": "minutes",
+    "rounds": 100
+   },
+   "range_ft": 120,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "sphere",
+    "radius_ft": 20
+   },
+   "origin": "point_in_range",
+   "anchor": "drifts",
+   "move": "Moves 10 ft away from the caster at the start of each of the caster's turns",
+   "lingering": true,
+   "damage_types": [
+    "poison"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": "heavily_obscured",
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "poison",
+    "animation": "drift",
+    "color_token": "--fx-poison",
+    "render_mode": "occluder",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": []
+  },
+  {
+   "id": "color-spray",
+   "name": "Color Spray",
+   "level": 1,
+   "school": "Illusion",
+   "concentration": false,
+   "duration": {
+    "text": "Instantaneous",
+    "kind": "instant",
+    "rounds": 0
+   },
+   "range_ft": "self",
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "cone",
+    "length_ft": 15
+   },
+   "origin": "self",
+   "anchor": "fixed",
+   "lingering": false,
+   "damage_types": [],
+   "effect_kind": "control",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "psychic",
+    "animation": "orbit",
+    "color_token": "--fx-psychic",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-fade"
+   },
+   "unsure": [],
+   "note": "Blinds; no damage."
+  },
+  {
+   "id": "cone-of-cold",
+   "name": "Cone of Cold",
+   "level": 5,
+   "school": "Evocation",
+   "concentration": false,
+   "duration": {
+    "text": "Instantaneous",
+    "kind": "instant",
+    "rounds": 0
+   },
+   "range_ft": "self",
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "cone",
+    "length_ft": 60
+   },
+   "origin": "self",
+   "anchor": "fixed",
+   "lingering": false,
+   "damage_types": [
+    "cold"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "cold",
+    "animation": "edge-shimmer",
+    "color_token": "--fx-cold",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-fade"
+   },
+   "unsure": []
+  },
+  {
+   "id": "confusion",
+   "name": "Confusion",
+   "level": 4,
+   "school": "Enchantment",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 minute",
+    "kind": "rounds",
+    "rounds": 10
+   },
+   "range_ft": 90,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "sphere",
+    "radius_ft": 10
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "control",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "psychic",
+    "animation": "orbit",
+    "color_token": "--fx-psychic",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": []
+  },
+  {
+   "id": "conjure-animals",
+   "name": "Conjure Animals",
+   "level": 3,
+   "school": "Conjuration",
+   "concentration": true,
+   "duration": {
+    "text": "up to 10 minutes",
+    "kind": "minutes",
+    "rounds": 100
+   },
+   "range_ft": 60,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "emanation",
+    "radius_ft": 10,
+    "source_size_cells": 2
+   },
+   "origin": "point_in_range",
+   "anchor": "movable",
+   "move": "Moves up to 30 ft when the caster moves",
+   "lingering": true,
+   "damage_types": [
+    "slashing"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "physical",
+    "animation": "hatch-slide",
+    "color_token": "--fx-physical",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "Area is 10 ft around a Large (2x2) spectral pack."
+  },
+  {
+   "id": "conjure-barrage",
+   "name": "Conjure Barrage",
+   "level": 3,
+   "school": "Conjuration",
+   "concentration": false,
+   "duration": {
+    "text": "Instantaneous",
+    "kind": "instant",
+    "rounds": 0
+   },
+   "range_ft": "self",
+   "source": "Player's Handbook (2024), not in SRD 5.2",
+   "srd": false,
+   "area": {
+    "shape": "cone",
+    "length_ft": 60
+   },
+   "origin": "self",
+   "anchor": "fixed",
+   "lingering": false,
+   "damage_types": [
+    "force"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "force",
+    "animation": "edge-breathe",
+    "color_token": "--fx-force",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-fade"
+   },
+   "unsure": [
+    "2024 damage type believed to be Force (was weapon damage in 2014).",
+    "Non-SRD: verify against the 2024 PHB"
+   ]
+  },
+  {
+   "id": "conjure-celestial",
+   "name": "Conjure Celestial",
+   "level": 7,
+   "school": "Conjuration",
+   "concentration": true,
+   "duration": {
+    "text": "up to 10 minutes",
+    "kind": "minutes",
+    "rounds": 100
+   },
+   "range_ft": 90,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "cylinder",
+    "radius_ft": 10,
+    "height_ft": 40
+   },
+   "origin": "point_in_range",
+   "anchor": "movable",
+   "move": "Moves up to 30 ft when the caster moves",
+   "lingering": true,
+   "damage_types": [
+    "radiant"
+   ],
+   "effect_kind": "damage_or_heal",
+   "blocks_vision": null,
+   "light": {
+    "bright_ft": "fills area",
+    "dim_ft": 0
+   },
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "radiant",
+    "animation": "glow",
+    "color_token": "--fx-radiant",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [
+    "Bright Light fills the Cylinder; whether it also sheds Dim Light beyond is not stated, so none is assumed."
+   ]
+  },
+  {
+   "id": "conjure-elemental",
+   "name": "Conjure Elemental",
+   "level": 5,
+   "school": "Conjuration",
+   "concentration": true,
+   "duration": {
+    "text": "up to 10 minutes",
+    "kind": "minutes",
+    "rounds": 100
+   },
+   "range_ft": 60,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "emanation",
+    "radius_ft": 5,
+    "source_size_cells": 2
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [
+    "lightning",
+    "thunder",
+    "fire",
+    "cold"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "force",
+    "animation": "edge-breathe",
+    "color_token": "--fx-force",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [
+    "Whether the spirit can be moved is not covered in the excerpt reviewed; treated as fixed."
+   ],
+   "note": "Element chosen on cast sets the damage type; the effect colour follows that element (air=lightning, earth=thunder, fire=fire, water=cold)."
+  },
+  {
+   "id": "conjure-minor-elementals",
+   "name": "Conjure Minor Elementals",
+   "level": 4,
+   "school": "Conjuration",
+   "concentration": true,
+   "duration": {
+    "text": "up to 10 minutes",
+    "kind": "minutes",
+    "rounds": 100
+   },
+   "range_ft": "self",
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "emanation",
+    "radius_ft": 15
+   },
+   "origin": "self",
+   "anchor": "moves_with_caster",
+   "lingering": true,
+   "damage_types": [
+    "acid",
+    "cold",
+    "fire",
+    "lightning"
+   ],
+   "effect_kind": "buff",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": "enemies_only",
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "force",
+    "animation": "edge-breathe",
+    "color_token": "--fx-force",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "Element chosen on cast; colour follows it. Ground is Difficult Terrain for enemies only."
+  },
+  {
+   "id": "conjure-volley",
+   "name": "Conjure Volley",
+   "level": 5,
+   "school": "Conjuration",
+   "concentration": false,
+   "duration": {
+    "text": "Instantaneous",
+    "kind": "instant",
+    "rounds": 0
+   },
+   "range_ft": 150,
+   "source": "Player's Handbook (2024), not in SRD 5.2",
+   "srd": false,
+   "area": {
+    "shape": "cylinder",
+    "radius_ft": 40,
+    "height_ft": 20
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": false,
+   "damage_types": [
+    "force"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "force",
+    "animation": "edge-breathe",
+    "color_token": "--fx-force",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-fade"
+   },
+   "unsure": [
+    "2024 damage type believed to be Force; size kept from 2014 (40-ft radius, 20 ft high).",
+    "Non-SRD: verify against the 2024 PHB"
+   ]
+  },
+  {
+   "id": "conjure-woodland-beings",
+   "name": "Conjure Woodland Beings",
+   "level": 4,
+   "school": "Conjuration",
+   "concentration": true,
+   "duration": {
+    "text": "up to 10 minutes",
+    "kind": "minutes",
+    "rounds": 100
+   },
+   "range_ft": "self",
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "emanation",
+    "radius_ft": 10
+   },
+   "origin": "self",
+   "anchor": "moves_with_caster",
+   "lingering": true,
+   "damage_types": [
+    "force"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "force",
+    "animation": "edge-breathe",
+    "color_token": "--fx-force",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": []
+  },
+  {
+   "id": "control-water",
+   "name": "Control Water",
+   "level": 4,
+   "school": "Transmutation",
+   "concentration": true,
+   "duration": {
+    "text": "up to 10 minutes",
+    "kind": "minutes",
+    "rounds": 100
+   },
+   "range_ft": 300,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "cube",
+    "size_ft": 100
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [
+    "bludgeoning"
+   ],
+   "effect_kind": "control",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "control",
+    "animation": "hatch-pulse",
+    "color_token": "--fx-control",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "Size is a maximum."
+  },
+  {
+   "id": "crusader-s-mantle",
+   "name": "Crusader's Mantle",
+   "level": 3,
+   "school": "Evocation",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 minute",
+    "kind": "rounds",
+    "rounds": 10
+   },
+   "range_ft": "self",
+   "source": "Player's Handbook (2024), not in SRD 5.2",
+   "srd": false,
+   "area": {
+    "shape": "emanation",
+    "radius_ft": 30
+   },
+   "origin": "self",
+   "anchor": "moves_with_caster",
+   "lingering": true,
+   "damage_types": [
+    "radiant"
+   ],
+   "effect_kind": "buff",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "radiant",
+    "animation": "glow",
+    "color_token": "--fx-radiant",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": ["Non-SRD: verify against the 2024 PHB"]
+  },
+  {
+   "id": "darkness",
+   "name": "Darkness",
+   "level": 2,
+   "school": "Evocation",
+   "concentration": true,
+   "duration": {
+    "text": "up to 10 minutes",
+    "kind": "minutes",
+    "rounds": 100
+   },
+   "range_ft": 60,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "sphere",
+    "radius_ft": 15,
+    "alt": {
+     "shape": "emanation",
+     "radius_ft": 15,
+     "origin": "object",
+     "anchor": "moves with the object"
+    }
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "darkness",
+   "blocks_vision": "magical_darkness",
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": true,
+   "suppressesLight": true,
+   "dispels": [
+    {
+     "what": "light_spell",
+     "light": [
+      "bright",
+      "dim"
+     ],
+     "maxLevel": 2,
+     "trigger": "overlap"
+    }
+   ],
+   "dispelledBy": [
+    {
+     "source": "daylight",
+     "kind": "light_spell",
+     "maxLevel": 3,
+     "trigger": "overlap"
+    },
+    {
+     "source": "sunburst",
+     "kind": "light_spell",
+     "maxLevel": null,
+     "trigger": "overlap"
+    },
+    {
+     "source": "hallow",
+     "kind": "light_spell",
+     "option": "daylight",
+     "levelRule": "lower_than_source",
+     "mode": "cant_extinguish_light"
+    }
+   ],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "darkness",
+    "animation": "void-drift",
+    "color_token": "--fx-darkness",
+    "render_mode": "occluder",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "Dispels overlapping light from spells of level 2 or lower."
+  },
+  {
+   "id": "daylight",
+   "name": "Daylight",
+   "level": 3,
+   "school": "Evocation",
+   "concentration": false,
+   "duration": {
+    "text": "1 hour",
+    "kind": "hours",
+    "rounds": 600
+   },
+   "range_ft": 60,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "sphere",
+    "radius_ft": 60,
+    "alt": {
+     "shape": "emanation",
+     "radius_ft": 60,
+     "origin": "object",
+     "anchor": "moves with the object"
+    }
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "light",
+   "blocks_vision": null,
+   "light": {
+    "bright_ft": 60,
+    "dim_ft": 60
+   },
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "radiant",
+    "animation": "glow",
+    "color_token": "--fx-radiant",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "Dispels overlapping Darkness from spells of level 3 or lower."
+  },
+  {
+   "id": "delayed-blast-fireball",
+   "name": "Delayed Blast Fireball",
+   "level": 7,
+   "school": "Evocation",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 minute",
+    "kind": "rounds",
+    "rounds": 10
+   },
+   "range_ft": 150,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "sphere",
+    "radius_ft": 20
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [
+    "fire"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "fire",
+    "animation": "ripple-out",
+    "color_token": "--fx-fire",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "Lingers as a bead (show a 1-cell marker) and bursts when the spell ends. The loop phase is the bead; the burst is the cast animation."
+  },
+  {
+   "id": "destructive-wave",
+   "name": "Destructive Wave",
+   "level": 5,
+   "school": "Evocation",
+   "concentration": false,
+   "duration": {
+    "text": "Instantaneous",
+    "kind": "instant",
+    "rounds": 0
+   },
+   "range_ft": "self",
+   "source": "Player's Handbook (2024), not in SRD 5.2",
+   "srd": false,
+   "area": {
+    "shape": "emanation",
+    "radius_ft": 30
+   },
+   "origin": "self",
+   "anchor": "fixed",
+   "lingering": false,
+   "damage_types": [
+    "thunder",
+    "radiant",
+    "necrotic"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "thunder",
+    "animation": "shockwave",
+    "color_token": "--fx-thunder",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-fade"
+   },
+   "unsure": ["Non-SRD: verify against the 2024 PHB"]
+  },
+  {
+   "id": "detect-evil-and-good",
+   "name": "Detect Evil and Good",
+   "level": 1,
+   "school": "Divination",
+   "concentration": true,
+   "duration": {
+    "text": "up to 10 minutes",
+    "kind": "minutes",
+    "rounds": 100
+   },
+   "range_ft": "self",
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "emanation",
+    "radius_ft": 30
+   },
+   "origin": "self",
+   "anchor": "moves_with_caster",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "detect",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "ward",
+    "animation": "orbit-slow",
+    "color_token": "--fx-ward",
+    "render_mode": "area",
+    "visible_to_players_default": false,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "Blocked by thick stone, wood, metal or lead."
+  },
+  {
+   "id": "detect-magic",
+   "name": "Detect Magic",
+   "level": 1,
+   "school": "Divination",
+   "concentration": true,
+   "duration": {
+    "text": "up to 10 minutes",
+    "kind": "minutes",
+    "rounds": 100
+   },
+   "range_ft": "self",
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "emanation",
+    "radius_ft": 30
+   },
+   "origin": "self",
+   "anchor": "moves_with_caster",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "detect",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "ward",
+    "animation": "orbit-slow",
+    "color_token": "--fx-ward",
+    "render_mode": "area",
+    "visible_to_players_default": false,
+    "phases": "cast-loop"
+   },
+   "unsure": []
+  },
+  {
+   "id": "detect-poison-and-disease",
+   "name": "Detect Poison and Disease",
+   "level": 1,
+   "school": "Divination",
+   "concentration": true,
+   "duration": {
+    "text": "up to 10 minutes",
+    "kind": "minutes",
+    "rounds": 100
+   },
+   "range_ft": "self",
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "emanation",
+    "radius_ft": 30
+   },
+   "origin": "self",
+   "anchor": "moves_with_caster",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "detect",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "ward",
+    "animation": "orbit-slow",
+    "color_token": "--fx-ward",
+    "render_mode": "area",
+    "visible_to_players_default": false,
+    "phases": "cast-loop"
+   },
+   "unsure": []
+  },
+  {
+   "id": "dragon-s-breath",
+   "name": "Dragon's Breath",
+   "level": 2,
+   "school": "Transmutation",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 minute",
+    "kind": "rounds",
+    "rounds": 10
+   },
+   "range_ft": "touch",
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "cone",
+    "length_ft": 15
+   },
+   "origin": "touched_creature",
+   "anchor": "attached_to_creature",
+   "move": "Repeatable: the touched creature can breathe again each turn (Magic action)",
+   "lingering": true,
+   "damage_types": [
+    "acid",
+    "cold",
+    "fire",
+    "lightning",
+    "poison"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "fire",
+    "animation": "ripple-out",
+    "color_token": "--fx-fire",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "Damage type chosen on cast; colour follows it."
+  },
+  {
+   "id": "earthquake",
+   "name": "Earthquake",
+   "level": 8,
+   "school": "Transmutation",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 minute",
+    "kind": "rounds",
+    "rounds": 10
+   },
+   "range_ft": 500,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "cylinder",
+    "radius_ft": 100,
+    "height_ft": 0
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [
+    "bludgeoning"
+   ],
+   "effect_kind": "control",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": true,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "control",
+    "animation": "hatch-pulse",
+    "color_token": "--fx-control",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "A circle on the ground; fissures 10 ft wide may open across it."
+  },
+  {
+   "id": "entangle",
+   "name": "Entangle",
+   "level": 1,
+   "school": "Conjuration",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 minute",
+    "kind": "rounds",
+    "rounds": 10
+   },
+   "range_ft": 90,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "cube",
+    "size_ft": 20
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "control",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": true,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "control",
+    "animation": "hatch-pulse",
+    "color_token": "--fx-control",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "A square on the ground."
+  },
+  {
+   "id": "faerie-fire",
+   "name": "Faerie Fire",
+   "level": 1,
+   "school": "Evocation",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 minute",
+    "kind": "rounds",
+    "rounds": 10
+   },
+   "range_ft": 60,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "cube",
+    "size_ft": 20
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "control",
+   "blocks_vision": null,
+   "light": {
+    "bright_ft": 0,
+    "dim_ft": 10,
+    "per": "affected creature"
+   },
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "radiant",
+    "animation": "glow",
+    "color_token": "--fx-radiant",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "Colour choice blue/green/violet in the rules; Table Forge uses the radiant token."
+  },
+  {
+   "id": "fear",
+   "name": "Fear",
+   "level": 3,
+   "school": "Illusion",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 minute",
+    "kind": "rounds",
+    "rounds": 10
+   },
+   "range_ft": "self",
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "cone",
+    "length_ft": 30
+   },
+   "origin": "self",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "control",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "psychic",
+    "animation": "orbit",
+    "color_token": "--fx-psychic",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": []
+  },
+  {
+   "id": "fire-storm",
+   "name": "Fire Storm",
+   "level": 7,
+   "school": "Evocation",
+   "concentration": false,
+   "duration": {
+    "text": "Instantaneous",
+    "kind": "instant",
+    "rounds": 0
+   },
+   "range_ft": 150,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "cube",
+    "size_ft": 10,
+    "count": 10
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": false,
+   "damage_types": [
+    "fire"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "fire",
+    "animation": "ripple-out",
+    "color_token": "--fx-fire",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-fade"
+   },
+   "unsure": [],
+   "note": "Up to ten contiguous 10-ft cubes, arranged freely."
+  },
+  {
+   "id": "fireball",
+   "name": "Fireball",
+   "level": 3,
+   "school": "Evocation",
+   "concentration": false,
+   "duration": {
+    "text": "Instantaneous",
+    "kind": "instant",
+    "rounds": 0
+   },
+   "range_ft": 150,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "sphere",
+    "radius_ft": 20
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": false,
+   "damage_types": [
+    "fire"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "fire",
+    "animation": "ripple-out",
+    "color_token": "--fx-fire",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-fade"
+   },
+   "unsure": []
+  },
+  {
+   "id": "flame-strike",
+   "name": "Flame Strike",
+   "level": 5,
+   "school": "Evocation",
+   "concentration": false,
+   "duration": {
+    "text": "Instantaneous",
+    "kind": "instant",
+    "rounds": 0
+   },
+   "range_ft": 60,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "cylinder",
+    "radius_ft": 10,
+    "height_ft": 40
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": false,
+   "damage_types": [
+    "fire",
+    "radiant"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "fire",
+    "animation": "ripple-out",
+    "color_token": "--fx-fire",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-fade"
+   },
+   "unsure": []
+  },
+  {
+   "id": "flaming-sphere",
+   "name": "Flaming Sphere",
+   "level": 2,
+   "school": "Conjuration",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 minute",
+    "kind": "rounds",
+    "rounds": 10
+   },
+   "range_ft": 60,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "emanation",
+    "radius_ft": 5,
+    "source_size_cells": 1
+   },
+   "origin": "point_in_range",
+   "anchor": "movable",
+   "move": "Bonus Action: roll up to 30 ft",
+   "lingering": true,
+   "damage_types": [
+    "fire"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": {
+    "bright_ft": 20,
+    "dim_ft": 20
+   },
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "fire",
+    "animation": "ripple-out",
+    "color_token": "--fx-fire",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "A 5-ft ball of fire; damage reaches 5 ft around it."
+  },
+  {
+   "id": "fog-cloud",
+   "name": "Fog Cloud",
+   "level": 1,
+   "school": "Conjuration",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 hour",
+    "kind": "hours",
+    "rounds": 600
+   },
+   "range_ft": 120,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "sphere",
+    "radius_ft": 20
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "obscure",
+   "blocks_vision": "heavily_obscured",
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "obscure",
+    "animation": "drift",
+    "color_token": "--fx-obscure",
+    "render_mode": "occluder",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "Dispersed by strong wind."
+  },
+  {
+   "id": "forcecage",
+   "name": "Forcecage",
+   "level": 7,
+   "school": "Evocation",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 hour",
+    "kind": "hours",
+    "rounds": 600
+   },
+   "range_ft": 100,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "cube",
+    "size_ft": 20,
+    "alt": {
+     "shape": "cube",
+     "size_ft": 10,
+     "role": "solid box"
+    }
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "barrier",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "force",
+    "animation": "edge-breathe",
+    "color_token": "--fx-force",
+    "render_mode": "barrier",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "Cage version: bars, doesn't block sight. Box version: solid, blocks matter and spells."
+  },
+  {
+   "id": "freezing-sphere",
+   "name": "Freezing Sphere",
+   "level": 6,
+   "school": "Evocation",
+   "concentration": false,
+   "duration": {
+    "text": "Instantaneous",
+    "kind": "instant",
+    "rounds": 0
+   },
+   "range_ft": 300,
+   "source": "SRD 5.2",
+   "srd": true,
+   "phb_name": "Otiluke's Freezing Sphere",
+   "area": {
+    "shape": "sphere",
+    "radius_ft": 60
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": false,
+   "damage_types": [
+    "cold"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "cold",
+    "animation": "edge-shimmer",
+    "color_token": "--fx-cold",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-fade"
+   },
+   "unsure": []
+  },
+  {
+   "id": "globe-of-invulnerability",
+   "name": "Globe of Invulnerability",
+   "level": 6,
+   "school": "Abjuration",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 minute",
+    "kind": "rounds",
+    "rounds": 10
+   },
+   "range_ft": "self",
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "emanation",
+    "radius_ft": 10
+   },
+   "origin": "self",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "barrier",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "ward",
+    "animation": "orbit-slow",
+    "color_token": "--fx-ward",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "Immobile once cast."
+  },
+  {
+   "id": "glyph-of-warding",
+   "name": "Glyph of Warding",
+   "level": 3,
+   "school": "Abjuration",
+   "concentration": false,
+   "duration": {
+    "text": "Until dispelled or triggered",
+    "kind": "until_triggered",
+    "rounds": null
+   },
+   "range_ft": "touch",
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "sphere",
+    "radius_ft": 20
+   },
+   "origin": "object_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [
+    "acid",
+    "cold",
+    "fire",
+    "lightning",
+    "thunder"
+   ],
+   "effect_kind": "trap",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "fire",
+    "animation": "ripple-out",
+    "color_token": "--fx-fire",
+    "render_mode": "area",
+    "visible_to_players_default": false,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "Hidden until triggered: the glyph (10 ft diameter max) is GM-only; the burst shows to players. Damage type chosen on cast."
+  },
+  {
+   "id": "grease",
+   "name": "Grease",
+   "level": 1,
+   "school": "Conjuration",
+   "concentration": false,
+   "duration": {
+    "text": "1 minute",
+    "kind": "rounds",
+    "rounds": 10
+   },
+   "range_ft": 60,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "cube",
+    "size_ft": 10
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "control",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": true,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "control",
+    "animation": "hatch-pulse",
+    "color_token": "--fx-control",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "A square on the ground."
+  },
+  {
+   "id": "guardian-of-faith",
+   "name": "Guardian of Faith",
+   "level": 4,
+   "school": "Conjuration",
+   "concentration": false,
+   "duration": {
+    "text": "8 hours",
+    "kind": "hours",
+    "rounds": 4800
+   },
+   "range_ft": 30,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "emanation",
+    "radius_ft": 10,
+    "source_size_cells": 2
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [
+    "radiant"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "radiant",
+    "animation": "glow",
+    "color_token": "--fx-radiant",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "10 ft around a Large guardian."
+  },
+  {
+   "id": "gust-of-wind",
+   "name": "Gust of Wind",
+   "level": 2,
+   "school": "Evocation",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 minute",
+    "kind": "rounds",
+    "rounds": 10
+   },
+   "range_ft": "self",
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "line",
+    "length_ft": 60,
+    "width_ft": 10
+   },
+   "origin": "self",
+   "anchor": "moves_with_caster",
+   "move": "Bonus Action: change direction",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "control",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "control",
+    "animation": "hatch-pulse",
+    "color_token": "--fx-control",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "Pushes along the Line; moving toward the caster costs double."
+  },
+  {
+   "id": "hail-of-thorns",
+   "name": "Hail of Thorns",
+   "level": 1,
+   "school": "Conjuration",
+   "concentration": false,
+   "duration": {
+    "text": "Instantaneous",
+    "kind": "instant",
+    "rounds": 0
+   },
+   "range_ft": "self",
+   "source": "Player's Handbook (2024), not in SRD 5.2",
+   "srd": false,
+   "area": {
+    "shape": "sphere",
+    "radius_ft": 5
+   },
+   "origin": "target_creature",
+   "anchor": "fixed",
+   "lingering": false,
+   "damage_types": [
+    "piercing"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "physical",
+    "animation": "hatch-slide",
+    "color_token": "--fx-physical",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-fade"
+   },
+   "unsure": [
+    "2024 version is an instant rider on a weapon hit; area is the target plus 5 ft.",
+    "Non-SRD: verify against the 2024 PHB"
+   ]
+  },
+  {
+   "id": "hallow",
+   "name": "Hallow",
+   "level": 5,
+   "school": "Abjuration",
+   "concentration": false,
+   "duration": {
+    "text": "Until dispelled",
+    "kind": "until_dispelled",
+    "rounds": null
+   },
+   "range_ft": "touch",
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "sphere",
+    "radius_ft": 60
+   },
+   "origin": "object_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "ward",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "ward",
+    "animation": "orbit-slow",
+    "color_token": "--fx-ward",
+    "render_mode": "area",
+    "visible_to_players_default": false,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "Radius is a maximum. Options can add Darkness or Daylight to the area."
+  },
+  {
+   "id": "holy-aura",
+   "name": "Holy Aura",
+   "level": 8,
+   "school": "Abjuration",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 minute",
+    "kind": "rounds",
+    "rounds": 10
+   },
+   "range_ft": "self",
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "emanation",
+    "radius_ft": 30
+   },
+   "origin": "self",
+   "anchor": "moves_with_caster",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "buff",
+   "blocks_vision": null,
+   "light": {
+    "bright_ft": 0,
+    "dim_ft": 5,
+    "per": "affected creature"
+   },
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "healing",
+    "animation": "breathe",
+    "color_token": "--fx-healing",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [
+    "Dim light around affected creatures is from older editions; not confirmed for 2024."
+   ]
+  },
+  {
+   "id": "hunger-of-hadar",
+   "name": "Hunger of Hadar",
+   "level": 3,
+   "school": "Conjuration",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 minute",
+    "kind": "rounds",
+    "rounds": 10
+   },
+   "range_ft": 150,
+   "source": "Player's Handbook (2024), not in SRD 5.2",
+   "srd": false,
+   "area": {
+    "shape": "sphere",
+    "radius_ft": 20
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [
+    "cold",
+    "acid"
+   ],
+   "effect_kind": "darkness",
+   "blocks_vision": "magical_darkness",
+   "light": null,
+   "difficult_terrain": true,
+   "magicalDarkness": true,
+   "suppressesLight": true,
+   "dispels": [],
+   "dispelledBy": [
+    {
+     "source": "daylight",
+     "kind": "light_spell",
+     "maxLevel": 3,
+     "trigger": "overlap",
+     "unsure": "Hunger of Hadar is not in the SRD; Daylight's clause says 'an area of Darkness created by a spell of level 3 or lower'."
+    },
+    {
+     "source": "sunburst",
+     "kind": "light_spell",
+     "maxLevel": null,
+     "trigger": "overlap"
+    }
+   ],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "darkness",
+    "animation": "void-drift",
+    "color_token": "--fx-darkness",
+    "render_mode": "occluder",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [
+    "Difficult Terrain carried over from 2014; confirm the 2024 text keeps it.",
+    "Non-SRD: verify against the 2024 PHB"
+   ]
+  },
+  {
+   "id": "hypnotic-pattern",
+   "name": "Hypnotic Pattern",
+   "level": 3,
+   "school": "Illusion",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 minute",
+    "kind": "rounds",
+    "rounds": 10
+   },
+   "range_ft": 120,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "cube",
+    "size_ft": 30
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "control",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "psychic",
+    "animation": "orbit",
+    "color_token": "--fx-psychic",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": []
+  },
+  {
+   "id": "ice-knife",
+   "name": "Ice Knife",
+   "level": 1,
+   "school": "Conjuration",
+   "concentration": false,
+   "duration": {
+    "text": "Instantaneous",
+    "kind": "instant",
+    "rounds": 0
+   },
+   "range_ft": 60,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "sphere",
+    "radius_ft": 5
+   },
+   "origin": "target_creature",
+   "anchor": "fixed",
+   "lingering": false,
+   "damage_types": [
+    "piercing",
+    "cold"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "cold",
+    "animation": "edge-shimmer",
+    "color_token": "--fx-cold",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-fade"
+   },
+   "unsure": [],
+   "note": "Explodes around the target creature (its space plus 5 ft)."
+  },
+  {
+   "id": "ice-storm",
+   "name": "Ice Storm",
+   "level": 4,
+   "school": "Evocation",
+   "concentration": false,
+   "duration": {
+    "text": "Instantaneous",
+    "kind": "instant",
+    "rounds": 0
+   },
+   "range_ft": 300,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "cylinder",
+    "radius_ft": 20,
+    "height_ft": 40
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": false,
+   "damage_types": [
+    "bludgeoning",
+    "cold"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": true,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "cold",
+    "animation": "edge-shimmer",
+    "color_token": "--fx-cold",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-fade"
+   },
+   "unsure": [],
+   "note": "Instant damage, then Difficult Terrain until the end of the caster's next turn: keep a 1-round residue."
+  },
+  {
+   "id": "incendiary-cloud",
+   "name": "Incendiary Cloud",
+   "level": 8,
+   "school": "Conjuration",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 minute",
+    "kind": "rounds",
+    "rounds": 10
+   },
+   "range_ft": 150,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "sphere",
+    "radius_ft": 20
+   },
+   "origin": "point_in_range",
+   "anchor": "drifts",
+   "move": "Moves 10 ft in a chosen direction at the start of each of the caster's turns",
+   "lingering": true,
+   "damage_types": [
+    "fire"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": "heavily_obscured",
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "fire",
+    "animation": "ripple-out",
+    "color_token": "--fx-fire",
+    "render_mode": "occluder",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": []
+  },
+  {
+   "id": "insect-plague",
+   "name": "Insect Plague",
+   "level": 5,
+   "school": "Conjuration",
+   "concentration": true,
+   "duration": {
+    "text": "up to 10 minutes",
+    "kind": "minutes",
+    "rounds": 100
+   },
+   "range_ft": 300,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "sphere",
+    "radius_ft": 20
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [
+    "piercing"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": "lightly_obscured",
+   "light": null,
+   "difficult_terrain": true,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "physical",
+    "animation": "hatch-slide",
+    "color_token": "--fx-physical",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": []
+  },
+  {
+   "id": "jallarzi-s-storm-of-radiance",
+   "name": "Jallarzi's Storm of Radiance",
+   "level": 5,
+   "school": "Evocation",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 minute",
+    "kind": "rounds",
+    "rounds": 10
+   },
+   "range_ft": 120,
+   "source": "Player's Handbook (2024), not in SRD 5.2",
+   "srd": false,
+   "area": {
+    "shape": "cylinder",
+    "radius_ft": 10,
+    "height_ft": 40
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [
+    "radiant",
+    "thunder"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "radiant",
+    "animation": "glow",
+    "color_token": "--fx-radiant",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [
+    "Exact light it sheds; creatures inside are Blinded and Deafened. Not modelled as blocking sight.",
+    "Non-SRD: verify against the 2024 PHB"
+   ]
+  },
+  {
+   "id": "lightning-arrow",
+   "name": "Lightning Arrow",
+   "level": 3,
+   "school": "Transmutation",
+   "concentration": false,
+   "duration": {
+    "text": "Instantaneous",
+    "kind": "instant",
+    "rounds": 0
+   },
+   "range_ft": "self",
+   "source": "Player's Handbook (2024), not in SRD 5.2",
+   "srd": false,
+   "area": {
+    "shape": "sphere",
+    "radius_ft": 10
+   },
+   "origin": "target_creature",
+   "anchor": "fixed",
+   "lingering": false,
+   "damage_types": [
+    "lightning"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "lightning",
+    "animation": "flicker",
+    "color_token": "--fx-lightning",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-fade"
+   },
+   "unsure": [
+    "Burst radius around the target: 10 ft, as in 2014.",
+    "Non-SRD: verify against the 2024 PHB"
+   ]
+  },
+  {
+   "id": "lightning-bolt",
+   "name": "Lightning Bolt",
+   "level": 3,
+   "school": "Evocation",
+   "concentration": false,
+   "duration": {
+    "text": "Instantaneous",
+    "kind": "instant",
+    "rounds": 0
+   },
+   "range_ft": "self",
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "line",
+    "length_ft": 100,
+    "width_ft": 5
+   },
+   "origin": "self",
+   "anchor": "fixed",
+   "lingering": false,
+   "damage_types": [
+    "lightning"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "lightning",
+    "animation": "flicker",
+    "color_token": "--fx-lightning",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-fade"
+   },
+   "unsure": []
+  },
+  {
+   "id": "magic-circle",
+   "name": "Magic Circle",
+   "level": 3,
+   "school": "Abjuration",
+   "concentration": false,
+   "duration": {
+    "text": "1 hour",
+    "kind": "hours",
+    "rounds": 600
+   },
+   "range_ft": 10,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "cylinder",
+    "radius_ft": 10,
+    "height_ft": 20
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "ward",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "ward",
+    "animation": "orbit-slow",
+    "color_token": "--fx-ward",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": []
+  },
+  {
+   "id": "mass-cure-wounds",
+   "name": "Mass Cure Wounds",
+   "level": 5,
+   "school": "Abjuration",
+   "concentration": false,
+   "duration": {
+    "text": "Instantaneous",
+    "kind": "instant",
+    "rounds": 0
+   },
+   "range_ft": 60,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "sphere",
+    "radius_ft": 30
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": false,
+   "damage_types": [],
+   "effect_kind": "heal",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "healing",
+    "animation": "breathe",
+    "color_token": "--fx-healing",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-fade"
+   },
+   "unsure": [],
+   "note": "Up to six creatures in the area."
+  },
+  {
+   "id": "meteor-swarm",
+   "name": "Meteor Swarm",
+   "level": 9,
+   "school": "Evocation",
+   "concentration": false,
+   "duration": {
+    "text": "Instantaneous",
+    "kind": "instant",
+    "rounds": 0
+   },
+   "range_ft": 5280,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "sphere",
+    "radius_ft": 40,
+    "count": 4
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": false,
+   "damage_types": [
+    "fire",
+    "bludgeoning"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "fire",
+    "animation": "ripple-out",
+    "color_token": "--fx-fire",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-fade"
+   },
+   "unsure": [],
+   "note": "Four points; overlapping spheres don't stack on one creature."
+  },
+  {
+   "id": "moonbeam",
+   "name": "Moonbeam",
+   "level": 2,
+   "school": "Evocation",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 minute",
+    "kind": "rounds",
+    "rounds": 10
+   },
+   "range_ft": 120,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "cylinder",
+    "radius_ft": 5,
+    "height_ft": 40
+   },
+   "origin": "point_in_range",
+   "anchor": "movable",
+   "move": "Magic action: move up to 60 ft",
+   "lingering": true,
+   "damage_types": [
+    "radiant"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": {
+    "bright_ft": 0,
+    "dim_ft": "fills area"
+   },
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "radiant",
+    "animation": "glow",
+    "color_token": "--fx-radiant",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": []
+  },
+  {
+   "id": "move-earth",
+   "name": "Move Earth",
+   "level": 6,
+   "school": "Transmutation",
+   "concentration": true,
+   "duration": {
+    "text": "up to 2 hours",
+    "kind": "hours",
+    "rounds": 1200
+   },
+   "range_ft": 120,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "cube",
+    "size_ft": 40
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "terrain",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "control",
+    "animation": "hatch-pulse",
+    "color_token": "--fx-control",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "Square area up to 40 ft a side; reshapes the ground over time."
+  },
+  {
+   "id": "pass-without-trace",
+   "name": "Pass without Trace",
+   "level": 2,
+   "school": "Abjuration",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 hour",
+    "kind": "hours",
+    "rounds": 600
+   },
+   "range_ft": "self",
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "emanation",
+    "radius_ft": 30
+   },
+   "origin": "self",
+   "anchor": "moves_with_caster",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "buff",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "ward",
+    "animation": "orbit-slow",
+    "color_token": "--fx-ward",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": []
+  },
+  {
+   "id": "plant-growth",
+   "name": "Plant Growth",
+   "level": 3,
+   "school": "Transmutation",
+   "concentration": false,
+   "duration": {
+    "text": "Instantaneous",
+    "kind": "instant",
+    "rounds": 0
+   },
+   "range_ft": 150,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "sphere",
+    "radius_ft": 100
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": false,
+   "damage_types": [],
+   "effect_kind": "terrain",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": "4x",
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "control",
+    "animation": "hatch-pulse",
+    "color_token": "--fx-control",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-fade"
+   },
+   "unsure": [],
+   "note": "Overgrowth: 4 ft of movement per 1 ft. The terrain lasts after the spell (instant cast, persistent residue)."
+  },
+  {
+   "id": "prismatic-spray",
+   "name": "Prismatic Spray",
+   "level": 7,
+   "school": "Evocation",
+   "concentration": false,
+   "duration": {
+    "text": "Instantaneous",
+    "kind": "instant",
+    "rounds": 0
+   },
+   "range_ft": "self",
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "cone",
+    "length_ft": 60
+   },
+   "origin": "self",
+   "anchor": "fixed",
+   "lingering": false,
+   "damage_types": [
+    "fire",
+    "acid",
+    "lightning",
+    "poison",
+    "cold"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "force",
+    "animation": "edge-breathe",
+    "color_token": "--fx-force",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-fade"
+   },
+   "unsure": [],
+   "note": "Each creature gets a random ray; shown as one neutral cone with a prismatic edge."
+  },
+  {
+   "id": "prismatic-wall",
+   "name": "Prismatic Wall",
+   "level": 9,
+   "school": "Abjuration",
+   "concentration": false,
+   "duration": {
+    "text": "10 minutes",
+    "kind": "minutes",
+    "rounds": 100
+   },
+   "range_ft": 60,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "wall",
+    "length_ft": 90,
+    "height_ft": 30,
+    "thickness_ft": 0.083,
+    "alt": {
+     "shape": "wall_ring",
+     "diameter_ft": 30,
+     "enclosesInterior": true,
+     "role": "globe"
+    }
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [
+    "fire",
+    "acid",
+    "lightning",
+    "poison",
+    "cold"
+   ],
+   "effect_kind": "barrier",
+   "blocks_vision": "opaque",
+   "light": {
+    "bright_ft": 100,
+    "dim_ft": 100
+   },
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "force",
+    "animation": "edge-breathe",
+    "color_token": "--fx-force",
+    "render_mode": "occluder",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "Not concentration. Blinds creatures that come within 20 ft."
+  },
+  {
+   "id": "private-sanctum",
+   "name": "Private Sanctum",
+   "level": 4,
+   "school": "Abjuration",
+   "concentration": false,
+   "duration": {
+    "text": "24 hours",
+    "kind": "hours",
+    "rounds": 14400
+   },
+   "range_ft": 120,
+   "source": "SRD 5.2",
+   "srd": true,
+   "phb_name": "Mordenkainen's Private Sanctum",
+   "area": {
+    "shape": "cube",
+    "size_ft": 100
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "ward",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "ward",
+    "animation": "orbit-slow",
+    "color_token": "--fx-ward",
+    "render_mode": "area",
+    "visible_to_players_default": false,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "Size 5 to 100 ft. One option makes the boundary block vision."
+  },
+  {
+   "id": "reverse-gravity",
+   "name": "Reverse Gravity",
+   "level": 7,
+   "school": "Transmutation",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 minute",
+    "kind": "rounds",
+    "rounds": 10
+   },
+   "range_ft": 100,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "cylinder",
+    "radius_ft": 50,
+    "height_ft": 100
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "control",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "control",
+    "animation": "hatch-pulse",
+    "color_token": "--fx-control",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": []
+  },
+  {
+   "id": "shatter",
+   "name": "Shatter",
+   "level": 2,
+   "school": "Evocation",
+   "concentration": false,
+   "duration": {
+    "text": "Instantaneous",
+    "kind": "instant",
+    "rounds": 0
+   },
+   "range_ft": 60,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "sphere",
+    "radius_ft": 10
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": false,
+   "damage_types": [
+    "thunder"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "thunder",
+    "animation": "shockwave",
+    "color_token": "--fx-thunder",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-fade"
+   },
+   "unsure": []
+  },
+  {
+   "id": "silence",
+   "name": "Silence",
+   "level": 2,
+   "school": "Illusion",
+   "concentration": true,
+   "duration": {
+    "text": "up to 10 minutes",
+    "kind": "minutes",
+    "rounds": 100
+   },
+   "range_ft": 120,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "sphere",
+    "radius_ft": 20
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [
+    "thunder_immunity"
+   ],
+   "effect_kind": "control",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "control",
+    "animation": "hatch-pulse",
+    "color_token": "--fx-control",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "No sound in or through the area. Damage list notes the Thunder immunity inside."
+  },
+  {
+   "id": "sleep",
+   "name": "Sleep",
+   "level": 1,
+   "school": "Enchantment",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 minute",
+    "kind": "rounds",
+    "rounds": 10
+   },
+   "range_ft": 60,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "sphere",
+    "radius_ft": 5
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "control",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "psychic",
+    "animation": "orbit",
+    "color_token": "--fx-psychic",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": []
+  },
+  {
+   "id": "sleet-storm",
+   "name": "Sleet Storm",
+   "level": 3,
+   "school": "Conjuration",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 minute",
+    "kind": "rounds",
+    "rounds": 10
+   },
+   "range_ft": 150,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "cylinder",
+    "radius_ft": 20,
+    "height_ft": 40
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "obscure",
+   "blocks_vision": "heavily_obscured",
+   "light": null,
+   "difficult_terrain": true,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "cold",
+    "animation": "edge-shimmer",
+    "color_token": "--fx-cold",
+    "render_mode": "occluder",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": []
+  },
+  {
+   "id": "slow",
+   "name": "Slow",
+   "level": 3,
+   "school": "Transmutation",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 minute",
+    "kind": "rounds",
+    "rounds": 10
+   },
+   "range_ft": 120,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "cube",
+    "size_ft": 40
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "control",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "control",
+    "animation": "hatch-pulse",
+    "color_token": "--fx-control",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "Up to six chosen creatures in the cube."
+  },
+  {
+   "id": "spike-growth",
+   "name": "Spike Growth",
+   "level": 2,
+   "school": "Transmutation",
+   "concentration": true,
+   "duration": {
+    "text": "up to 10 minutes",
+    "kind": "minutes",
+    "rounds": 100
+   },
+   "range_ft": 150,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "sphere",
+    "radius_ft": 20
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [
+    "piercing"
+   ],
+   "effect_kind": "terrain",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": true,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "control",
+    "animation": "hatch-pulse",
+    "color_token": "--fx-control",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "Camouflaged: GM may hide it from players until noticed."
+  },
+  {
+   "id": "spirit-guardians",
+   "name": "Spirit Guardians",
+   "level": 3,
+   "school": "Conjuration",
+   "concentration": true,
+   "duration": {
+    "text": "up to 10 minutes",
+    "kind": "minutes",
+    "rounds": 100
+   },
+   "range_ft": "self",
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "emanation",
+    "radius_ft": 15
+   },
+   "origin": "self",
+   "anchor": "moves_with_caster",
+   "lingering": true,
+   "damage_types": [
+    "radiant",
+    "necrotic"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "radiant",
+    "animation": "glow",
+    "color_token": "--fx-radiant",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "Radiant, or Necrotic for evil casters. Enemy Speed is halved inside."
+  },
+  {
+   "id": "stinking-cloud",
+   "name": "Stinking Cloud",
+   "level": 3,
+   "school": "Conjuration",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 minute",
+    "kind": "rounds",
+    "rounds": 10
+   },
+   "range_ft": 90,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "sphere",
+    "radius_ft": 20
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "control",
+   "blocks_vision": "heavily_obscured",
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "poison",
+    "animation": "drift",
+    "color_token": "--fx-poison",
+    "render_mode": "occluder",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": []
+  },
+  {
+   "id": "storm-of-vengeance",
+   "name": "Storm of Vengeance",
+   "level": 9,
+   "school": "Conjuration",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 minute",
+    "kind": "rounds",
+    "rounds": 10
+   },
+   "range_ft": 5280,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "cylinder",
+    "radius_ft": 300,
+    "height_ft": 0
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [
+    "thunder",
+    "acid",
+    "lightning",
+    "cold"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": "heavily_obscured",
+   "light": null,
+   "difficult_terrain": true,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "thunder",
+    "animation": "shockwave",
+    "color_token": "--fx-thunder",
+    "render_mode": "occluder",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "Changes each round (acid rain, lightning strikes, hail). The storm cloud is high above; the ground area is what is drawn."
+  },
+  {
+   "id": "sunbeam",
+   "name": "Sunbeam",
+   "level": 6,
+   "school": "Evocation",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 minute",
+    "kind": "rounds",
+    "rounds": 10
+   },
+   "range_ft": "self",
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "line",
+    "length_ft": 60,
+    "width_ft": 5
+   },
+   "origin": "self",
+   "anchor": "fixed",
+   "move": "Magic action: a new beam each turn",
+   "lingering": true,
+   "damage_types": [
+    "radiant"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": {
+    "bright_ft": 30,
+    "dim_ft": 30,
+    "from": "caster"
+   },
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "radiant",
+    "animation": "glow",
+    "color_token": "--fx-radiant",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": []
+  },
+  {
+   "id": "sunburst",
+   "name": "Sunburst",
+   "level": 8,
+   "school": "Evocation",
+   "concentration": false,
+   "duration": {
+    "text": "Instantaneous",
+    "kind": "instant",
+    "rounds": 0
+   },
+   "range_ft": 150,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "sphere",
+    "radius_ft": 60
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": false,
+   "damage_types": [
+    "radiant"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "radiant",
+    "animation": "glow",
+    "color_token": "--fx-radiant",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-fade"
+   },
+   "unsure": [],
+   "note": "Dispels spell Darkness in the area."
+  },
+  {
+   "id": "symbol",
+   "name": "Symbol",
+   "level": 7,
+   "school": "Abjuration",
+   "concentration": false,
+   "duration": {
+    "text": "Until dispelled or triggered",
+    "kind": "until_triggered",
+    "rounds": null
+   },
+   "range_ft": "touch",
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "sphere",
+    "radius_ft": 60
+   },
+   "origin": "object_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [
+    "necrotic"
+   ],
+   "effect_kind": "trap",
+   "blocks_vision": null,
+   "light": {
+    "bright_ft": 0,
+    "dim_ft": "fills area"
+   },
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "necrotic",
+    "animation": "ripple-in",
+    "color_token": "--fx-necrotic",
+    "render_mode": "area",
+    "visible_to_players_default": false,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "Glyph up to 10 ft across; when triggered, fills a 60-ft radius. Death is Necrotic; other options are conditions."
+  },
+  {
+   "id": "synaptic-static",
+   "name": "Synaptic Static",
+   "level": 5,
+   "school": "Enchantment",
+   "concentration": false,
+   "duration": {
+    "text": "Instantaneous",
+    "kind": "instant",
+    "rounds": 0
+   },
+   "range_ft": 120,
+   "source": "Player's Handbook (2024), not in SRD 5.2",
+   "srd": false,
+   "area": {
+    "shape": "sphere",
+    "radius_ft": 20
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": false,
+   "damage_types": [
+    "psychic"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "psychic",
+    "animation": "orbit",
+    "color_token": "--fx-psychic",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-fade"
+   },
+   "unsure": ["Non-SRD: verify against the 2024 PHB"]
+  },
+  {
+   "id": "thunderclap",
+   "name": "Thunderclap",
+   "level": 0,
+   "school": "Evocation",
+   "concentration": false,
+   "duration": {
+    "text": "Instantaneous",
+    "kind": "instant",
+    "rounds": 0
+   },
+   "range_ft": "self",
+   "source": "Player's Handbook (2024), not in SRD 5.2",
+   "srd": false,
+   "area": {
+    "shape": "emanation",
+    "radius_ft": 5
+   },
+   "origin": "self",
+   "anchor": "fixed",
+   "lingering": false,
+   "damage_types": [
+    "thunder"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "thunder",
+    "animation": "shockwave",
+    "color_token": "--fx-thunder",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-fade"
+   },
+   "unsure": ["Non-SRD: verify against the 2024 PHB"]
+  },
+  {
+   "id": "thunderwave",
+   "name": "Thunderwave",
+   "level": 1,
+   "school": "Evocation",
+   "concentration": false,
+   "duration": {
+    "text": "Instantaneous",
+    "kind": "instant",
+    "rounds": 0
+   },
+   "range_ft": "self",
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "cube",
+    "size_ft": 15
+   },
+   "origin": "self",
+   "anchor": "fixed",
+   "lingering": false,
+   "damage_types": [
+    "thunder"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "thunder",
+    "animation": "shockwave",
+    "color_token": "--fx-thunder",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-fade"
+   },
+   "unsure": [],
+   "note": "Cube originates from the caster: one face touches the caster's space."
+  },
+  {
+   "id": "tiny-hut",
+   "name": "Tiny Hut",
+   "level": 3,
+   "school": "Evocation",
+   "concentration": false,
+   "duration": {
+    "text": "8 hours",
+    "kind": "hours",
+    "rounds": 4800
+   },
+   "range_ft": "self",
+   "source": "SRD 5.2",
+   "srd": true,
+   "phb_name": "Leomund's Tiny Hut",
+   "area": {
+    "shape": "emanation",
+    "radius_ft": 10
+   },
+   "origin": "self",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "barrier",
+   "blocks_vision": "opaque_one_way",
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "ward",
+    "animation": "orbit-slow",
+    "color_token": "--fx-ward",
+    "render_mode": "occluder",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "Stationary once cast. Opaque from outside, clear from inside."
+  },
+  {
+   "id": "tsunami",
+   "name": "Tsunami",
+   "level": 8,
+   "school": "Conjuration",
+   "concentration": true,
+   "duration": {
+    "text": "up to 6 rounds",
+    "kind": "rounds",
+    "rounds": 6
+   },
+   "range_ft": 5280,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "wall",
+    "length_ft": 300,
+    "height_ft": 300,
+    "thickness_ft": 50
+   },
+   "origin": "point_in_range",
+   "anchor": "drifts",
+   "move": "Moves 50 ft away from the caster each turn; height drops 50 ft per turn",
+   "lingering": true,
+   "damage_types": [
+    "bludgeoning"
+   ],
+   "effect_kind": "barrier",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "physical",
+    "animation": "hatch-slide",
+    "color_token": "--fx-physical",
+    "render_mode": "barrier",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [
+    "Whether a 300-ft-high wall of water blocks sight is not stated; not treated as an occluder."
+   ]
+  },
+  {
+   "id": "vitriolic-sphere",
+   "name": "Vitriolic Sphere",
+   "level": 4,
+   "school": "Evocation",
+   "concentration": false,
+   "duration": {
+    "text": "Instantaneous",
+    "kind": "instant",
+    "rounds": 0
+   },
+   "range_ft": 150,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "sphere",
+    "radius_ft": 20
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": false,
+   "damage_types": [
+    "acid"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "acid",
+    "animation": "seep",
+    "color_token": "--fx-acid",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-fade"
+   },
+   "unsure": [],
+   "note": "Extra acid at the end of the next turn on a failed save: 1-round residue."
+  },
+  {
+   "id": "wall-of-fire",
+   "name": "Wall of Fire",
+   "level": 4,
+   "school": "Evocation",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 minute",
+    "kind": "rounds",
+    "rounds": 10
+   },
+   "range_ft": 120,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "wall",
+    "length_ft": 60,
+    "height_ft": 20,
+    "thickness_ft": 1,
+    "alt": {
+     "shape": "wall_ring",
+     "diameter_ft": 20,
+     "height_ft": 20,
+     "thickness_ft": 1
+    }
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [
+    "fire"
+   ],
+   "effect_kind": "barrier",
+   "blocks_vision": "opaque",
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "fire",
+    "animation": "ripple-out",
+    "color_token": "--fx-fire",
+    "render_mode": "occluder",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "One chosen side burns 10 ft out: draw that side as a damage band."
+  },
+  {
+   "id": "wall-of-force",
+   "name": "Wall of Force",
+   "level": 5,
+   "school": "Evocation",
+   "concentration": true,
+   "duration": {
+    "text": "up to 10 minutes",
+    "kind": "minutes",
+    "rounds": 100
+   },
+   "range_ft": 120,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "wall",
+    "panels": 10,
+    "panel_ft": 10,
+    "thickness_ft": 0.02,
+    "alt": {
+     "shape": "wall_ring",
+     "radius_ft": 10,
+     "enclosesInterior": true,
+     "role": "dome or globe"
+    }
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "barrier",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "force",
+    "animation": "edge-breathe",
+    "color_token": "--fx-force",
+    "render_mode": "barrier",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "Invisible: doesn't block sight. Players see a faint outline only if the GM allows."
+  },
+  {
+   "id": "wall-of-ice",
+   "name": "Wall of Ice",
+   "level": 6,
+   "school": "Evocation",
+   "concentration": true,
+   "duration": {
+    "text": "up to 10 minutes",
+    "kind": "minutes",
+    "rounds": 100
+   },
+   "range_ft": 120,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "wall",
+    "panels": 10,
+    "panel_ft": 10,
+    "thickness_ft": 1,
+    "alt": {
+     "shape": "wall_ring",
+     "radius_ft": 10,
+     "enclosesInterior": true,
+     "role": "dome or globe"
+    }
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [
+    "cold"
+   ],
+   "effect_kind": "barrier",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "cold",
+    "animation": "edge-shimmer",
+    "color_token": "--fx-cold",
+    "render_mode": "barrier",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [
+    "Whether the ice blocks sight is not stated in 2024 text reviewed; default treats it as blocking movement but not sight (GM toggle)."
+   ]
+  },
+  {
+   "id": "wall-of-stone",
+   "name": "Wall of Stone",
+   "level": 5,
+   "school": "Evocation",
+   "concentration": true,
+   "duration": {
+    "text": "up to 10 minutes",
+    "kind": "minutes",
+    "rounds": 100
+   },
+   "range_ft": 120,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "wall",
+    "panels": 10,
+    "panel_ft": 10,
+    "thickness_ft": 0.5
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "barrier",
+   "blocks_vision": "opaque",
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "control",
+    "animation": "hatch-pulse",
+    "color_token": "--fx-control",
+    "render_mode": "occluder",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "Becomes permanent if concentration lasts the full duration."
+  },
+  {
+   "id": "wall-of-thorns",
+   "name": "Wall of Thorns",
+   "level": 6,
+   "school": "Conjuration",
+   "concentration": true,
+   "duration": {
+    "text": "up to 10 minutes",
+    "kind": "minutes",
+    "rounds": 100
+   },
+   "range_ft": 120,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "wall",
+    "length_ft": 60,
+    "height_ft": 10,
+    "thickness_ft": 5,
+    "alt": {
+     "shape": "wall_ring",
+     "diameter_ft": 20,
+     "height_ft": 20,
+     "thickness_ft": 5
+    }
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [
+    "piercing"
+   ],
+   "effect_kind": "barrier",
+   "blocks_vision": "opaque",
+   "light": null,
+   "difficult_terrain": "4x",
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "physical",
+    "animation": "hatch-slide",
+    "color_token": "--fx-physical",
+    "render_mode": "occluder",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": []
+  },
+  {
+   "id": "web",
+   "name": "Web",
+   "level": 2,
+   "school": "Conjuration",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 hour",
+    "kind": "hours",
+    "rounds": 600
+   },
+   "range_ft": 60,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "cube",
+    "size_ft": 20
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "control",
+   "blocks_vision": "lightly_obscured",
+   "light": null,
+   "difficult_terrain": true,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "control",
+    "animation": "hatch-pulse",
+    "color_token": "--fx-control",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": [],
+   "note": "Flammable: 5-ft sections burn away."
+  },
+  {
+   "id": "weird",
+   "name": "Weird",
+   "level": 9,
+   "school": "Illusion",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 minute",
+    "kind": "rounds",
+    "rounds": 10
+   },
+   "range_ft": 120,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "sphere",
+    "radius_ft": 30
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [
+    "psychic"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "psychic",
+    "animation": "orbit",
+    "color_token": "--fx-psychic",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": []
+  },
+  {
+   "id": "wind-wall",
+   "name": "Wind Wall",
+   "level": 3,
+   "school": "Evocation",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 minute",
+    "kind": "rounds",
+    "rounds": 10
+   },
+   "range_ft": 120,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "wall",
+    "length_ft": 50,
+    "height_ft": 15,
+    "thickness_ft": 1
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [
+    "bludgeoning"
+   ],
+   "effect_kind": "barrier",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "control",
+    "animation": "hatch-pulse",
+    "color_token": "--fx-control",
+    "render_mode": "barrier",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": []
+  },
+  {
+   "id": "word-of-radiance",
+   "name": "Word of Radiance",
+   "level": 0,
+   "school": "Evocation",
+   "concentration": false,
+   "duration": {
+    "text": "Instantaneous",
+    "kind": "instant",
+    "rounds": 0
+   },
+   "range_ft": "self",
+   "source": "Player's Handbook (2024), not in SRD 5.2",
+   "srd": false,
+   "area": {
+    "shape": "emanation",
+    "radius_ft": 5
+   },
+   "origin": "self",
+   "anchor": "fixed",
+   "lingering": false,
+   "damage_types": [
+    "radiant"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "radiant",
+    "animation": "glow",
+    "color_token": "--fx-radiant",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-fade"
+   },
+   "unsure": ["Non-SRD: verify against the 2024 PHB"]
+  },
+  {
+   "id": "yolande-s-regal-presence",
+   "name": "Yolande's Regal Presence",
+   "level": 5,
+   "school": "Enchantment",
+   "concentration": true,
+   "duration": {
+    "text": "up to 1 minute",
+    "kind": "rounds",
+    "rounds": 10
+   },
+   "range_ft": "self",
+   "source": "Player's Handbook (2024), not in SRD 5.2",
+   "srd": false,
+   "area": {
+    "shape": "emanation",
+    "radius_ft": 10
+   },
+   "origin": "self",
+   "anchor": "moves_with_caster",
+   "lingering": true,
+   "damage_types": [
+    "psychic"
+   ],
+   "effect_kind": "damage",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "psychic",
+    "animation": "orbit",
+    "color_token": "--fx-psychic",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": ["Non-SRD: verify against the 2024 PHB"]
+  },
+  {
+   "id": "zone-of-truth",
+   "name": "Zone of Truth",
+   "level": 2,
+   "school": "Enchantment",
+   "concentration": false,
+   "duration": {
+    "text": "10 minutes",
+    "kind": "minutes",
+    "rounds": 100
+   },
+   "range_ft": 60,
+   "source": "SRD 5.2",
+   "srd": true,
+   "area": {
+    "shape": "sphere",
+    "radius_ft": 15
+   },
+   "origin": "point_in_range",
+   "anchor": "fixed",
+   "lingering": true,
+   "damage_types": [],
+   "effect_kind": "ward",
+   "blocks_vision": null,
+   "light": null,
+   "difficult_terrain": false,
+   "magicalDarkness": false,
+   "suppressesLight": false,
+   "dispels": [],
+   "dispelledBy": [],
+   "seesMagicalDarkness": null,
+   "effect": {
+    "family": "psychic",
+    "animation": "orbit",
+    "color_token": "--fx-psychic",
+    "render_mode": "area",
+    "visible_to_players_default": true,
+    "phases": "cast-loop"
+   },
+   "unsure": []
+  }
+ ],
+ "excluded": [
+  {
+   "spells": "Light, Continual Flame, Dancing Lights, Produce Flame, Flame Blade, Fire Shield, Shining Smite, Fount of Moonlight",
+   "reason": "Light sources: Table Forge already models these as carried or placed lights."
+  },
+  {
+   "spells": "Minor Illusion, Silent Image, Major Image, Phantasmal Force, Programmed Illusion",
+   "reason": "Illusory objects with a size limit, not an area that affects creatures."
+  },
+  {
+   "spells": "Hallucinatory Terrain, Mirage Arcane",
+   "reason": "Terrain illusions over huge areas; better done as a map or background change."
+  },
+  {
+   "spells": "Creation, Druidcraft, Elementalism, Fabricate, Create or Destroy Water, Purify Food and Drink, Heroes' Feast",
+   "reason": "Object or utility effects measured in cubes, not combat areas."
+  },
+  {
+   "spells": "Disintegrate",
+   "reason": "Single target; the 10-ft cube only applies to objects and force constructs."
+  },
+  {
+   "spells": "Speak with Plants",
+   "reason": "Utility emanation with no effect on the board."
+  },
+  {
+   "spells": "Levitate, Passwall, Stone Shape, Resilient Sphere, Guards and Wards, Magnificent Mansion, Teleportation Circle, Gate, Arcane Gate, Control Weather",
+   "reason": "Single target, structural, portal or out-of-scale effects."
+  },
+  {
+   "spells": "Toll the Dead, Mind Sliver, Steel Wind Strike, Grasping Vine, Cordon of Arrows, Tasha's Bubbling Cauldron",
+   "reason": "Non-SRD 2024 spells with no area of effect."
+  }
+ ]
+}
