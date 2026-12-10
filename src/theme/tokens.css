@@ -1,5 +1,6 @@
 /* TableForge tokens. Apply body.light or body.dark. */
 :root{
+  --black:#000000;
   --font:"Inter",ui-sans-serif,system-ui,sans-serif; --mono:"Geist Mono",ui-monospace,monospace;
   --r-xs:6px; --r-ctl:10px; --r-card:16px; --r-dialog:20px; --r-pill:999px;
   --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:20px; --s6:24px; --s8:32px; --s10:40px;

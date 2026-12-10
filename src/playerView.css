@@ -80,6 +80,7 @@ body.dark .app-player .player-screen { --ov-tv-black: var(--onprimary); }
   left: 0;
   right: 0;
   z-index: 50;
+  pointer-events: none;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -87,6 +88,10 @@ body.dark .app-player .player-screen { --ov-tv-black: var(--onprimary); }
   padding: 16px;
   border: 0;
   background: transparent;
+}
+
+.app-player .player-controls .player-pill {
+  pointer-events: auto;
 }
 
 .app-player .board-title-button {
@@ -180,6 +185,10 @@ body.dark .app-player .player-screen { --ov-tv-black: var(--onprimary); }
   stroke-linecap: var(--ov-wall-cap);
 }
 
+.board-player:not(.board-has-art) .player-wall-halo {
+  display: none;
+}
+
 .board-player .player-wall-halo {
   stroke: var(--ov-wall-halo);
   stroke-opacity: var(--ov-wall-halo-op);
@@ -191,17 +200,42 @@ body.dark .app-player .player-screen { --ov-tv-black: var(--onprimary); }
   stroke-width: calc(var(--ov-wall-w) / var(--zoom, 1));
 }
 
+.board-player .door-icon {
+  --ov-door-thickness: calc(var(--ov-wall-w) / var(--zoom, 1));
+  --ov-door-radius: calc(var(--ov-door-thickness) / 4);
+}
+
+.board-player .door-icon rect {
+  height: var(--ov-door-thickness);
+  y: calc(var(--ov-door-thickness) / -2);
+  rx: var(--ov-door-radius);
+  ry: var(--ov-door-radius);
+  stroke-width: calc(2px / var(--zoom, 1));
+  clip-path: inset(0 round var(--ov-door-radius)) fill-box;
+}
+
+.board-player .door-icon circle {
+  r: var(--ov-door-radius);
+}
+
 /* Tokens: initials inside, the name in a dark pill underneath. */
-.board-player .map-token {
+.board-player .map-token:not(.vehicle-token) {
   overflow: visible;
 }
 
 .board-player .map-token .token-initials {
-  color: var(--ov-token-initials);
   font-size: clamp(10px, calc(var(--token-size, 42px) * 0.34), 22px);
   font-weight: 600;
   line-height: 1;
   pointer-events: none;
+}
+
+.board-player .token-initials-light {
+  color: var(--ov-tv-white);
+}
+
+.board-player .token-initials-dark {
+  color: var(--black);
 }
 
 .board-player .map-token .token-label {

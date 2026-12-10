@@ -2,6 +2,7 @@ import React, { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef
 import { createPortal } from 'react-dom';
 import { Minus, Plus, Scan } from 'lucide-react';
 import { shouldKeepStrokePoint, simplifyStroke, STROKE_SIMPLIFICATION_EPSILON } from '../lib/strokes';
+import { tokenInitials, tokenInitialsTone } from '../lib/playerTokens';
 import { getTokenDragPlacement } from '../lib/tokenDrag';
 import { useDevicePixelRatio } from '../hooks/useDevicePixelRatio';
 import { doorPerception, doorWall, getLightingScene, isPartyViewer, lightingMaskRecipe, tokenAwareness } from '../lib/lighting5e';
@@ -966,7 +967,7 @@ export function BoardCanvas({
       <div className="board-stage" style={{ width: stageWidth, height: stageHeight }}>
         <div
           ref={boardRef}
-          className={`board ${isGm ? 'board-gm' : 'board-player'} active-layer-${activeLayer} ${hexBoard ? 'board-hex-grid' : ''} ${gridVisible ? '' : 'board-grid-hidden'} ${fitToViewport ? 'board-fit' : ''} ${isGm && background.src ? 'board-has-art' : ''}`}
+          className={`board ${isGm ? 'board-gm' : 'board-player'} active-layer-${activeLayer} ${hexBoard ? 'board-hex-grid' : ''} ${gridVisible ? '' : 'board-grid-hidden'} ${fitToViewport ? 'board-fit' : ''} ${background.src ? 'board-has-art' : ''}`}
           style={{
             width,
             height,
@@ -1123,6 +1124,7 @@ export function BoardCanvas({
             const invisibleClass = token.invisible ? 'token-invisible' : '';
             const hasHexFrame = isGm && isHexToken;
             const tokenSelected = isSelected('token', token.id);
+            const initialsTone = view === 'player' && !fullImage && !isVehicle ? tokenInitialsTone(token.color) : null;
             const tokenButton = (
             <button
               key={token.exiting ? `exiting-token-${token.id}` : token.id}
@@ -1169,7 +1171,7 @@ export function BoardCanvas({
                 </>
               ) : fullImage ? <img decoding="async" src={thumbnail || fullImage} onError={fallBackToFullImage} alt="" draggable="false" /> : (
                 <>
-                  {view === 'player' && <span className="token-initials" aria-hidden="true">{tokenInitials(token.label)}</span>}
+                  {view === 'player' && <span className={`token-initials token-initials-${initialsTone}`} aria-hidden="true">{tokenInitials(token.label)}</span>}
                   <span className="token-label">{token.label}</span>
                 </>
               )}
@@ -1504,12 +1506,6 @@ function renderLiveShape(shape, tile, board) {
 
 const importedWallSources = ['dungeon-scrawl', 'inkarnate'];
 
-function tokenInitials(label = '') {
-  const words = String(label).trim().split(/\s+/).filter(Boolean);
-  if (words.length > 1) return (words[0][0] + words[1][0]).toUpperCase();
-  return (words[0] || '').slice(0, 2);
-}
-
 function renderLightingWall(wall, tile, selected = null, isLive = false, selectedOverride = false) {
   const points = wallEndpoints(wall, tile);
   const isSelected = selectedOverride || (selected?.type === 'wall' && selected.id === wall.id);
@@ -1523,7 +1519,7 @@ function renderLightingWall(wall, tile, selected = null, isLive = false, selecte
   );
 }
 
-// Player walls: a contrasting halo underneath every ink line, both kept at a
+// Player walls: a contrasting halo underneath ink on map art, both kept at a
 // constant screen width by dividing by --zoom in CSS. Imported walls are already
 // drawn in the map art, so only hand-drawn walls are shown.
 function renderPlayerWalls(walls, tile) {
@@ -1567,8 +1563,8 @@ function renderDoor(door, tile, view, isSelected = false, motion = {}, keyOverri
         </>
       ) : (
         <>
-          <rect x={-doorWidth / 2} y="-5" width={doorWidth} height="10" rx="3" />
-          <circle cx={doorWidth / 2 - 5} cy="0" r="2.2" />
+          <rect x={-doorWidth / 2} width={doorWidth} />
+          <circle cx={doorWidth / 2 - 5} cy="0" />
         </>
       )}
     </g>
