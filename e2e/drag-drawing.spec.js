@@ -3,7 +3,9 @@ import { makeProject } from '../src/lib/board.js';
 
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mP8z8BQz0AEYBxVSF+FABJADveWkH6oAAAAAElFTkSuQmCC';
 
-async function setup({ page, request }, name, configure = () => {}) {
+async function setup({ page, request }, baseName, configure = () => {}) {
+  // Campaign names are unique on the server, so a repeated or retried test gets its own campaign.
+  const name = `${baseName} ${crypto.randomUUID().slice(0, 8)}`;
   const project = makeProject(name);
   const initial = project.state.boards[0];
   configure(initial);

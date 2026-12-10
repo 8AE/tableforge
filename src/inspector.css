@@ -327,12 +327,7 @@ body.dark .tok-dark-text .tok-face { color: var(--tok-inner); }
   color: var(--ink3-fill);
 }
 
-/* Rows scrolled out of view skip paint. Every board change (each token drag
-   frame, for example) re-layerizes the whole page, and with hundreds of
-   painted rows that work dominated drag frames on slow CPUs. */
 .lrow {
-  content-visibility: auto;
-  contain-intrinsic-size: auto 40px;
   position: relative;
   display: flex;
   align-items: center;

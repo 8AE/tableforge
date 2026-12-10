@@ -157,10 +157,6 @@ label {
   font-variant-numeric: tabular-nums;
 }
 
-.file-button input {
-  display: none;
-}
-
 .command {
   width: 100%;
 }
@@ -176,12 +172,6 @@ label {
   margin-bottom: 10px;
   color: var(--ink);
   font-size: 13px;
-}
-
-.library-list {
-  display: grid;
-  gap: 10px;
-  margin-top: 12px;
 }
 
 .library-overlay {
@@ -216,221 +206,16 @@ label {
   gap: 16px;
 }
 
-.library-modal-header strong,
-.library-grid-token strong,
-.library-empty strong {
+.library-modal-header strong {
   display: block;
   color: var(--ink);
 }
 
-.library-modal-header span,
-.library-grid-token span,
-.library-empty span {
+.library-modal-header span {
   display: block;
   color: var(--ink3);
   font-size: 12px;
   margin-top: 2px;
-}
-
-.library-modal-tools {
-  display: grid;
-  grid-template-columns: minmax(210px, 260px) 1fr;
-  gap: 12px;
-  align-items: start;
-}
-
-.library-grid {
-  min-height: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
-  gap: 12px;
-  overflow: auto;
-  padding-right: 4px;
-}
-
-.token-library-modal {
-  grid-template-rows: auto auto minmax(0, 1fr);
-}
-
-.token-library-modal .library-modal-header {
-  flex-wrap: wrap;
-}
-
-.token-library-modal .library-modal-header > div:first-child {
-  flex: 1 1 220px;
-}
-
-.library-tabs {
-  display: inline-flex;
-  flex: 0 0 auto;
-  gap: 2px;
-}
-
-.token-library-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.token-search {
-  flex: 1;
-}
-
-.save-selected-button {
-  width: auto;
-  flex: 0 0 auto;
-}
-
-.token-table-wrap {
-  min-height: 0;
-  overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-
-.token-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 13px;
-}
-
-.token-table th {
-  position: sticky;
-  top: 0;
-  z-index: 2;
-  color: var(--ink3);
-  text-align: left;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  font-size: 11px;
-  background: var(--surface);
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--border);
-}
-
-.token-table td {
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border);
-  color: var(--ink3-fill);
-  vertical-align: middle;
-}
-
-.token-table tbody tr:hover {
-  background: var(--hover);
-}
-
-.token-table .token-table-actions-head {
-  text-align: right;
-}
-
-.token-cell {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 220px;
-}
-
-.token-cell strong {
-  display: block;
-  color: var(--ink);
-}
-
-.token-cell span {
-  display: block;
-  color: var(--ink3);
-  font-size: 12px;
-  margin-top: 1px;
-}
-
-.token-table-actions {
-  display: flex;
-  gap: 6px;
-  justify-content: flex-end;
-}
-
-.token-table-actions .command {
-  width: auto;
-}
-
-.monster-search {
-  min-height: 0;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-  gap: 12px;
-}
-
-.monster-search-controls {
-  display: grid;
-  gap: 10px;
-}
-
-.source-toggle {
-  display: inline-flex;
-  width: fit-content;
-  gap: 2px;
-}
-
-.base-url-field {
-  max-width: 420px;
-}
-
-.monster-search-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  align-items: end;
-}
-
-.creature-url-field {
-  flex: 1 1 280px;
-  min-width: 0;
-}
-
-.monster-search-row > label {
-  margin-bottom: 0;
-}
-
-.new-token-import {
-  padding-bottom: 12px;
-  border-bottom: 1px solid var(--border);
-}
-
-.monster-search-row .command {
-  width: auto;
-  flex: 0 0 auto;
-  padding: 8px 16px;
-}
-
-.popup-modal {
-  width: min(460px, 100%);
-  max-height: min(760px, calc(100vh - 48px));
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  gap: 14px;
-  overflow: hidden;
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
-  background: var(--surface);
-  box-shadow: var(--shadow-lg);
-  padding: 16px;
-}
-
-.popup-modal-body {
-  min-height: 0;
-  overflow: auto;
-  display: grid;
-  gap: 10px;
-  padding-right: 4px;
-}
-
-.popup-modal-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-
-.token-edit-overlay {
-  z-index: 80;
 }
 
 .token-prompt {
@@ -445,15 +230,6 @@ label {
   font-size: 10px;
   font-weight: 800;
   padding: 7px 12px 3px;
-}
-
-.bestiary-search {
-  display: grid;
-  gap: 10px;
-  padding: 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
 }
 
 .map-import {
@@ -755,14 +531,6 @@ label {
   background: var(--sunken);
 }
 
-.bestiary-results {
-  display: grid;
-  gap: 8px;
-  max-height: 220px;
-  overflow: auto;
-}
-
-.bestiary-result,
 .map-result {
   display: grid;
   grid-template-columns: 1fr 80px;
@@ -770,20 +538,16 @@ label {
   align-items: center;
 }
 
-.bestiary-result strong,
-.bestiary-result span,
 .map-result strong,
 .map-result span {
   display: block;
 }
 
-.bestiary-result strong,
 .map-result strong {
   color: var(--ink);
   font-size: 13px;
 }
 
-.bestiary-result span,
 .map-result span {
   color: var(--ink3);
   font-size: 12px;
@@ -796,110 +560,9 @@ label {
   overflow: auto;
 }
 
-.library-token-card {
-  display: grid;
-  gap: 10px;
-  padding: 10px;
-  min-width: 0;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--surface);
-}
-
-.library-grid-token {
-  display: grid;
-  grid-template-columns: 86px minmax(0, 1fr);
-  gap: 12px;
-  align-items: center;
-  min-width: 0;
-}
-
-.library-grid-token > div {
-  min-width: 0;
-}
-
-.library-grid-token strong,
-.library-grid-token span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.library-card-actions {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.library-card-actions .command {
-  min-width: 0;
-  padding: 8px 6px;
-  white-space: nowrap;
-}
-
-.library-token-editor {
-  display: grid;
-  gap: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
-}
-
 .vehicle-editor {
   display: grid;
   gap: 8px;
-}
-
-.library-empty {
-  min-height: 180px;
-  display: grid;
-  place-content: center;
-  gap: 6px;
-  text-align: center;
-  border: 1px dashed var(--border-strong);
-  border-radius: 8px;
-  padding: 20px;
-}
-
-.library-token-header {
-  display: grid;
-  grid-template-columns: 42px 1fr;
-  gap: 10px;
-  align-items: center;
-}
-
-.library-token-preview {
-  width: 42px;
-  height: 42px;
-  display: grid;
-  place-items: center;
-  justify-self: center;
-  overflow: hidden;
-  border: 1px solid var(--border-strong);
-  border-radius: 50%;
-  /* Token preview glyphs sit on user and monster-type colors. */
-  color: #08111f;
-  font-size: 12px;
-  font-weight: 850;
-  line-height: 1;
-  text-transform: uppercase;
-}
-
-.library-token-preview.has-image {
-  border-radius: 5px;
-}
-
-.library-token-preview.large {
-  width: 86px;
-  height: 86px;
-  font-size: 20px;
-}
-
-.library-token-preview img {
-  width: 100%;
-  height: 100%;
-  display: block;
-  object-fit: contain;
-  background: var(--sunken);
 }
 
 .workspace,
@@ -1549,13 +1212,31 @@ details:not([open]) > .project-sidebar-menu { display: none; }
 .lighting-wall line,
 .live-light-wall line {
   stroke: var(--ov-wall);
-  stroke-width: var(--ov-wall-w);
+  /* Zoom is a CSS transform on .board, which vector-effect can't undo, so GM
+     walls divide by --zoom to stay --ov-wall-w on screen. The player board sets
+     no --zoom and keeps its values. */
+  stroke-width: calc(var(--ov-wall-w) / var(--zoom, 1));
   stroke-linecap: var(--ov-wall-cap);
 }
 
 .lighting-wall circle,
 .live-light-wall circle {
   fill: var(--ov-wall);
+}
+
+/* Over map art the GM walls get a halo under the ink so they read on any
+   artwork. Plain boards have no halo. */
+.lighting-wall .wall-halo,
+.live-light-wall .wall-halo {
+  display: none;
+}
+
+.board-has-art :is(.lighting-wall, .live-light-wall) .wall-halo {
+  display: inline;
+  stroke: var(--ov-wall-halo);
+  stroke-opacity: var(--ov-wall-halo-op);
+  stroke-width: calc(var(--ov-wall-halo-w) / var(--zoom, 1));
+  stroke-dasharray: none;
 }
 
 .live-light-wall {
@@ -2592,6 +2273,9 @@ details:not([open]) > .project-sidebar-menu { display: none; }
   --ov-wall: var(--wall);
   --ov-wall-w: 4px;
   --ov-wall-cap: square;
+  --ov-wall-halo: var(--surface);
+  --ov-wall-halo-w: 6px;
+  --ov-wall-halo-op: 0.85;
   --ov-door: var(--door);
   --ov-fog: var(--fog);
   --ov-fog-op: var(--fog-op);
@@ -2635,14 +2319,10 @@ details:not([open]) > .project-sidebar-menu { display: none; }
   vector-effect: non-scaling-stroke;
 }
 
-.board-gm .lighting-wall:not(.selected-lighting-wall) circle {
-  display: none;
-}
-
 .board-gm .door-leaf,
 .board-gm .door-jamb {
   stroke: var(--ov-door);
-  stroke-width: var(--ov-wall-w);
+  stroke-width: calc(var(--ov-wall-w) / var(--zoom, 1));
   stroke-linecap: round;
 }
 
