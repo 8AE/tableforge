@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { makeProject } from '../src/lib/board.js';
 
-test('GM overlays follow theme changes and player rendering keeps its existing styles', async ({ page, context, request }) => {
+test('GM overlays follow theme changes and the player view uses its TV mapping', async ({ page, context, request }) => {
   const project = makeProject('Board overlays');
   const board = project.state.boards[0];
   board.lighting = {
@@ -92,12 +92,12 @@ test('GM overlays follow theme changes and player rendering keeps its existing s
     try {
       await player.goto('/?view=player');
       const playerMap = player.locator('.board-player');
-      await expect(playerMap).toHaveCSS('background-color', 'rgb(29, 35, 48)');
+      // The player view is the table TV: theme floor, door token, grid at 25% of the ink.
+      await expect(playerMap).toHaveCSS('background-color', 'rgb(236, 230, 218)');
       await expect(playerMap.locator('.lighting-wall')).toHaveCount(0);
-      await expect(playerMap.locator('.door-icon rect')).toHaveCSS('fill', 'rgba(223, 93, 82, 0.92)');
-      const gridStops = 'rgba(245, 243, 237, 0.2) 1px, rgba(0, 0, 0, 0) 1px';
-      expect(await playerMap.evaluate((element) => getComputedStyle(element, '::after').backgroundImage))
-        .toBe(`linear-gradient(${gridStops}), linear-gradient(90deg, ${gridStops})`);
+      await expect(playerMap.locator('.door-icon rect')).toHaveCSS('fill', 'rgb(138, 90, 43)');
+      const gridImage = await playerMap.evaluate((element) => getComputedStyle(element, '::after').backgroundImage);
+      expect(gridImage).toMatch(/^linear-gradient\(.*0\.25.*1px.*\), linear-gradient\(90deg, .*0\.25.*1px/);
     } finally {
       await player.close();
     }

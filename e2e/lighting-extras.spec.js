@@ -42,7 +42,8 @@ function stableCells(board, player = '') {
   const normalized = normalizeBoard(board);
   const scene = getLightingScene(normalized, TILE, player);
   const level = (cx, cy) => partyPerceptionAt({ x: cx * TILE, y: cy * TILE }, scene);
-  const occupied = new Set(normalized.tokens.map((t) => `${t.x},${t.y}`));
+  // The name pill sits in the cell under each token on the player screen.
+  const occupied = new Set(normalized.tokens.flatMap((t) => [`${t.x},${t.y}`, `${t.x},${t.y + 1}`]));
   const cells = [];
   for (let x = 0; x < normalized.columns; x += 1) {
     for (let y = 0; y < normalized.rows; y += 1) {

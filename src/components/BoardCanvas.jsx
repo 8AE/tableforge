@@ -2,6 +2,7 @@ import React, { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef
 import { createPortal } from 'react-dom';
 import { Minus, Plus, Scan } from 'lucide-react';
 import { shouldKeepStrokePoint, simplifyStroke, STROKE_SIMPLIFICATION_EPSILON } from '../lib/strokes';
+import { tokenInitials, tokenInitialsTone } from '../lib/playerTokens';
 import { getTokenDragPlacement } from '../lib/tokenDrag';
 import { useDevicePixelRatio } from '../hooks/useDevicePixelRatio';
 import { doorPerception, doorWall, getLightingScene, isPartyViewer, lightingMaskRecipe, tokenAwareness } from '../lib/lighting5e';
@@ -17,7 +18,6 @@ import {
   isHexBoard,
   normalizeBackground,
   defaultGridAppearance,
-  legacyDefaultGridColor,
   normalizeGrid,
   offsetEntity,
   offsetDrawing,
@@ -112,13 +112,11 @@ export function BoardCanvas({
   const grid = normalizeGrid(board.grid);
   const gridVisible = view === 'dm' ? grid.visibleToDm : grid.visibleToPlayers;
   const isGm = view === 'dm';
-  const playerGridColor = grid.color || legacyDefaultGridColor;
-  const gridRgb = isGm ? null : [1, 3, 5].map((offset) => parseInt(playerGridColor.slice(offset, offset + 2), 16)).join(', ');
   const gridGeometry = useMemo(() => gridVisible ? renderBoardGrid(board, isGm) : null,
     [gridVisible, isGm, board.columns, board.rows, board.tileSize, grid.mode]);
   const scale = zoom;
-  // GM walls, halos and doors divide their stroke by --zoom to stay a constant
-  // width on screen. --zoom inherits through the whole board, so changing it
+  // GM and TV overlays divide their dimensions by --zoom to stay constant on
+  // screen. --zoom inherits through the whole board, so changing it
   // restyles thousands of nodes: it follows the zoom only once a wheel or pinch
   // gesture has settled, and during the gesture strokes scale with the board.
   const setZoom = (value, deferStrokeZoom = false) => {
@@ -991,16 +989,15 @@ export function BoardCanvas({
       <div className="board-stage" style={{ width: stageWidth, height: stageHeight }}>
         <div
           ref={boardRef}
-          className={`board ${isGm ? 'board-gm' : 'board-player'} active-layer-${activeLayer} ${hexBoard ? 'board-hex-grid' : ''} ${gridVisible ? '' : 'board-grid-hidden'} ${fitToViewport ? 'board-fit' : ''} ${isGm && background.src ? 'board-has-art' : ''}`}
+          className={`board ${isGm ? 'board-gm' : 'board-player'} active-layer-${activeLayer} ${hexBoard ? 'board-hex-grid' : ''} ${gridVisible ? '' : 'board-grid-hidden'} ${fitToViewport ? 'board-fit' : ''} ${background.src ? 'board-has-art' : ''}`}
           style={{
             width,
             height,
             '--tile': `${tile}px`,
-            // GM overlays divide by strokeZoom to keep strokes a constant width on screen
-            // once any wheel or pinch zoom has settled.
-            '--zoom': isGm ? strokeZoom : undefined,
-            '--authored-grid-color': isGm && grid.color ? grid.color : undefined,
-            '--grid-rgb': gridRgb,
+            // Overlays divide by --zoom (the settled stroke zoom) to keep strokes
+            // constant on screen on the GM board and the TV.
+            '--zoom': strokeZoom,
+            '--authored-grid-color': grid.color || undefined,
             '--lighting-darkness': isGm ? undefined : lighting.darkness,
             '--authored-grid-width': !isGm || grid.thickness !== defaultGridAppearance.thickness ? `${grid.thickness}px` : undefined,
             transform: `translate(${rotationOffset.x}px, ${rotationOffset.y}px) rotate(${normalizedRotation}deg) scale(${scale})`,
@@ -1086,7 +1083,8 @@ export function BoardCanvas({
             {liveShape && renderLiveShape(liveShape, tile, board)}
             {isGm && <React.Fragment key={lightingKey}>{lightingOverlay}</React.Fragment>}
             {lightMarkers}
-            {view === 'dm' && displayWalls.filter((wall) => !['dungeon-scrawl', 'inkarnate'].includes(wall.source) || activeLayer === 'walls' || isSelected('wall', wall.id)).map((wall) => renderDraggedGroupItem('wall', wall, renderLightingWall(wall, tile, selected, false, isSelected('wall', wall.id), Boolean(background.src))))}
+            {view === 'dm' && displayWalls.filter((wall) => !importedWallSources.includes(wall.source) || activeLayer === 'walls' || isSelected('wall', wall.id)).map((wall) => renderDraggedGroupItem('wall', wall, renderLightingWall(wall, tile, selected, false, isSelected('wall', wall.id), Boolean(background.src))))}
+            {!isGm && renderPlayerWalls(lighting.walls, tile)}
             {displayDoors.map((door) => renderDraggedGroupItem('door', door, renderDoor(door, tile, view, isSelected('door', door.id), strokeZoom, boardObjectMotion.doors[door.id])))}
             {boardObjectMotion.exiting.doors.map((door) => renderDoor(door, tile, view, false, strokeZoom, { className: 'player-object-exit player-door-motion' }, `exiting-door-${door.id}`))}
             {view === 'player' && board.liveMeasurement && renderLiveShape({ type: 'ruler', ...board.liveMeasurement }, tile, board)}
@@ -1149,6 +1147,7 @@ export function BoardCanvas({
             const invisibleClass = token.invisible ? 'token-invisible' : '';
             const hasHexFrame = isGm && isHexToken;
             const tokenSelected = isSelected('token', token.id);
+            const initialsTone = view === 'player' && !fullImage && !isVehicle ? tokenInitialsTone(token.color) : null;
             const tokenButton = (
             <button
               key={token.exiting ? `exiting-token-${token.id}` : token.id}
@@ -1193,7 +1192,12 @@ export function BoardCanvas({
                     {view === 'dm' && <span className="vehicle-token-grid" />}
                   </span>
                 </>
-              ) : fullImage ? <img decoding="async" src={thumbnail || fullImage} onError={fallBackToFullImage} alt="" draggable="false" /> : <span className="token-label">{token.label}</span>}
+              ) : fullImage ? <img decoding="async" src={thumbnail || fullImage} onError={fallBackToFullImage} alt="" draggable="false" /> : (
+                <>
+                  {view === 'player' && <span className={`token-initials token-initials-${initialsTone}`} aria-hidden="true">{tokenInitials(token.label)}</span>}
+                  <span className="token-label">{token.label}</span>
+                </>
+              )}
             </button>
             );
             if (!hasHexFrame) return tokenButton;
@@ -1523,6 +1527,8 @@ function renderLiveShape(shape, tile, board) {
   }, tile, board);
 }
 
+const importedWallSources = ['dungeon-scrawl', 'inkarnate'];
+
 // GM boards draw only what shows: the halo only over map art, and the endpoint
 // handles only on the selected or live wall. Fewer nodes keep zoom restyles cheap.
 function renderLightingWall(wall, tile, selected = null, isLive = false, selectedOverride = false, halo = false) {
@@ -1538,6 +1544,20 @@ function renderLightingWall(wall, tile, selected = null, isLive = false, selecte
           <circle cx={points.x2} cy={points.y2} r="5" />
         </>
       )}
+    </g>
+  );
+}
+
+// Player walls: a contrasting halo underneath ink on map art, both kept at a
+// constant screen width by dividing by --zoom in CSS. Imported walls are already
+// drawn in the map art, so only hand-drawn walls are shown.
+function renderPlayerWalls(walls, tile) {
+  const shown = walls.filter((wall) => !importedWallSources.includes(wall.source)).map((wall) => ({ id: wall.id, ...wallEndpoints(wall, tile) }));
+  if (!shown.length) return null;
+  return (
+    <g className="player-walls" aria-hidden="true">
+      {shown.map((wall) => <line key={'halo-' + wall.id} className="player-wall-halo" x1={wall.x1} y1={wall.y1} x2={wall.x2} y2={wall.y2} />)}
+      {shown.map((wall) => <line key={'wall-' + wall.id} className="player-wall-line" x1={wall.x1} y1={wall.y1} x2={wall.x2} y2={wall.y2} />)}
     </g>
   );
 }
@@ -1574,8 +1594,8 @@ function renderDoor(door, tile, view, isSelected, strokeZoom, motion = {}, keyOv
         </>
       ) : (
         <>
-          <rect x={-doorWidth / 2} y="-5" width={doorWidth} height="10" rx="3" />
-          <circle cx={doorWidth / 2 - 5} cy="0" r="2.2" />
+          <rect x={-doorWidth / 2} width={doorWidth} />
+          <circle cx={doorWidth / 2 - 5} cy="0" />
         </>
       )}
     </g>

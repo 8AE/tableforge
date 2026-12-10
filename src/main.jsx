@@ -12,6 +12,7 @@ import './dialog.css';
 import './launcher.css';
 import './mapImport.css';
 import './tokenLibrary.css';
+import './playerView.css';
 
 initializeTheme();
 

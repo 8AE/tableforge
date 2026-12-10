@@ -72,19 +72,6 @@ a:focus-visible {
   background: var(--focus);
 }
 
-.player-controls strong {
-  display: block;
-  font-size: 18px;
-  line-height: 1.2;
-}
-
-.player-controls .board-title-button > span {
-  display: block;
-  color: var(--ink3);
-  font-size: 13px;
-  margin-top: 2px;
-}
-
 label {
   display: grid;
   gap: 6px;
@@ -932,18 +919,6 @@ details:not([open]) > .project-sidebar-menu { display: none; }
   overflow: clip;
 }
 
-.board-player {
-  background-image:
-    linear-gradient(var(--ov-grid-base) var(--ov-grid-w), transparent var(--ov-grid-w)),
-    linear-gradient(90deg, var(--ov-grid-base) var(--ov-grid-w), transparent var(--ov-grid-w));
-  background-size: var(--tile) var(--tile);
-}
-
-.board.board-hex-grid {
-  background-image: none;
-  background-size: auto;
-}
-
 .board-background {
   position: absolute;
   z-index: 0;
@@ -981,7 +956,6 @@ details:not([open]) > .project-sidebar-menu { display: none; }
   background-image: none;
 }
 
-.board.board-grid-hidden,
 .board.board-grid-hidden::after {
   background-image: none;
 }
@@ -992,7 +966,7 @@ details:not([open]) > .project-sidebar-menu { display: none; }
 
 .hex-grid-cell {
   fill: transparent;
-  stroke: var(--ov-grid-hex, var(--ov-grid));
+  stroke: var(--ov-grid);
   stroke-width: var(--ov-grid-w);
   vector-effect: non-scaling-stroke;
 }
@@ -1112,7 +1086,7 @@ details:not([open]) > .project-sidebar-menu { display: none; }
   stroke: var(--ov-wall);
   /* Zoom is a CSS transform on .board, which vector-effect can't undo, so GM
      walls divide by --zoom to stay --ov-wall-w on screen. The player board sets
-     no --zoom and keeps its values. */
+     --zoom too, so the TV walls stay constant as well. */
   stroke-width: calc(var(--ov-wall-w) / var(--zoom, 1));
   stroke-linecap: var(--ov-wall-cap);
 }
@@ -1161,7 +1135,6 @@ details:not([open]) > .project-sidebar-menu { display: none; }
 
 .board-player .door-icon rect {
   stroke: var(--ov-door-edge);
-  stroke-width: 2;
 }
 
 .board-player .door-icon circle {
@@ -1466,66 +1439,6 @@ details:not([open]) > .project-sidebar-menu { display: none; }
   animation: player-svg-exit 300ms ease both;
 }
 
-.top-hover-zone {
-  display: none;
-}
-
-.app-player .player-controls {
-  padding: 10px 18px;
-  gap: 10px 16px;
-  min-height: 64px;
-  position: relative;
-  flex: 0 0 auto;
-  flex-wrap: wrap;
-  z-index: 5;
-  background: var(--bg);
-  transition: transform 180ms ease, opacity 180ms ease;
-}
-
-.app-player .board {
-  min-width: 0;
-  min-height: 0;
-  margin: 0;
-  transform-origin: top left;
-}
-
-.app-player .board-stage {
-  overflow: clip;
-}
-
-.app-player .board-shell-fit {
-  display: block;
-  place-items: normal;
-  overflow: auto;
-}
-
-.app-player .player-screen {
-  height: 100dvh;
-  min-height: 0;
-}
-
-.app-player .board-shell {
-  touch-action: none;
-}
-
-.app-player .board-title-button {
-  display: block;
-  min-width: 0;
-  max-width: 100%;
-}
-
-.app-player .top-actions {
-  max-width: 100%;
-  min-width: 0;
-}
-
-.app-player .board-title-button strong,
-.app-player .board-title-button > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 @keyframes player-token-enter {
   0% {
     opacity: 0;
@@ -1725,35 +1638,6 @@ details:not([open]) > .project-sidebar-menu { display: none; }
   font-size: 11px;
 }
 
-.app-player .fullscreen-active .player-controls {
-  position: fixed;
-  left: 0;
-  right: 0;
-  top: 0;
-  z-index: 50;
-  opacity: 0;
-  transform: translateY(-100%);
-  pointer-events: none;
-}
-
-.app-player .fullscreen-active .player-controls:hover,
-.app-player .fullscreen-active .player-controls:focus-within,
-.app-player .fullscreen-active .top-hover-zone:hover + .player-controls {
-  opacity: 1;
-  transform: translateY(0);
-  pointer-events: auto;
-}
-
-.app-player .fullscreen-active .top-hover-zone {
-  display: block;
-  position: fixed;
-  left: 0;
-  right: 0;
-  top: 0;
-  height: 24px;
-  z-index: 6;
-}
-
 @media (max-width: 900px) {
   body {
     overflow: auto;
@@ -1843,24 +1727,6 @@ details:not([open]) > .project-sidebar-menu { display: none; }
 .token-lighting-fields { display: grid; gap: 8px; }
 .token-light-readout { margin: 0; }
 .link-button { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; }
-
-/* Per-player vision: which player's eyes this screen uses. */
-.player-vision-picker {
-  position: fixed;
-  left: 50%;
-  bottom: 14px;
-  transform: translateX(-50%);
-  z-index: 40;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  color: var(--ink);
-  font-size: 13px;
-}
 
 /* Desktop update notice (shown only inside the desktop app) */
 .update-notice {
@@ -1961,24 +1827,41 @@ details:not([open]) > .project-sidebar-menu { display: none; }
   --ov-token-shadow: 0 0 0 1.5px var(--ov-tok-inner), 0 0 0 3.5px var(--ov-tok-outer);
 }
 
+/* Player view (the table TV). Unseen areas are black; walls, grid and pills follow the OS theme. */
 .board.board-player {
-  --ov-floor: #1d2330;
-  --ov-grid-base: rgba(var(--grid-rgb), 0.18);
-  --ov-grid: rgba(var(--grid-rgb), 0.2);
-  --ov-grid-hex: rgba(var(--grid-rgb), 0.28);
+  --ov-floor: var(--floor);
+  --ov-grid: color-mix(in srgb, var(--authored-grid-color, var(--ink)) 25%, transparent);
   --ov-grid-w: var(--authored-grid-width);
-  --ov-door: rgba(223, 93, 82, 0.92);
-  --ov-door-edge: rgba(255, 255, 255, 0.85);
-  --ov-door-knob: rgba(8, 17, 31, 0.92);
-  --ov-door-shadow: drop-shadow(0 2px 7px rgba(0, 0, 0, 0.45));
-  --ov-door-open: rgba(54, 211, 153, 0.86);
+  --ov-wall: var(--wall);
+  --ov-wall-w: 6px;
+  /* Total halo width under the 6px wall: 1.5px each side, the GM halo scaled up. */
+  --ov-wall-halo: var(--surface);
+  --ov-wall-halo-w: 9px;
+  --ov-wall-halo-op: 0.85;
+  --ov-wall-cap: square;
+  --ov-door: var(--door);
+  --ov-door-edge: var(--ov-tv-white);
+  --ov-door-knob: var(--ov-tv-black);
+  --ov-door-shadow: none;
+  --ov-door-open: var(--accent);
   --ov-door-open-op: 0.68;
-  --ov-fog: #000;
+  --ov-fog: var(--ov-tv-black);
   --ov-fog-op: var(--lighting-darkness);
-  --ov-token-border: 2px solid rgba(255, 255, 255, 0.74);
-  --ov-token-shadow: inset 0 -10px 22px rgba(0, 0, 0, 0.22), 0 8px 20px rgba(0, 0, 0, 0.3);
-  --ov-token-label: #08111f;
-  --ov-token-label-bg: rgba(255, 255, 255, 0.72);
+  --ov-token-border: 0;
+  --ov-token-shadow: 0 0 0 1.5px var(--ov-tv-black), 0 0 0 3.5px var(--ov-tv-white);
+  --ov-token-label: var(--ov-tv-white);
+  --ov-token-label-bg: color-mix(in srgb, var(--ov-tv-black) 86%, transparent);
+  --ov-token-label-edge: color-mix(in srgb, var(--ov-tv-white) 14%, transparent);
+}
+
+body.light .board.board-player {
+  --ov-tv-black: var(--ink);
+  --ov-tv-white: var(--tok-inner);
+}
+
+body.dark .board.board-player {
+  --ov-tv-black: var(--onprimary);
+  --ov-tv-white: var(--primary);
 }
 
 .board-gm .square-grid-lines,
