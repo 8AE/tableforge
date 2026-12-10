@@ -277,7 +277,8 @@ test('with many projects the launcher scrolls to New project and the footer at 1
   await page.setViewportSize({ width: 1440, height: 900 });
   await openLauncher(page);
   const launcher = page.locator('.project-launcher');
-  expect(await launcher.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
+  await expect(page.getByRole('button', { name: added[9].name, exact: true })).toBeAttached();
+  await expect.poll(() => launcher.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
   const field = page.getByLabel('New project');
   await field.scrollIntoViewIfNeeded();
   await expect(field).toBeInViewport();
@@ -304,10 +305,14 @@ test('the update toast leaves the New project field clear at 1440 × 900', async
   const toast = page.locator('.update-notice');
   await expect(toast).toBeVisible();
   const field = page.getByLabel('New project');
-  await field.scrollIntoViewIfNeeded();
-  const [a, b] = [await toast.boundingBox(), await field.boundingBox()];
-  const overlaps = a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-  expect(overlaps).toBe(false);
+  const overlaps = async () => {
+    const [a, b] = [await toast.boundingBox(), await field.boundingBox()];
+    return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  };
+  // However many projects the list holds, scrolled to the end the field clears the card.
+  await page.locator('.project-launcher').evaluate((node) => { node.scrollTop = node.scrollHeight; });
+  await expect(field).toBeInViewport();
+  expect(await overlaps()).toBe(false);
 });
 
 test('the empty launcher offers one black primary that creates a campaign', async ({ page, request }) => {
