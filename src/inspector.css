@@ -133,15 +133,6 @@
   outline-offset: 2px;
 }
 
-.inspector-section-body .asset-picker summary.btn {
-  list-style: none;
-  width: fit-content;
-}
-
-.inspector-section-body .asset-picker summary.btn::-webkit-details-marker {
-  display: none;
-}
-
 .inspector-token {
   padding: 16px 20px;
 }
@@ -197,7 +188,7 @@
   line-height: 16px;
 }
 
-.inspector-color.field input {
+.inspector-color.field input[type="color"] {
   height: 18px;
   width: 18px;
   flex: none;

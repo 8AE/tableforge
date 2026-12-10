@@ -18,6 +18,7 @@ import {
   normalizeAmbient,
   tokenIllumination,
 } from '../lib/lighting5e';
+import { Plus } from 'lucide-react';
 import { shouldExplainLegacyVision, uid } from '../lib/board';
 
 const feetValue = (value) => Math.max(0, Math.min(1000, Math.round(Number(value) || 0)));
@@ -134,17 +135,20 @@ export function LightSourcesFields({ board, onChange }) {
   });
   return (
     <>
-      <div className="shortcut-row">
-        <button className="command btn btn-secondary" title="Place a light source in the middle of the board" onClick={() => add('light')}>Add light</button>
-        <button className="command btn btn-secondary" title="Place a 15 ft sphere of magical darkness (the Darkness spell)" onClick={() => add('darkness')}>Add magical darkness</button>
+      <div className="inspector-button-row">
+        <button type="button" className="btn btn-secondary btn-sm" title="Place a light source in the middle of the board" onClick={() => add('light')}><Plus size={14} aria-hidden="true" />Add light</button>
+        <button type="button" className="btn btn-secondary btn-sm" title="Place a 15 ft sphere of magical darkness (the Darkness spell)" onClick={() => add('darkness')}><Plus size={14} aria-hidden="true" />Add magical darkness</button>
       </div>
       {!lights.length && <p className="empty-note">No placed lights. Token lights are set on each token.</p>}
       {lights.map((light) => {
         const isDarkness = light.kind === 'darkness';
         const dimFeet = Math.max(0, (light.radiusFeet || 0) - (light.brightFeet || 0));
         return (
-          <div className="lighting-source" key={light.id}>
-            <label className="check-row"><input className="checkbox" type="checkbox" checked={light.visible !== false} onChange={(event) => update(light.id, { visible: event.target.checked })} />{light.name}</label>
+          <div className="light-source-card" key={light.id}>
+            <div className="light-source-header">
+              <label className="check-row"><input className="checkbox" type="checkbox" checked={light.visible !== false} onChange={(event) => update(light.id, { visible: event.target.checked })} />{light.name}</label>
+              <button type="button" className="btn btn-danger btn-sm" title="Remove this light source" onClick={() => onChange({ lights: lights.filter((item) => item.id !== light.id) })}>Remove</button>
+            </div>
             {isDarkness ? (
               <div className="split">
                 <FeetInput label="Radius (ft)" title="Magical darkness: no light illuminates it and darkvision can't see through it" value={light.radiusFeet} onChange={(radiusFeet) => update(light.id, { radiusFeet })} />
@@ -179,10 +183,15 @@ export function LightSourcesFields({ board, onChange }) {
               <label>X (cells)<input type="number" step="0.5" value={light.x} onChange={(event) => update(light.id, { x: Number(event.target.value) || 0 })} /></label>
               <label>Y (cells)<input type="number" step="0.5" value={light.y} onChange={(event) => update(light.id, { y: Number(event.target.value) || 0 })} /></label>
             </div>
-            <div className="split lighting-source-actions">
-              {!isDarkness && <label>Colour<input type="color" value={light.color} onChange={(event) => update(light.id, { color: event.target.value })} /></label>}
-              <button className="command btn btn-danger" title="Remove this light source" onClick={() => onChange({ lights: lights.filter((item) => item.id !== light.id) })}>Remove</button>
-            </div>
+            {!isDarkness && (
+              <label>
+                Colour
+                <span className="field inspector-color">
+                  <input type="color" value={light.color} onChange={(event) => update(light.id, { color: event.target.value })} />
+                  <span aria-hidden="true">{String(light.color).toUpperCase()}</span>
+                </span>
+              </label>
+            )}
           </div>
         );
       })}

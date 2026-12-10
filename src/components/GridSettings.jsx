@@ -27,7 +27,7 @@ export function GridSettings({ grid, onChange }) {
       </div>
       <div className="grid-settings-color">
         <label htmlFor={`${thicknessId}-color`}>Grid color</label>
-        <span className="grid-settings-color-control">
+        <span className="field inspector-color">
           <input id={`${thicknessId}-color`} aria-label="Grid color picker" type="color" value={settings.color} onChange={(event) => update({ color: event.target.value })} />
           <input className="grid-settings-color-value" aria-label="Grid color hex" value={colorDraft} maxLength={7} spellCheck={false} onChange={(event) => setColorDraft(event.target.value)} onBlur={commitColor} onKeyDown={(event) => {
             if (event.key === 'Enter') event.currentTarget.blur();
