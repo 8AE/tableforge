@@ -3,7 +3,7 @@ import { effectGeometry, spellSideHint } from './spellEffects.js';
 import { areaSpec, pointInPolygon } from './spellGeometry.js';
 import { spellById } from './spellLibrary.js';
 import { isDirectionalSpell, placementCaster, rotateSpellAngle, snapSpellAngle, snapSpellOrigin, spellTokenCenter } from './spellPlacement.js';
-import { fixedSpellFamily, normalizeSpellRound, roundsRemaining, spellDuration, spellFamilies, spellVisible } from './spellState.js';
+import { fixedSpellFamily, normalizeSpellRound, roundsRemaining, spellDuration, spellEnded, spellFamilies, spellVisible } from './spellState.js';
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
@@ -217,12 +217,30 @@ export function effectsAfterDelete(board, effectIds, tokenIds) {
   });
 }
 
-export function advanceSpellRound(board) {
+function stepSpellRound(board, step) {
+  const round = normalizeSpellRound(board.round);
+  if (step < 0 && round === 1) return {};
   return {
-    round: Math.min(Number.MAX_SAFE_INTEGER, normalizeSpellRound(board.round) + 1),
+    round: Math.min(Number.MAX_SAFE_INTEGER, round + step),
     effects: (board.effects || []).map((effect) => {
-      const remaining = roundsRemaining(effect, spellById(effect.spellId));
-      return remaining === undefined ? effect : { ...effect, roundsLeft: Math.max(0, remaining - 1) };
+      const spell = spellById(effect.spellId);
+      const remaining = roundsRemaining(effect, spell);
+      return remaining === undefined ? effect : { ...effect, roundsLeft: clamp(remaining - step, 0, spellDuration(spell)) };
     }),
   };
+}
+
+export const advanceSpellRound = (board) => stepSpellRound(board, 1);
+export const previousSpellRound = (board) => stepSpellRound(board, -1);
+export const resetSpellRound = () => ({ round: 1 });
+
+export function endedSpellNotices(previous, current, pending) {
+  const wasActive = new Set(previous.filter((effect) => !spellEnded(effect, spellById(effect.spellId))).map(({ id }) => id));
+  const existing = new Set(pending);
+  return current.filter((effect) => (wasActive.has(effect.id) || existing.has(effect.id))
+    && spellEnded(effect, spellById(effect.spellId))).map(({ id }) => id);
+}
+
+export function summarizeEndedSpellNotices(ids) {
+  return { visible: ids.slice(0, 3), overflow: Math.max(0, ids.length - 3) };
 }

@@ -76,6 +76,25 @@ test('TV markup omits a hidden occluder from both spell layers', () => {
   assert.doesNotMatch(shown, /darkness|secret-void|fog-cloud|public-cloud/i);
 });
 
+test('TV omits ended areas and opaque effects while the GM sees the spent bodies', () => {
+  const board = makeBoard();
+  board.effects = [
+    { id: 'darkness', spellId: 'darkness', x: 6, y: 5, roundsLeft: 0 },
+    { id: 'fog', spellId: 'fog-cloud', x: 8, y: 5, roundsLeft: 0 },
+    { id: 'web', spellId: 'web', x: 10, y: 5, roundsLeft: 0, visibleToPlayers: true },
+    { id: 'circle', spellId: 'magic-circle', x: 12, y: 5, roundsLeft: 2 },
+  ];
+  const render = (isGm, opaque = false) =>
+    renderToStaticMarkup(createElement(SpellEffectsLayer, { board, tile: 42, isGm, opaque }));
+  assert.equal(render(false, true), '');
+  const tv = render(false);
+  assert.match(tv, /translate\(504 210\)/);
+  assert.doesNotMatch(tv, /translate\((252|336|420) 210\)/);
+  const gm = render(true);
+  assert.equal([...gm.matchAll(/\bis-spent\b/g)].length, 3);
+  assert.match(gm, /aria-label="Darkness[^"]*ended"/);
+});
+
 
 test('preview markup draws the local outline and origin without loops or hatching', () => {
   const board = makeBoard();

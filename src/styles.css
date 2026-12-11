@@ -1735,6 +1735,7 @@ details:not([open]) > .project-sidebar-menu { display: none; }
 .link-button { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; }
 
 /* Desktop update toast. */
+.toast-stack:has(.spell-notice-region),
 .update-region {
   position: fixed;
   left: 20px;
@@ -1744,6 +1745,19 @@ details:not([open]) > .project-sidebar-menu { display: none; }
   pointer-events: none;       /* the empty region never blocks clicks */
 }
 
+.toast-stack:has(.spell-notice-region) > .update-region,
+.toast-stack:has(.spell-notice-region) .update-chip { position: static; width: auto; }
+.toast-stack:has(.spell-notice-region) > .update-region:has(.update-notice, .update-chip) { margin-top: 8px; }
+.spell-notice-region { display: grid; gap: 8px; }
+.spell-notice-region .update-content {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.spell-notice-region .update-actions { margin-top: 0; flex-shrink: 0; }
+
+.spell-notice-card,
 .update-notice {
   pointer-events: auto;
   display: flex;
@@ -1780,7 +1794,7 @@ details:not([open]) > .project-sidebar-menu { display: none; }
 .update-content .update-meta { color: var(--ink); font-variant-numeric: tabular-nums; }
 .update-content .update-note { color: var(--ink3); }
 .update-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.update-notice .update-close { flex: none; margin: -4px -4px 0 0; color: var(--ink3); }
+:is(.update-notice, .spell-notice-card) .update-close { flex: none; margin: -4px -4px 0 0; color: var(--ink3); }
 
 .update-progress { height: 8px; margin: 8px 0; overflow: hidden; border-radius: var(--r-pill); background: var(--sunken); }
 .update-progress span { display: block; height: 100%; border-radius: inherit; background: var(--focus); transition: width 0.2s ease; }
@@ -1793,10 +1807,12 @@ details:not([open]) > .project-sidebar-menu { display: none; }
 @keyframes update-in { from { opacity: 0; transform: translateY(8px); } }
 
 @media (max-width: 480px) {
+  .toast-stack:has(.spell-notice-region),
   .update-region { left: 12px; right: 12px; bottom: 12px; width: auto; }
   .update-chip { left: 12px; bottom: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .spell-notice-card,
   .update-notice { animation: none; }
   .update-spin { animation: none; }
 }

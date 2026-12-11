@@ -1,4 +1,4 @@
-import { familyLabel, roundsRemaining, spellFamily, spellVisible } from './spellState.js';
+import { familyLabel, spellEnded, spellFamily, spellVisible } from './spellState.js';
 import { createBoundedVisionCaster, normalizeGrid, normalizeSpellTemplates, tokenFootprint, wallEndpoints } from './board.js';
 import { castFromWallOrigin, clipPolygonHalfPlane, isWallInterior, polygonArea } from './originNudge.js';
 import { lightBlockingWalls } from './lighting5e.js';
@@ -238,7 +238,7 @@ export function formatSpellEffectLabel(spell, spec, effect) {
   const spokenSize = size.replace(/ × /g, ' by ').replace(/(\d+(?:\.\d+)?) ft(?= |$)/g, '$1-foot');
   const family = effect ? spellFamily(effect, spell) : spell.effect.family;
   const hidden = effect && !spellVisible(effect, spell);
-  const ended = effect && roundsRemaining(effect, spell) === 0;
+  const ended = effect && spellEnded(effect, spell);
   const ariaLabel = [spell.name, `${spokenSize}${shape}`, effect?.family && family === effect.family ? familyLabel(family) : family,
     hidden && 'hidden from players', ended && 'ended'].filter(Boolean).join(', ');
   return { name: spell.name, size, ariaLabel, ...(effect ? { hidden, ended, family } : {}) };

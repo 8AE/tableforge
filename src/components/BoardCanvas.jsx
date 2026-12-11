@@ -91,6 +91,7 @@ export function BoardCanvas({
   onPatchEffect,
   onRotateEffect,
   onPinEffect,
+  onRoundChange,
 }) {
   const [drag, setDrag] = useState(null);
   const [contextMenu, setContextMenu] = useState(null);
@@ -209,6 +210,7 @@ export function BoardCanvas({
   const spellBackgroundSrc = background.type === 'image' ? background.src : '';
   const { mode, motionOk, monitor, setDowngraded } = useSpellMotion(spellMotion, isGm);
   const timeline = useSpellTimeline(board, tile, isGm, mode);
+  const occluderTimeline = useSpellTimeline(board, tile, isGm, mode, true);
   const spellEffects = useMemo(() => (
     <SpellEffectsLayer board={board} tile={tile} isGm={isGm} timeline={timeline}
       backgroundSrc={spellBackgroundSrc} mask={seenMask} mode={mode} motionOk={motionOk}
@@ -1079,7 +1081,7 @@ export function BoardCanvas({
             {lighting.enabled && <li className="legend-fog">Unexplored</li>}
             {board.tokens.some((token) => token.layer === 'dm') && <li className="legend-dm">DM layer</li>}
             {board.tokens.some((token) => token.layer === 'player') && <li className="legend-player">Player layer</li>}
-            <SpellBoardStatus board={board} />
+            <SpellBoardStatus board={board} onRoundChange={onRoundChange} />
           </ul>
           {navigation}
         </div>
@@ -1341,9 +1343,9 @@ export function BoardCanvas({
               </div>
             );
           })}
-          {!isGm && board.effects?.length > 0 && (
+          {!isGm && occluderTimeline.length > 0 && (
             <svg className="spell-occluder-layer" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
-              <SpellEffectsLayer board={board} tile={tile} isGm={false} opaque mask={seenMask} mode={mode} motionOk={motionOk} />
+              <SpellEffectsLayer board={board} tile={tile} isGm={false} opaque timeline={occluderTimeline} mask={seenMask} mode={mode} motionOk={motionOk} />
             </svg>
           )}
           {!isGm && (displayDoors.length > 0 || boardObjectMotion.exiting.doors.length > 0 || board.liveMeasurement) && (

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { installFakeUpdates, pushUpdate } from './helpers/fakeUpdates.js';
 import { openGm, seed, token, wall } from './spellHelpers.js';
 
 const effect = (id, spellId, x, y, settings = {}) => ({ id, spellId, x, y, ...settings });
@@ -27,7 +28,13 @@ async function selectAt(page, x, y) {
   await page.mouse.click(...await boardPoint(page, x, y));
 }
 
+async function openAdvanced(panel) {
+  const advanced = panel.getByRole('button', { name: 'Advanced', exact: true });
+  if (await advanced.getAttribute('aria-expanded') === 'false') await advanced.click();
+}
+
 async function number(panel, name, value) {
+  if (/^(Origin|Angle)/.test(name)) await openAdvanced(panel);
   const input = panel.getByRole('spinbutton', { name, exact: true });
   await input.fill(String(value));
   await input.press('Enter');
@@ -101,6 +108,7 @@ test('inspector edits are undoable and persist across reload', async ({ page, re
   const panel = inspector(page);
   await expect(panel.getByText('Placed effect · Fire · Level 3')).toBeVisible();
   await expect(panel.getByRole('spinbutton', { name: 'Size (ft)' })).toHaveValue('20');
+  await openAdvanced(panel);
   await expect(panel.getByRole('spinbutton', { name: 'Origin X' })).toHaveValue('7.0');
   const edit = (change) => editAndCheckHistory(page, request, project, change);
 
@@ -132,6 +140,7 @@ test('inspector edits are undoable and persist across reload', async ({ page, re
   await expect(panel.getByLabel('Colour', { exact: true })).toHaveValue('psychic');
   await expect(panel.getByLabel('Attached to')).toHaveValue('Brom');
   await expect(panel.getByLabel('Size (ft)')).toHaveValue('15');
+  await openAdvanced(panel);
   await expect(panel.getByLabel('Angle (deg)')).toHaveValue('90');
   await expect(panel.getByLabel('Origin X')).toHaveValue('8.5');
   await expect(panel.getByLabel('Origin Y')).toHaveValue('7.5');
@@ -259,11 +268,16 @@ test('Next round updates all timed effects once, and the TV syncs only visible e
   const show = spellRows(page).getByRole('button', { name: 'Show Zone of Truth to players' });
   await expect(show).toHaveAttribute('aria-pressed', 'false');
   await show.click();
+  await expect(at(10, 5)).toHaveCount(0);
+  await expect(regular).toHaveCount(1);
+  await spellRows(page).getByRole('button', { name: 'Zone of Truth Ended' }).click();
+  await expect(panel.getByRole('heading', { name: 'Zone of Truth', exact: true })).toBeVisible();
+  await expect(panel.getByRole('heading', { name: 'Magic Circle', exact: true })).toHaveCount(0);
+  await expect(panel.getByRole('checkbox', { name: 'Visible to players' })).toHaveCount(1);
+  await expect(panel.getByRole('checkbox', { name: 'Visible to players' })).toBeChecked();
+  await number(panel, 'Rounds left', 1);
   await expect(at(10, 5)).toHaveCount(1);
   await expect(regular).toHaveCount(2);
-  await spellRows(page).getByRole('button', { name: 'Zone of Truth Ended' }).click();
-  await expect(panel.getByRole('heading', { name: 'Zone of Truth' })).toBeVisible();
-  await expect(panel.getByRole('checkbox', { name: 'Visible to players' })).toBeChecked();
   await panel.getByRole('checkbox', { name: 'Visible to players' }).uncheck();
   await expect(at(10, 5)).toHaveCount(0);
   await expect(at(4, 5)).toHaveCount(1);
@@ -281,6 +295,7 @@ test('an emanation follows its caster and keeps its last origin when the caster 
   await openGm(page, project);
   await selectAt(page, 6.7, 5.5);
   const panel = inspector(page);
+  await openAdvanced(panel);
   await expect(panel.getByText('Follows Brom')).toBeVisible();
   await expect(panel.locator('option[value=""]').filter({ hasText: 'No caster' })).toHaveAttribute('disabled', '');
   await expect(bar(page).getByRole('button', { name: 'Move' })).toHaveCount(0);
@@ -307,6 +322,7 @@ test('caster-aimed cone keeps its facing until deliberately aimed and regains Or
   await openGm(page, project);
   await selectAt(page, 7, 7);
   const panel = inspector(page);
+  await openAdvanced(panel);
   await expect(panel.getByText('Aims from Brom', { exact: true })).toBeVisible();
   await expect(panel.getByRole('spinbutton', { name: /^Origin [XY]$/ })).toHaveCount(0);
   await expect(panel.getByLabel('Angle (deg)')).toHaveValue('45');
@@ -345,6 +361,7 @@ for (const [destination, deleteKey] of [['selected row', 'Backspace'], ['board',
     await openGm(page, project);
     await selectAt(page, 5, 5);
     const panel = inspector(page);
+    await openAdvanced(panel);
     const selectedRow = spellRows(page).getByRole('button', { name: /^Fireball/ });
     await expect(selectedRow).toHaveAttribute('aria-current', 'true');
     for (const control of [
@@ -376,3 +393,207 @@ for (const [destination, deleteKey] of [['selected row', 'Backspace'], ['board',
     await expect.poll(() => storedEffects(request, project)).toMatchObject([{ id: 'other' }]);
   });
 }
+
+test('Round chip supports next, previous and reset with one undo each', async ({ page, request }) => {
+  const project = await seed(request, 'Round chip controls', (board) => {
+    board.round = 3;
+    board.effects = [effect('circle', 'magic-circle', 7, 5, { roundsLeft: 5 })];
+  });
+  await openGm(page, project);
+  const chip = page.getByRole('button', { name: /^Round \d+$/ });
+  const popover = page.getByRole('dialog', { name: /^Round \d+$/ });
+  const read = async () => {
+    const board = await storedBoard(request, project);
+    return [board.round, board.effects[0].roundsLeft];
+  };
+  await chip.press('Enter');
+  await expect(chip).toHaveAttribute('aria-haspopup', 'dialog');
+  await expect(chip).toHaveAttribute('aria-expanded', 'true');
+  await expect(popover.getByRole('button', { name: 'Next round' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(popover).toHaveCount(0);
+  await expect(chip).toBeFocused();
+
+  await chip.click();
+  await page.getByRole('button', { name: 'Fit board to viewport' }).click();
+  await expect(popover).toHaveCount(0);
+  for (const [action, round, remaining] of [['Next round', 4, 4], ['Previous round', 2, 6], ['Reset to 1', 1, 5]]) {
+    await chip.click();
+    await expect(popover.getByRole('heading', { name: 'Round 3' })).toBeVisible();
+    await popover.getByRole('button', { name: action }).click();
+    await expect(chip).toHaveText(`Round ${round}`);
+    await expect.poll(read).toEqual([round, remaining]);
+    if (round === 1) {
+      await chip.click();
+      await expect(popover.getByRole('button', { name: 'Previous round' })).toBeDisabled();
+      await expect(popover.getByRole('button', { name: 'Reset to 1' })).toBeDisabled();
+      await page.keyboard.press('Escape');
+    }
+    await expect(chip).toBeFocused();
+    await page.keyboard.press('Control+z');
+    await expect(chip).toHaveText('Round 3');
+    await expect.poll(read).toEqual([3, 5]);
+  }
+});
+
+test('ended occluders leave both TV passes and GM notices can be removed, undone or dismissed', async ({ page, context, request }) => {
+  const project = await seed(request, 'Ended spell notices', (board) => {
+    board.effects = [
+      effect('dark', 'darkness', 5, 5, { roundsLeft: 1 }),
+      effect('fog', 'fog-cloud', 14, 5, { roundsLeft: 1 }),
+      effect('circle', 'magic-circle', 9, 11, { roundsLeft: 4 }),
+    ];
+  });
+  await openGm(page, project);
+  await selectAt(page, 5, 5);
+  const panel = inspector(page);
+  await expect(panel.getByText("Default 15 ft radius. Fixed so players' sight stays accurate", { exact: true })).toBeVisible();
+  await expect(panel.getByLabel('Colour', { exact: true })).toBeDisabled();
+  const tv = await context.newPage();
+  await tv.goto('/?view=player&motion=reduced');
+  await expect(tv.locator('.board-player')).toBeVisible();
+  const tvOccluders = tv.locator('.spell-occluder-layer :is(.fx-void, .fx-fog)');
+  await expect(tvOccluders).toHaveCount(2);
+  const notices = page.locator('.spell-notice-region');
+  const next = panel.getByRole('button', { name: 'Next round' });
+  await next.click();
+  await expect(next).toBeFocused();
+  await expect(notices.getByText('Darkness ended', { exact: true })).toBeVisible();
+  await expect(notices.getByText('Fog Cloud ended', { exact: true })).toBeVisible();
+  await expect(page.locator('.spell-effect-label').filter({ hasText: /Darkness/ }).getByText('Ended', { exact: true })).toBeVisible();
+  await expect(page.getByRole('img', { name: /Darkness.*ended/ })).toHaveClass(/is-spent/);
+  await expect(tv.locator('.spell-occluder-layer :is(.fx-void, .fx-fog):not(.is-dismiss)')).toHaveCount(0);
+  await expect(tv.locator('.board-player :is(.fx-void, .fx-fog)')).toHaveCount(0);
+  await expect(tv.locator('.drawing-layer .spell-effects-layer .fx')).toHaveCount(1);
+
+  await page.keyboard.press('Control+z');
+  await expect(notices.locator('.spell-notice-card')).toHaveCount(0);
+  await expect(tvOccluders).toHaveCount(2);
+  await next.click();
+  await notices.locator('.spell-notice-card').filter({ hasText: 'Darkness ended' }).getByRole('button', { name: 'Remove', exact: true }).click();
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByRole('img', { name: /Darkness/ })).toHaveCount(0);
+  await expect.poll(() => storedEffects(request, project)).toHaveLength(2);
+  await page.keyboard.press('Control+z');
+  await expect(page.getByRole('img', { name: /Darkness.*ended/ })).toBeAttached();
+  await expect(notices.getByText('Darkness ended', { exact: true })).toHaveCount(0);
+  await notices.getByRole('button', { name: 'Dismiss Fog Cloud ended notification' }).click();
+  await expect(notices.locator('.spell-notice-card')).toHaveCount(0);
+  await expect(page.getByRole('img', { name: /Fog Cloud.*ended/ })).toBeAttached();
+  await expect.poll(() => storedEffects(request, project)).toHaveLength(3);
+  await openGm(page, project);
+  await expect(page.getByRole('img', { name: /Fog Cloud.*ended/ })).toBeAttached();
+  await expect(notices.locator('.spell-notice-card')).toHaveCount(0);
+});
+
+test('Advanced starts closed and Enter and Space reveal fields with working angle snapping', async ({ page, request }) => {
+  const project = await seed(request, 'Advanced effect fields', (board) => {
+    board.effects = [effect('cube', 'grease', 8, 6, { angle: 0 })];
+  });
+  await openGm(page, project);
+  await selectAt(page, 8.4, 6.4);
+  const panel = inspector(page);
+  const disclosure = panel.getByRole('button', { name: 'Advanced' });
+  await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+  await expect(panel.getByRole('spinbutton', { name: 'Angle (deg)' })).toHaveCount(0);
+  await disclosure.press('Enter');
+  await expect(disclosure).toHaveAttribute('aria-expanded', 'true');
+  await expect(panel.getByRole('spinbutton', { name: 'Origin X' })).toBeVisible();
+  await disclosure.press('Space');
+  await expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+  await disclosure.press('Space');
+  await expect(disclosure).toHaveAttribute('aria-expanded', 'true');
+  await number(panel, 'Angle (deg)', 46);
+  await expect(panel.getByRole('spinbutton', { name: 'Angle (deg)' })).toHaveValue('90');
+});
+
+test('the inspector scrolls with a visible footer and remembers the list disclosure per board', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1280, height: 640 });
+  const project = await seed(request, 'Effect list layout', (board, campaign) => {
+    board.name = 'First effects board';
+    board.effects = Array.from({ length: 16 }, (_, i) => effect(`circle-${i}`, 'magic-circle', 8, 6));
+    campaign.state.boards.push({ ...structuredClone(board), id: `${board.id}-second`, name: 'Second effects board' });
+  });
+  const toggle = inspector(page).getByRole('button', { name: 'Effects on this board', exact: true });
+  const footer = page.locator('.inspector-footer');
+  const scroll = page.locator('.inspector-scroll');
+  await openGm(page, project);
+  await page.getByRole('button', { name: 'Fit board to viewport' }).click();
+  await selectAt(page, 8, 6);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  expect(await spellRows(page).evaluate((node) => ({
+    scroll: node.scrollHeight - node.clientHeight,
+    overflow: getComputedStyle(node).overflowY,
+  }))).toEqual({ scroll: 0, overflow: 'visible' });
+  await expect(footer).toBeInViewport({ ratio: 1 });
+  await scroll.evaluate((node) => { node.scrollTop = node.scrollHeight; });
+  expect(await scroll.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
+  await expect(footer).toBeInViewport({ ratio: 1 });
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(spellRows(page)).toHaveCount(0);
+  await openGm(page, project);
+  await page.getByRole('button', { name: 'Fit board to viewport' }).click();
+  await selectAt(page, 8, 6);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  const boards = page.getByRole('navigation', { name: 'Boards' });
+  await boards.getByRole('button', { name: 'Second effects board', exact: true }).click();
+  await page.getByRole('button', { name: 'Fit board to viewport' }).click();
+  await selectAt(page, 8, 6);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await boards.getByRole('button', { name: 'First effects board', exact: true }).click();
+  await page.getByRole('button', { name: 'Fit board to viewport' }).click();
+  await selectAt(page, 8, 6);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+});
+
+test('a rounds-left edit can end a spell and Previous round clears its notice', async ({ page, request }) => {
+  const project = await seed(request, 'Rewind ended spell', (board) => {
+    board.round = 2;
+    board.tokens = [token('Kara', 2, 2)];
+    board.effects = [effect('circle', 'magic-circle', 8, 6, { roundsLeft: 1 })];
+  });
+  await installFakeUpdates(page);
+  await openGm(page, project);
+  await selectAt(page, 8, 6);
+  const panel = inspector(page);
+  const notices = page.locator('.spell-notice-region');
+  await expect(notices).toHaveCount(0);
+  await number(panel, 'Rounds left', 0);
+  await expect(notices).toHaveText(/Magic Circle ended/);
+  await expect(notices).toHaveAttribute('role', 'status');
+  await expect(notices).toHaveAttribute('aria-live', 'polite');
+  await pushUpdate(page, { status: 'checking' });
+  const update = page.locator('.update-region .update-notice');
+  await expect(update).toContainText('Checking for updates…');
+  await expect.poll(async () => {
+    const spell = await notices.boundingBox();
+    const desktop = await update.boundingBox();
+    return spell && desktop ? desktop.y - (spell.y + spell.height) : -1;
+  }).toBeGreaterThanOrEqual(8);
+  await pushUpdate(page, { status: 'idle' });
+  await page.getByRole('button', { name: 'Round 2', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Round 2' }).getByRole('button', { name: 'Previous round' }).click();
+  await expect(notices).toHaveCount(0);
+  await expect(panel.getByRole('spinbutton', { name: 'Rounds left' })).toHaveValue('1');
+});
+
+test('the ended stack caps at three individual notices and Remove all is one undo', async ({ page, request }) => {
+  const project = await seed(request, 'Ended spell notice overflow', (board) => {
+    board.effects = Array.from({ length: 5 }, (_, i) =>
+      effect(`circle-${i}`, 'magic-circle', 4 + i * 2, 6, { roundsLeft: 1 }));
+  });
+  await openGm(page, project);
+  await selectAt(page, 4, 6);
+  await inspector(page).getByRole('button', { name: 'Next round' }).click();
+  const notices = page.locator('.spell-notice-region');
+  await expect(notices.getByText('Magic Circle ended', { exact: true })).toHaveCount(3);
+  await expect(notices.getByText('2 effects ended', { exact: true })).toBeVisible();
+  await notices.getByRole('button', { name: 'Remove all', exact: true }).click();
+  await expect(notices.locator('.spell-notice-card')).toHaveCount(0);
+  await expect.poll(() => storedEffects(request, project)).toHaveLength(0);
+  await page.keyboard.press('Control+z');
+  await expect.poll(async () => (await storedEffects(request, project)).map(({ roundsLeft }) => roundsLeft))
+    .toEqual([0, 0, 0, 0, 0]);
+  await expect(notices.locator('.spell-notice-card')).toHaveCount(0);
+});

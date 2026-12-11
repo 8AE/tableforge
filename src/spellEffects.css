@@ -528,16 +528,8 @@ path.fx-anim, .fx-anim path, .fx-anim line, .fx-origin { vector-effect: non-scal
 }
 .spell-inspector-round .btn { white-space: nowrap; }
 
-.spell-inspector-list { border-top: 1px solid var(--border); padding: 12px; }
-.spell-inspector-list h3 {
-  display: flex;
-  justify-content: space-between;
-  margin: 0 0 6px;
-  padding-inline: 8px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--ink3);
-}
+.spell-advanced-fields { padding: 0; }
+
 .spell-inspector-list ul { list-style: none; padding: 0; margin: 0; }
 .spell-inspector-list li { display: flex; align-items: center; gap: 2px; border-radius: var(--r-item, 8px); }
 .spell-inspector-list li.selected { background: var(--sunken); }
@@ -616,3 +608,42 @@ path.fx-anim, .fx-anim path, .fx-anim line, .fx-origin { vector-effect: non-scal
   white-space: nowrap;
 }
 .map-legend .legend-spell-status::before { content: none; }
+
+.spell-effect-label .spell-inspector-chip {
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: 11px;
+}
+
+.map-legend .spell-round-status { position: relative; padding: 0; }
+.spell-round-chip {
+  min-height: 26px;
+  padding: 0 10px;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.spell-round-chip:hover,
+.spell-round-chip[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
+.spell-round-popover {
+  position: absolute;
+  inset: auto auto calc(100% + 6px) 0;
+  display: grid;
+  gap: 2px;
+  min-width: 150px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-ctl);
+  background: var(--surface);
+  box-shadow: var(--shadow-md);
+  pointer-events: auto;
+}
+.spell-round-popover h2 {
+  margin: 0;
+  padding: 4px 8px;
+  color: var(--ink2);
+  font-size: 12px;
+  font-weight: 600;
+}
+.spell-round-popover .btn { justify-content: flex-start; white-space: nowrap; }

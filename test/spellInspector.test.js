@@ -3,8 +3,8 @@ import test from 'node:test';
 import { makeBoard, normalizeBoard, normalizeSpellEffect } from '../src/lib/board.js';
 import { effectGeometry, formatSpellEffectLabel } from '../src/lib/spellEffects.js';
 import {
-  advanceSpellRound, aimPlacedEffect, changePlacedSpell, duplicateSpellEffect, editSpellEffect, effectsAfterDelete,
-  hitSpellEffects, isEffectEditShortcutTarget, moveSpellEffect, nextHitEffect, nudgeSpellEffect, pasteSpellEffect, placedSpellSpec, rotatePlacedEffect,
+  advanceSpellRound, aimPlacedEffect, changePlacedSpell, duplicateSpellEffect, editSpellEffect, effectsAfterDelete, endedSpellNotices,
+  hitSpellEffects, isEffectEditShortcutTarget, moveSpellEffect, nextHitEffect, nudgeSpellEffect, pasteSpellEffect, placedSpellSpec, previousSpellRound, resetSpellRound, rotatePlacedEffect, summarizeEndedSpellNotices,
 } from '../src/lib/spellInspector.js';
 import { spellById } from '../src/lib/spellLibrary.js';
 import { roundsRemaining, spellFamily, spellVisible } from '../src/lib/spellState.js';
@@ -224,4 +224,46 @@ test('cross-board paste redirects a mostly outward aim after clamping', () => {
   }
   const inward = placed('cone-of-cold', { x: 20, y: 20, angle: 225 });
   assert.equal(pasteSpellEffect(inward, board, 'copy').angle, 225);
+});
+
+test('Previous round returns one board patch, restores timed effects up to full duration and leaves instants alone', () => {
+  const instant = placed('fireball', { roundsLeft: 0 });
+  const board = { ...boardWith(
+    instant, placed('darkness', { roundsLeft: 0 }), placed('grease', { roundsLeft: 9 }),
+    placed('magic-circle', { roundsLeft: 900 }), placed('fog-cloud'),
+  ), round: 2 };
+  const patch = previousSpellRound(board);
+  assert.deepEqual(Object.keys(patch).sort(), ['effects', 'round']);
+  assert.equal(patch.round, 1);
+  assert.strictEqual(patch.effects[0], instant);
+  assert.deepEqual(patch.effects.slice(1).map(({ roundsLeft }) => roundsLeft), [1, 10, 600, 600]);
+  assert.equal(board.effects[1].roundsLeft, 0);
+  assert.deepEqual(previousSpellRound({ ...board, round: 1 }), {});
+  assert.deepEqual(previousSpellRound({ ...board, round: undefined }), {});
+  assert.equal(advanceSpellRound({ ...board, ...patch }).effects[1].roundsLeft, 0);
+});
+
+test('Reset to 1 returns one patch and preserves all effects', () => {
+  const board = { ...boardWith(placed('fireball'), placed('darkness', { roundsLeft: 0 })), round: 5 };
+  const patch = resetSpellRound(board);
+  assert.deepEqual(patch, { round: 1 });
+  assert.strictEqual(({ ...board, ...patch }).effects, board.effects);
+});
+
+test('ended notices detect existing active effects becoming ended and clear on restore or removal', () => {
+  const effect = placed('darkness', { roundsLeft: 1 });
+  const ended = { ...effect, roundsLeft: 0 };
+  const instant = placed('fireball', { roundsLeft: 0 });
+  assert.deepEqual(endedSpellNotices([effect, instant], [ended, instant], []), [ended.id]);
+  assert.deepEqual(endedSpellNotices([], [ended], []), []);
+  assert.deepEqual(endedSpellNotices([ended], [ended], []), []);
+  assert.deepEqual(endedSpellNotices([ended], [ended], [ended.id]), [ended.id]);
+  assert.deepEqual(endedSpellNotices([ended], [effect], [ended.id]), []);
+  assert.deepEqual(endedSpellNotices([ended], [], [ended.id]), []);
+});
+
+test('ended notices cap the visible stack and count the remainder', () => {
+  assert.deepEqual(summarizeEndedSpellNotices([]), { visible: [], overflow: 0 });
+  assert.deepEqual(summarizeEndedSpellNotices([1, 2, 3]), { visible: [1, 2, 3], overflow: 0 });
+  assert.deepEqual(summarizeEndedSpellNotices([1, 2, 3, 4, 5]), { visible: [1, 2, 3], overflow: 2 });
 });

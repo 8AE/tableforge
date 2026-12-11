@@ -5,7 +5,7 @@ import { mapArtToneForSource } from '../lib/mapArtTone.js';
 import { boardPixelSize, normalizeGrid } from '../lib/board.js';
 import { effectGeometry, formatSpellEffectLabel } from '../lib/spellEffects.js';
 import { spellEntries, useSpellFrameMonitor } from '../hooks/useSpellMotion.js';
-import { LOOP_LIMIT, MAX_DRIFT_PX, spellMotionFor } from '../lib/spellMotion.js';
+import { LOOP_LIMIT, MAX_DRIFT_PX, spellMotionFor, spellPhaseAt } from '../lib/spellMotion.js';
 import { layoutSpellLabels } from '../lib/spellLabelLayout.js';
 import { toWorld } from '../lib/spellGeometry.js';
 
@@ -237,7 +237,7 @@ export const SpellEffectsLayer = memo(function SpellEffectsLayer({
   const entries = useMemo(() => {
     const list = snapshots.map((entry) => {
       const { effect, geometry: { spell, spec, local } } = entry;
-      const phase = entry.phase ?? (spell.duration.kind === 'instant' && !effect.pinned ? 'spent' : 'loop');
+      const phase = entry.phase ?? spellPhaseAt(entry, 0)[0];
       return { ...entry, phase, motion: spellMotionFor(effect, spell, spec, local.radial, phase, mode, opaque) };
     });
     const enabled = new Set(list.filter(({ motion }) => motion.loop).slice(-LOOP_LIMIT));
@@ -323,7 +323,8 @@ export const SpellEffectLabels = memo(function SpellEffectLabels({ board, tile, 
             ...familyColors(family),
           }}>
             <span className="spell-effect-label-name">{name}</span>
-            <span className="spell-effect-label-size">{size}{ended && ' · ended'}</span>
+            <span className="spell-effect-label-size">{size}</span>
+            {ended && <span className="spell-inspector-chip">Ended</span>}
             {hidden && <EyeOff size={13} />}
           </div>
         );

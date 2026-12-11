@@ -15,6 +15,9 @@ export const roundsRemaining = (effect, spell) => {
   return duration === undefined ? undefined : Math.min(effect.roundsLeft ?? duration, duration);
 };
 
+export const spellEnded = (effect, spell) => roundsRemaining(effect, spell) === 0;
+export const spellVisibleOnTv = (effect, spell) => spellVisible(effect, spell) && !spellEnded(effect, spell);
+
 export function normalizeSpellRound(round) {
   return Number.isSafeInteger(round) && round >= 1 ? round : 1;
 }

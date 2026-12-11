@@ -32,8 +32,9 @@ import {
 } from 'lucide-react';
 import { BoardCanvas } from './BoardCanvas';
 import { createSpellReadout, SpellPicker, SpellPlacementInspector, SpellPlacementTray } from './SpellPlacementControls.jsx';
+import { EndedSpellNotices } from './EndedSpellNotices.jsx';
 import { SpellEffectInspector, SpellInspectorFooter } from './SpellEffectInspector.jsx';
-import { advanceSpellRound, changePlacedSpell, duplicateSpellEffect, editSpellEffect, effectsAfterDelete, isEffectEditShortcutTarget, nudgeSpellEffect, pasteSpellEffect, rotatePlacedEffect, spellDefaults } from '../lib/spellInspector.js';
+import { advanceSpellRound, changePlacedSpell, duplicateSpellEffect, editSpellEffect, effectsAfterDelete, isEffectEditShortcutTarget, nudgeSpellEffect, pasteSpellEffect, previousSpellRound, resetSpellRound, rotatePlacedEffect, spellDefaults } from '../lib/spellInspector.js';
 import { addRecentSpell, isSpellShortcutTarget, placementKey, spellEffectId } from '../lib/spellPlacement.js';
 import { spellById } from '../lib/spellLibrary.js';
 import { ToolGrid, toolByKey } from './ToolGrid';
@@ -67,7 +68,7 @@ const sidebarTabs = [
   ['settings', 'Board setup'],
 ];
 
-export function DungeonMasterPortal({ state, projects = [], locations, updateLocations, openProjectId, setState, leaveProject, publishProjectToPlayers, deleteBoard, importFiveEToolsMaps, importBestiaryToken, undo, redo, canUndo, canRedo, importDungeonScrawl, importInkarnate, desktopUpdates }) {
+export function DungeonMasterPortal({ state, projects = [], locations, updateLocations, openProjectId, setState, leaveProject, publishProjectToPlayers, deleteBoard, importFiveEToolsMaps, importBestiaryToken, undo, redo, canUndo, canRedo, importDungeonScrawl, importInkarnate, desktopUpdates, spellNoticeHost }) {
   const [tool, setTool] = useState('select');
   const [activeLayer, setActiveLayer] = useState('token');
   const [layerNotice, setLayerNotice] = useState('');
@@ -205,6 +206,16 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
     setState((current) => updateActiveBoard(current, (active) => ({
       ...active, ...(typeof patch === 'function' ? patch(active) : patch),
     })));
+  };
+  const changeRound = (action) => updateBoard({
+    next: advanceSpellRound,
+    previous: previousSpellRound,
+    reset: resetSpellRound,
+  }[action]);
+  const removeEndedEffects = (ids) => {
+    const removed = new Set(ids);
+    updateBoard((active) => ({ effects: active.effects.filter(({ id }) => !removed.has(id)) }));
+    if (selected?.type === 'effect' && removed.has(selected.id)) selectTarget(null);
   };
   const updateBackground = (patch) => {
     setState((current) => updateActiveBoard(current, (active) => ({ ...active, background: { ...active.background, ...patch } })));
@@ -1184,7 +1195,10 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
         <div className="map-viewport">
           <div className="spell-effect-notice" role="status">{effectNotice && <span key={effectNotice.id}>{effectNotice.message}</span>}</div>
           {layerNotice && <div className="layer-notice" role="status">{layerNotice}</div>}
+          <EndedSpellNotices key={JSON.stringify([openProjectId, board.id])} board={board}
+            host={spellNoticeHost} onRemove={removeEndedEffects} />
           <BoardCanvas
+            onRoundChange={changeRound}
             spellMotion={settings.spellMotion}
             selectedEffect={selectedEffect}
             onPatchEffect={patchEffect}
@@ -1592,10 +1606,10 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
           )}
           {activeSidebarTab === 'journal' && !placement && selectedEffect && (
             <div id="inspector-panel-journal" role="tabpanel" aria-labelledby="inspector-tab-journal">
-              <SpellEffectInspector board={board} effect={selectedEffect} onEdit={editEffect}
+              <SpellEffectInspector board={board} projectId={openProjectId} effect={selectedEffect} onEdit={editEffect}
                 onChangeSpell={(id, spellId, variant) => patchEffect(id, (effect, active) => changePlacedSpell(effect, active, spellId, variant))}
                 onSelect={(id) => selectTarget({ type: 'effect', id })}
-                onDuplicate={() => duplicateSelection()} onNextRound={() => updateBoard(advanceSpellRound)} />
+                onDuplicate={() => duplicateSelection()} onNextRound={() => changeRound('next')} />
             </div>
           )}
           {activeSidebarTab === 'journal' && !placement && !selectedEffect && (
