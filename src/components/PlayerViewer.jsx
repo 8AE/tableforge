@@ -7,6 +7,7 @@ import { useSettings } from '../hooks/useSettings';
 
 export function PlayerViewer({ state, projectId, reportPlayerBoard, updateProjectState }) {
   const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
+  const motion = new URLSearchParams(window.location.search).get('motion');
   const { settings } = useSettings({ poll: true });
   const [showNavigation, setShowNavigation] = useState(true);
   const [rotation, setRotation] = useState(0);
@@ -113,7 +114,7 @@ export function PlayerViewer({ state, projectId, reportPlayerBoard, updateProjec
         </label>
       )}
       <div className="map-viewport">
-        <BoardCanvas board={board} view="player" tool="viewer" fitToViewport showNavigation={showNavigation} playerRotation={rotation} onToggleDoor={toggleDoor} player={perPlayer ? player : ''} />
+        <BoardCanvas spellMotion={['full', 'low-power', 'reduced'].includes(motion) ? motion : settings.spellMotion} board={board} view="player" tool="viewer" fitToViewport showNavigation={showNavigation} playerRotation={rotation} onToggleDoor={toggleDoor} player={perPlayer ? player : ''} />
       </div>
     </section>
   );

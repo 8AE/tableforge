@@ -2,7 +2,7 @@ import React, { useEffect, useId, useRef, useState } from 'react';
 import { Check, Copy, ExternalLink, Info, Monitor, Palette, RefreshCw, Settings } from 'lucide-react';
 import { loadThemePreference, setThemePreference } from '../theme/theme';
 import { copyText } from '../lib/copyText';
-import { tvTextSizes } from '../lib/settings';
+import { spellMotionChoices, tvTextSizes } from '../lib/settings';
 import { Dialog, DialogHeader } from './Dialog';
 
 const appVersion = __APP_VERSION__;
@@ -104,6 +104,12 @@ export function SettingsDialog({ settings, onChange, error, onClose, returnFocus
               </div>
               <Segmented label="TV text size" value={settings.tvTextSize} options={tvTextSizes} labels={sizeLabels}
                 onChange={(tvTextSize) => onChange({ tvTextSize })} />
+            </div>
+            <div className="settings-row">
+              <span>Spell animations</span>
+              <Segmented label="Spell animations" value={settings.spellMotion} options={spellMotionChoices}
+                labels={{ auto: 'Auto', full: 'Full', 'low-power': 'Low power', reduced: 'Reduced' }}
+                onChange={(spellMotion) => onChange({ spellMotion })} />
             </div>
             <label className="settings-row" htmlFor={startId}>
               <span>

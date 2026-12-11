@@ -1,92 +1,15 @@
 import { test, expect } from '@playwright/test';
-import { makeProject } from '../src/lib/board.js';
+import { door, expectPrivateTV, fireball, flatArt, nearColor, openGm, pixels, precedes, seed, token, tokenColor, updateBoard, wall } from './spellHelpers.js';
 
-const columns = 20;
-const rows = 14;
-const tokenColor = '#3EA7FF';
-const flatArt = (color) => `data:image/svg+xml,${encodeURIComponent(
-  `<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="${color}"/></svg>`,
-)}`;
-const wall = (id, x1, y1, x2, y2) => ({ id, start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, freeform: true });
-const door = { id: 'corner-door', state: 'closed', position: { x: 6, y: 5.5 }, edge: 'west', lightingSegment: [[6, 5], [6, 6]] };
-const token = (id, x, y, extra = {}) => ({
-  id, x, y, label: id, color: tokenColor, size: 1, layer: 'player', visible: true, visionEnabled: true, lightingRules: '5e', ...extra,
+
+// Geometry and layer pixel assertions sample the static artwork.
+test.beforeEach(async ({ request }) => {
+  expect((await request.put('/api/settings', { data: { spellMotion: 'low-power' } })).ok()).toBe(true);
 });
-const fireball = { id: 'area-one', spellId: 'fireball', x: 4.5, y: 5.5 };
 
-async function seed(request, name, configure) {
-  const project = makeProject(name);
-  const board = project.state.boards[0];
-  Object.assign(board, {
-    columns, rows, tileSize: 42, drawings: [], tokens: [],
-    grid: { ...board.grid, visibleToDm: false, visibleToPlayers: false },
-    background: { ...board.background, src: flatArt('#FFFFFF'), opacity: 1, fitToBoard: true },
-  });
-  configure(board);
-  expect((await request.post('/api/projects', { data: project })).status()).toBe(201);
-  expect((await request.post(`/api/projects/${project.id}/open`)).ok()).toBe(true);
-  return project;
-}
-
-async function updateBoard(request, project, configure) {
-  configure(project.state.boards[0]);
-  project.updatedAt = new Date(Date.now() + 1000).toISOString();
-  expect((await request.put(`/api/projects/${project.id}`, { data: project })).ok()).toBe(true);
-}
-
-async function openGm(page, project) {
-  await page.goto('/');
-  await page.getByRole('button', { name: project.name, exact: true }).click();
-  await expect(page.locator('.board-gm')).toBeVisible();
-}
-
-async function pixels(page, cells, style) {
-  await expect.poll(() => page.locator('.board-background').evaluate((img) => img.naturalWidth)).toBeGreaterThan(0);
-  const board = await page.locator('svg.drawing-layer').boundingBox();
-  const shot = (await page.screenshot({ scale: 'css', style })).toString('base64');
-  return page.evaluate(async ({ shot, board, cells, columns, rows }) => {
-    const image = new Image();
-    image.src = `data:image/png;base64,${shot}`;
-    await image.decode();
-    const canvas = document.createElement('canvas');
-    canvas.width = image.width;
-    canvas.height = image.height;
-    const ctx = canvas.getContext('2d');
-    ctx.drawImage(image, 0, 0);
-    return cells.map(([x, y]) => {
-      const px = Math.round(board.x + x * board.width / columns);
-      const py = Math.round(board.y + y * board.height / rows);
-      if (px < 0 || py < 0 || px >= canvas.width || py >= canvas.height) {
-        throw new Error(`Pixel sample (${px}, ${py}) is outside the screenshot`);
-      }
-      return [...ctx.getImageData(px, py, 1, 1).data.slice(0, 3)];
-    });
-  }, { shot, board, cells, columns, rows });
-}
-
-function nearColor(actual, expected, tolerance = 3) {
-  expect(Math.max(...actual.map((channel, i) => Math.abs(channel - expected[i])))).toBeLessThanOrEqual(tolerance);
-}
-
-async function precedes(page, first, second) {
-  await expect(page.locator(second).first()).toBeAttached();
-  expect(await page.locator(first).first().evaluate((node, selector) => Boolean(
-    node.compareDocumentPosition(node.parentElement.querySelector(selector)) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ), second)).toBe(true);
-}
-
-async function expectPrivateTV(page, { opaqueCount = 0, privateIds = [] } = {}) {
-  await expect(page.locator('.spell-effect-labels, .spell-effects-layer [aria-label], .spell-effects-layer title')).toHaveCount(0);
-  const layers = page.locator('.spell-effects-layer');
-  const occluders = page.locator('.spell-occluder-layer');
-  await expect(occluders.locator('.fx')).toHaveCount(opaqueCount);
-  await expect(layers.locator('.fx').first()).toHaveAttribute('aria-hidden', 'true');
-  await expect(occluders.locator('[aria-label], title, [data-spell-id], [data-effect-id]')).toHaveCount(0);
-  const markup = (await layers.evaluateAll((nodes) => nodes.map((node) => node.outerHTML))).join('');
-  expect(markup).not.toMatch(/Fireball|20(?:-foot| ft)|Detect Magic|Wall of Force|Fog Cloud|\bDarkness\b|fog-cloud|area-(?:one|two|three)/i);
-  for (const id of privateIds) expect(markup).not.toContain(id);
-  expect(await page.content()).not.toMatch(/Fireball|20 ft|Detect Magic|Wall of Force/i);
-}
+test.afterEach(async ({ request }) => {
+  expect((await request.put('/api/settings', { data: { spellMotion: 'auto' } })).ok()).toBe(true);
+});
 
 test('Fireball sits above GM lighting, between the TV dim shade and fog and under tokens on both views', async ({ page, context, request }) => {
   const project = await seed(request, 'Effect layer order', (board) => {
@@ -125,7 +48,7 @@ test('Fireball sits above GM lighting, between the TV dim shade and fog and unde
 
 test('Lightning Bolt stops at the board edge on the GM and TV views', async ({ page, context, request }) => {
   const project = await seed(request, 'Effect board edge', (board) => {
-    board.effects = [{ id: 'bolt', spellId: 'lightning-bolt', x: 18.5, y: 5.5, wallsBlock: false }];
+    board.effects = [{ id: 'bolt', spellId: 'lightning-bolt', pinned: true, x: 18.5, y: 5.5, wallsBlock: false }];
     board.lighting.enabled = false;
   });
   const viewport = { width: 1800, height: 800 };

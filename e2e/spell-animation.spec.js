@@ -1,0 +1,360 @@
+import { expect, test } from '@playwright/test';
+import { CHANNEL_KEY } from '../src/lib/board.js';
+import { expectPrivateTV, fireball, nearColor, openGm, pixels, seed, updateBoard, wall } from './spellHelpers.js';
+
+const effects = '.spell-effects-layer .fx';
+const area = (id, x = 5, y = 6) => ({ ...fireball, id, x, y, sizeFt: 10 });
+const animations = (page) => page.evaluate(() => document.getAnimations()
+  .filter((animation) => animation instanceof CSSAnimation && animation.effect?.target?.closest('.spell-effects-layer'))
+  .map((animation) => ({
+    name: animation.animationName,
+    duration: animation.effect.getTiming().duration,
+    iterations: animation.effect.getTiming().iterations === Infinity ? 'infinite' : animation.effect.getTiming().iterations,
+    properties: [...new Set(animation.effect.getKeyframes().flatMap(Object.keys))]
+      .filter((key) => !['offset', 'computedOffset', 'easing', 'composite'].includes(key)),
+  })));
+
+async function setMotion(request, spellMotion) {
+  expect((await request.put('/api/settings', { data: { spellMotion } })).ok()).toBe(true);
+}
+
+async function openTV(context, motion = '') {
+  const tv = await context.newPage();
+  await tv.goto(`/?view=player${motion ? `&motion=${motion}` : ''}`);
+  await expect(tv.locator('.board-player')).toBeVisible();
+  return tv;
+}
+
+async function publish(request, project, page, configure) {
+  await updateBoard(request, project, configure);
+  // Trigger the same refresh the GM sends after saving. Subscribe to DOM
+  // mutations before this so even the shortest cast or dismiss can be seen.
+  await page.evaluate((key) => {
+    const channel = new BroadcastChannel(key);
+    channel.postMessage({ type: 'refresh' });
+    channel.close();
+  }, CHANNEL_KEY);
+}
+
+async function watchPhases(page) {
+  await page.evaluate(() => {
+    window.spellPhases = [];
+    const capture = (node) => {
+      if (node.matches?.('.fx.is-cast, .fx.is-dismiss, .fx.is-fading')) {
+        const body = node.querySelector('.fx-body');
+        window.spellPhases.push({
+          classes: [...node.classList],
+          names: body.getAnimations().map(({ animationName }) => animationName),
+          duration: body.getAnimations()[0]?.effect.getTiming().duration,
+        });
+      }
+    };
+    new MutationObserver((records) => {
+      for (const record of records) {
+        if (record.type === 'attributes') capture(record.target);
+        for (const node of record.addedNodes) {
+          capture(node);
+          node.querySelectorAll?.('.fx').forEach(capture);
+        }
+      }
+    }).observe(document.querySelector('.board'), { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+  });
+}
+
+const expectPhase = (page, classes, name, duration) => expect.poll(() => page.evaluate(() => window.spellPhases))
+  .toContainEqual(expect.objectContaining({
+    classes: expect.arrayContaining(classes),
+    ...(name ? { names: [name], duration } : {}),
+  }));
+
+test.afterEach(async ({ request }) => setMotion(request, 'auto'));
+
+test('loaded effects loop on GM and TV without replaying their cast', async ({ page, context, request }) => {
+  await setMotion(request, 'full');
+  const project = await seed(request, 'Loaded spell motion', (board) => {
+    board.effects = [area('loaded'), { id: 'mist', spellId: 'fog-cloud', x: 11, y: 6 }];
+  });
+  await openGm(page, project);
+  const tv = await openTV(context, 'full');
+  for (const view of [page, tv]) {
+    await expect(view.locator(effects)).toHaveCount(2);
+    await expect(view.locator('.fx.is-cast')).toHaveCount(0);
+    await expect.poll(async () => (await animations(view)).map(({ name }) => name)).toContain('fx-ripple-out');
+  }
+  expect((await animations(page)).map(({ name }) => name)).toContain('fx-drift');
+  expect(await tv.locator('.spell-occluder-layer').evaluate((node) => node.getAnimations({ subtree: true }).length)).toBe(0);
+  await expectPrivateTV(tv, { opaqueCount: 1 });
+});
+
+test('API additions cast with the right variants and removals dismiss', async ({ page, context, request }) => {
+  await setMotion(request, 'full');
+  const project = await seed(request, 'Cast variants', () => {});
+  await openGm(page, project);
+  const tv = await openTV(context, 'full');
+  await Promise.all([watchPhases(page), watchPhases(tv)]);
+  const variants = [
+    ['fireball', '', 'fx-cast', 420, 'fx-ripple-out'],
+    ['cone-of-cold', 'cast-sweep', 'fx-cast-sweep', 420, 'fx-shimmer'],
+    ['lightning-bolt', 'cast-strike', 'fx-cast-strike', 300, 'fx-flicker'],
+    ['fog-cloud', 'cast-spread', 'fx-cast-spread', 600, 'fx-drift'],
+    ['wall-of-fire', 'cast-wall', 'fx-cast-wall', 420, 'fx-ripple-out'],
+  ];
+  await publish(request, project, page, (board) => {
+    board.effects = variants.map(([spellId], i) => ({ ...area(`new-${i}`, 3 + 2 * i), spellId }));
+  });
+  for (const [id, variant, cast, duration, loop] of variants) {
+    const classes = ['is-cast', ...(variant ? [variant] : [])];
+    await expectPhase(page, classes, cast, duration);
+    if (id !== 'fog-cloud') await expectPhase(tv, classes, cast, duration);
+    await expect.poll(async () => (await animations(page)).map(({ name }) => name)).toContain(loop);
+  }
+  await expect(page.locator('.fx.is-cast')).toHaveCount(0);
+  await expect(tv.locator('.spell-occluder-layer .fx')).toHaveCount(1);
+  expect(await tv.locator('.spell-occluder-layer').evaluate((node) => node.getAnimations({ subtree: true }).length)).toBe(0);
+
+  await publish(request, project, page, (board) => { board.effects = []; });
+  await expectPhase(page, ['is-dismiss'], 'fx-fade', 320);
+  await expectPhase(tv, ['is-dismiss'], 'fx-fade', 320);
+  await expect(page.locator('.spell-effect-label')).toHaveCount(0);
+  await expect(page.locator(effects)).toHaveCount(0);
+  await expect(tv.locator(effects)).toHaveCount(0);
+});
+
+test('instant casts fade on TV and stay spent and labelled on the GM view', async ({ page, context, request }) => {
+  await setMotion(request, 'full');
+  const project = await seed(request, 'Instant spell motion', (board) => {
+    board.effects = [{ ...area('loaded', 3), pinned: false }];
+  });
+  await openGm(page, project);
+  const tv = await openTV(context, 'full');
+  await expect(page.locator('.is-spent .fx-body')).toHaveCSS('opacity', '0.35');
+  await expect(tv.locator('.is-spent .fx-body')).toHaveCSS('opacity', '0');
+  await Promise.all([watchPhases(page), watchPhases(tv)]);
+  await publish(request, project, page, (board) => {
+    board.effects.push({ ...area('fresh', 7), pinned: false }, area('pinned', 11));
+  });
+  await expectPhase(tv, ['is-cast', 'is-instant'], 'fx-cast', 420);
+  await expectPhase(tv, ['is-fading'], 'fx-fade', 320);
+  await expectPhase(page, ['is-fading'], 'fx-spend', 320);
+  await expect(tv.locator('.fx.is-spent')).toHaveCount(2);
+  await expect(tv.locator('.fx.is-spent .fx-body').last()).toHaveCSS('opacity', '0');
+  await expect(tv.locator('.fx:not(.is-spent) .fx-body')).toHaveCSS('opacity', '1');
+  await expect(page.locator('.fx.is-spent .fx-body').last()).toHaveCSS('opacity', '0.35');
+  await expect(page.locator('.spell-effect-label-name').filter({ hasText: 'Fireball' })).toHaveCount(3);
+  await expectPrivateTV(tv);
+});
+
+test('reduced motion uses a short cast fade and only opacity pulses on sustained fills', async ({ page, request }) => {
+  await setMotion(request, 'auto');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const project = await seed(request, 'Reduced spell motion', (board) => { board.effects = [{ ...area('pulse'), spellId: 'magic-circle' }]; });
+  await openGm(page, project);
+  await expect(page.locator('.spell-effects-layer')).toHaveClass(/\breduced\b/);
+  await watchPhases(page);
+  await publish(request, project, page, (board) => {
+    board.effects.push({ ...area('instant', 8), pinned: false }, { id: 'fog', spellId: 'fog-cloud', x: 12, y: 6 });
+  });
+  await expectPhase(page, ['is-cast'], 'fx-fade-in', 150);
+  await expect.poll(async () => (await animations(page)).filter(({ iterations }) => iterations === 'infinite'))
+    .toEqual([{ name: 'fx-slow-pulse', duration: 6000, iterations: 'infinite', properties: ['opacity'] }]);
+  const explicit = await openTV(page.context(), 'full');
+  await explicit.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(explicit.locator('.spell-effects-layer.full.motion-ok').first()).toBeAttached();
+  await expect.poll(async () => (await animations(explicit)).map(({ name }) => name)).toContain('fx-orbit');
+});
+
+test('low power works through the shared setting and a TV-only URL override', async ({ page, context, request }) => {
+  const project = await seed(request, 'Low-power spells', (board) => { board.effects = [area('loop')]; });
+  await setMotion(request, 'low-power');
+  await openGm(page, project);
+  await expect(page.locator('.spell-effects-layer.low-power')).toBeAttached();
+  expect(await animations(page)).toEqual([]);
+  await watchPhases(page);
+  await publish(request, project, page, (board) => { board.effects.push({ ...area('instant', 8), pinned: false }); });
+  await expectPhase(page, ['is-cast'], 'fx-fade-in', 200);
+  await expectPhase(page, ['is-fading'], 'fx-spend', 320);
+  await setMotion(request, 'full');
+  const tv = await openTV(context, 'low-power');
+  await expect(tv.locator('.spell-effects-layer.low-power')).toBeAttached();
+  expect(await animations(tv)).toEqual([]);
+  const full = await openTV(context);
+  await expect(full.locator('.spell-effects-layer.full')).toBeAttached();
+  await expect.poll(async () => (await animations(full)).map(({ name }) => name)).toContain('fx-ripple-out');
+});
+
+test('auto uses core count only on TV and stops measuring when the board is empty', async ({ page, context, request }) => {
+  await setMotion(request, 'auto');
+  await context.addInitScript(() => {
+    Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 4 });
+    const raf = window.requestAnimationFrame.bind(window);
+    window.frameRequests = 0;
+    window.requestAnimationFrame = (callback) => {
+      window.frameRequests++;
+      return raf(callback);
+    };
+  });
+  const project = await seed(request, 'TV core rule', (board) => { board.effects = [area('loaded')]; });
+  await openGm(page, project);
+  const tv = await openTV(context);
+  await expect(page.locator('.spell-effects-layer.full')).toBeAttached();
+  await expect(tv.locator('.spell-effects-layer.low-power')).toBeAttached();
+  expect(await animations(tv)).toEqual([]);
+  await publish(request, project, page, (board) => { board.effects = []; });
+  await expect(page.locator('.spell-effects-layer')).toHaveCount(0);
+  const requests = await page.evaluate(async () => {
+    const before = window.frameRequests;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    return window.frameRequests - before;
+  });
+  expect(requests).toBeLessThanOrEqual(2);
+});
+
+async function traceCast(page, trigger) {
+  const session = await page.context().newCDPSession(page);
+  const events = [];
+  session.on('Tracing.dataCollected', ({ value }) => events.push(...value));
+  const complete = new Promise((resolve) => session.once('Tracing.tracingComplete', resolve));
+  await session.send('Tracing.start', { categories: 'devtools.timeline,blink.user_timing,toplevel' });
+  try {
+    await trigger();
+  } finally {
+    await session.send('Tracing.end');
+    await complete;
+    await session.detach();
+  }
+  const start = events.find(({ name }) => name === 'spell-cast-start');
+  const end = events.find(({ name }) => name === 'spell-cast-end');
+  expect(start).toBeDefined();
+  expect(end).toBeDefined();
+  const intervals = events.filter(({ pid, tid, name, ph, ts, dur }) =>
+    pid === start.pid && tid === start.tid && ph === 'X'
+      && ['RunTask', 'ThreadControllerImpl::RunTask'].includes(name)
+      && ts < end.ts && ts + dur > start.ts,
+  ).map(({ ts, dur }) => [Math.max(ts, start.ts), Math.min(ts + dur, end.ts)])
+    .sort(([a], [b]) => a - b);
+  expect(intervals.length).toBeGreaterThan(0);
+  let previousEnd = start.ts;
+  let total = 0;
+  for (const [from, to] of intervals) {
+    total += Math.max(0, to - Math.max(from, previousEnd));
+    previousEnd = Math.max(previousEnd, to);
+  }
+  return total / 1000;
+}
+
+test('a seventh cast stays within the frame budget and loops stop at eight', async ({ page, request }) => {
+  await setMotion(request, 'full');
+  const project = await seed(request, 'Spell budget', (board) => {
+    board.effects = Array.from({ length: 6 }, (_, i) => area(`initial-${i}`, 3 + i));
+  });
+  await openGm(page, project);
+  await expect(page.locator('.fx-anim')).toHaveCount(6);
+  await page.evaluate(() => {
+    // Mark after the poll's JSON is available, excluding HTTP and body decoding.
+    // The observer forces animation style resolution before marking the end.
+    const json = Response.prototype.json;
+    Response.prototype.json = async function () {
+      const payload = await json.call(this);
+      if (this.url.endsWith('/api/projects') && payload.projects?.some(({ state }) =>
+        state.boards.some(({ effects }) => effects?.some(({ id }) => id === 'budget-cast')))) {
+        performance.mark('spell-cast-start');
+      }
+      return payload;
+    };
+    const observer = new MutationObserver(() => {
+      const node = document.querySelector('.spell-effects-layer .fx.is-cast');
+      if (!node || !performance.getEntriesByName('spell-cast-start').length) return;
+      node.getAnimations({ subtree: true });
+      performance.mark('spell-cast-end');
+      performance.measure('spell-cast', 'spell-cast-start', 'spell-cast-end');
+      observer.disconnect();
+      Response.prototype.json = json;
+    });
+    observer.observe(document.querySelector('.drawing-layer'), { childList: true, subtree: true });
+  });
+  const elapsed = await traceCast(page, async () => {
+    await publish(request, project, page, (board) => { board.effects.push(area('budget-cast', 9)); });
+    await expect.poll(() => page.evaluate(() => performance.getEntriesByName('spell-cast').length)).toBe(1);
+  });
+  const measurement = `${elapsed.toFixed(2)} ms of main-thread tasks from decoded board to styled cast`;
+  test.info().annotations.push({ type: 'cast budget', description: measurement });
+  console.log(`SPELL_BUDGET ${measurement}`);
+  expect(elapsed).toBeLessThan(16);
+  await publish(request, project, page, (board) => {
+    board.effects.push(area('eighth', 10), area('ninth', 11), area('tenth', 12));
+  });
+  await expect(page.locator('.fx-anim')).toHaveCount(8);
+  await expect(page.locator('.fx.is-frozen')).toHaveCount(2);
+  await expect(page.locator(effects).nth(0)).toHaveClass(/is-frozen/);
+  await expect(page.locator(effects).nth(1)).toHaveClass(/is-frozen/);
+  const keyframes = await page.evaluate(() => document.getAnimations()
+    .filter((animation) => animation instanceof CSSAnimation)
+    .map((animation) => [animation.animationName, ...new Set(animation.effect.getKeyframes().flatMap(Object.keys))]));
+  expect(keyframes.some(([name]) => name === 'fx-ripple-out')).toBe(true);
+  for (const [name, ...properties] of keyframes) {
+    expect(properties.every((key) => ['opacity', 'transform', 'offset', 'computedOffset', 'easing', 'composite'].includes(key)), name).toBe(true);
+  }
+});
+
+test('panning out of view pauses the loop until its world bounds return', async ({ page, request }) => {
+  await setMotion(request, 'full');
+  const project = await seed(request, 'Offscreen loops', (board) => {
+    board.effects = [area('west', 3), area('east', 17)];
+  });
+  await openGm(page, project);
+  const shell = page.locator('.board-shell-gm');
+  await shell.evaluate((node) => {
+    // The shell is a flex item and normally grows to fill the map viewport.
+    node.style.flex = 'none';
+    node.style.width = '400px';
+    node.scrollLeft = 0;
+  });
+  const probeVisibility = () => page.locator('.spell-effects-layer [data-fx-probe]').evaluateAll((probes) =>
+    probes.map((probe) => {
+      const shell = probe.closest('.board-shell-gm');
+      const { left, top } = shell.getBoundingClientRect();
+      const bounds = probe.getBoundingClientRect();
+      return bounds.right > left && bounds.left < left + shell.clientWidth
+        && bounds.bottom > top && bounds.top < top + shell.clientHeight;
+    }));
+  const west = page.locator(effects).first().locator('.fx-anim');
+  const east = page.locator(effects).last().locator('.fx-anim');
+  await expect.poll(probeVisibility).toEqual([true, false]);
+  await expect(west).toHaveCSS('animation-play-state', 'running');
+  await expect(east).toHaveCSS('animation-play-state', 'paused');
+  await shell.evaluate((node) => { node.scrollLeft = node.scrollWidth; });
+  await expect.poll(probeVisibility).toEqual([false, true]);
+  await expect(west).toHaveCSS('animation-play-state', 'paused');
+  await expect(east).toHaveCSS('animation-play-state', 'running');
+});
+
+test('cast and ripple frames stay clipped at the wall on GM and TV', async ({ page, context, request }) => {
+  await setMotion(request, 'full');
+  const project = await seed(request, 'Animated wall clip', (board) => {
+    board.lighting.walls = [wall('clip', 6, 0, 6, 14)];
+  });
+  await openGm(page, project);
+  const tv = await openTV(context, 'full');
+  for (const view of [page, tv]) {
+    const now = Date.now();
+    await view.clock.install({ time: now });
+    await view.clock.pauseAt(now + 1000);
+  }
+  await publish(request, project, page, (board) => { board.effects = [fireball]; });
+  for (const view of [page, tv]) {
+    await expect(view.locator('.spell-effects-layer')).toHaveAttribute('data-map-tone', 'light');
+    await expect(view.locator('.fx.is-cast')).toHaveCount(1);
+    for (const time of [120, 280, 760, 1220]) {
+      await view.locator('.fx').evaluate((node, time) => {
+        node.getAnimations({ subtree: true }).forEach((animation) => {
+          animation.pause();
+          animation.currentTime = time;
+        });
+      }, time);
+      const [inside, across] = await pixels(view, [[5.3, 5.4], [6.7, 5.4]]);
+      expect(inside[1]).toBeLessThan(235);
+      nearColor(across, [255, 255, 255]);
+    }
+  }
+  await expectPrivateTV(tv);
+});

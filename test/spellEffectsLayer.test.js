@@ -5,9 +5,10 @@ import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { transformWithEsbuild } from 'vite';
+import { effectGeometry } from '../src/lib/spellEffects.js';
 import { makeBoard } from '../src/lib/board.js';
 
-test('TV markup omits a hidden occluder from both spell layers', async () => {
+async function loadRenderer() {
   const url = new URL('../src/components/SpellEffectsLayer.jsx', import.meta.url);
   const { code } = await transformWithEsbuild(await readFile(url, 'utf8'), url.pathname, { loader: 'jsx' });
   const hook = registerHooks({
@@ -15,13 +16,17 @@ test('TV markup omits a hidden occluder from both spell layers', async () => {
       ? { shortCircuit: true, format: 'module', source: code }
       : nextLoad(target, context),
   });
-  let SpellEffectsLayer;
   try {
-    ({ SpellEffectsLayer } = await import(url.href));
+    return await import(url.href);
   } finally {
     hook.deregister();
   }
 
+}
+
+const { SpellEffectsLayer, SpellEffect } = await loadRenderer();
+
+test('TV markup omits a hidden occluder from both spell layers', () => {
   const board = makeBoard();
   board.lighting.walls = [{ start: { x: 6, y: 0 }, end: { x: 6, y: 14 }, freeform: true }];
   board.effects = [
@@ -34,7 +39,7 @@ test('TV markup omits a hidden occluder from both spell layers', async () => {
     createElement(SpellEffectsLayer, { board, tile: 42, isGm: false, opaque: true, mask: 'url(#seen)' }),
   ));
   const hidden = render();
-  assert.match(hidden, /class="fx"/);
+  assert.match(hidden, /class="fx is-spent is-instant"/);
   assert.match(hidden, /class="fx fx-fog"/);
   assert.match(hidden, /mask="url\(#seen\)"[^>]+aria-hidden="true"/);
   assert.doesNotMatch(hidden, /fx-void|secret-void|aria-label=|<title/);
@@ -45,4 +50,40 @@ test('TV markup omits a hidden occluder from both spell layers', async () => {
   const shown = render();
   assert.equal([...shown.matchAll(/class="fx fx-void"/g)].length, 1);
   assert.doesNotMatch(shown, /darkness|secret-void|fog-cloud|public-cloud/i);
+});
+
+
+test('preview markup draws the local outline and origin without loops or hatching', () => {
+  const board = makeBoard();
+  const effect = { id: 'preview', spellId: 'lightning-bolt', x: 4, y: 5, angle: 30 };
+  const geometry = effectGeometry(effect, board, 42);
+  const markup = renderToStaticMarkup(createElement(SpellEffect, { effect, geometry, tile: 42, preview: true, isGm: true }));
+  assert.match(markup, /is-preview/);
+  assert.match(markup, /translate\(168 210\) rotate\(30\)/);
+  assert.match(markup, /class="fx-origin"/);
+  assert.doesNotMatch(markup, /class="fx-anim|fx-hatch|is-cast/);
+});
+
+test('build six looping effects and a new cast within the markup budget', (t) => {
+  const board = makeBoard();
+  board.lighting.walls = [{ start: { x: 7, y: 0 }, end: { x: 7, y: 14 }, freeform: true }];
+  const tile = 42;
+  const spells = ['fog-cloud', 'web', 'magic-circle', 'darkness', 'spirit-guardians', 'wall-of-force', 'fireball'];
+  const effects = spells.map((spellId, i) => ({
+    id: `budget-${i}`, spellId, x: 4 + i, y: 6, variant: 'alt', pinned: i < 6,
+  }));
+  // The board already has six effects. Include cold geometry work for the new cast.
+  effects.slice(0, 6).forEach((effect) => effectGeometry(effect, board, tile));
+  const start = performance.now();
+  const timeline = effects.map((effect, i) => ({
+    effect, geometry: effectGeometry(effect, board, tile), tile, phase: i === 6 ? 'cast' : 'loop',
+  }));
+  const markup = renderToStaticMarkup(createElement('svg', null,
+    createElement(SpellEffectsLayer, { board, tile, isGm: true, timeline }),
+  ));
+  const elapsed = performance.now() - start;
+  t.diagnostic(`Six loops and one cast, including new geometry: ${elapsed.toFixed(2)} ms`);
+  assert.ok(elapsed < 100, `markup took ${elapsed.toFixed(2)} ms`);
+  assert.equal([...markup.matchAll(/class="fx-anim\b/g)].length, 7);
+  assert.equal([...markup.matchAll(/\bis-cast\b/g)].length, 1);
 });

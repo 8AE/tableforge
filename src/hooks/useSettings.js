@@ -6,7 +6,7 @@ const POLL_MS = 5000;
 // An idle poll that finds nothing new must not re-render the table display.
 const keepIfSame = (current, next) => (Object.keys(next).every((key) => current[key] === next[key]) ? current : next);
 
-// The host's shared settings (TV text size, start in full screen). The table TV polls
+// The host's shared settings. The table TV polls
 // so a change made on the DM screen shows up there without a reload.
 export function useSettings({ poll = false } = {}) {
   const [settings, setSettings] = useState(defaultSettings);

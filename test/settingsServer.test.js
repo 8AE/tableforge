@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test, { after, before, beforeEach } from 'node:test';
 
-const defaults = { tvTextSize: 'medium', startFullScreen: false };
+const defaults = { tvTextSize: 'medium', startFullScreen: false, spellMotion: 'auto' };
 let dataDir, settingsFile, child, url;
 
 before(async () => {
@@ -75,7 +75,7 @@ for (const [name, contents] of [
 }
 
 test('GET reads valid settings with a leading UTF-8 BOM', async () => {
-  const settings = { tvTextSize: 'small', startFullScreen: true };
+  const settings = { ...defaults, tvTextSize: 'small', startFullScreen: true };
   await fs.writeFile(settingsFile, '\uFEFF' + JSON.stringify(settings));
   await expectSettings(settings);
 });
@@ -97,4 +97,14 @@ test('a settings directory is preserved and a failed PUT does not block subseque
   assert.equal(saved.status, 200);
   assert.deepEqual(await saved.json(), { ...defaults, startFullScreen: true });
   await expectSettings({ ...defaults, startFullScreen: true });
+});
+
+
+test('PUT persists a valid spell motion choice and ignores invalid updates', async () => {
+  const saved = await putSettings({ spellMotion: 'reduced' });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(await saved.json(), { ...defaults, spellMotion: 'reduced' });
+  const invalid = await putSettings({ spellMotion: 'fast' });
+  assert.equal(invalid.status, 200);
+  await expectSettings({ ...defaults, spellMotion: 'reduced' });
 });

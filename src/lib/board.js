@@ -390,7 +390,7 @@ export function normalizeGrid(grid = {}) {
 
 function normalizeSpellEffect(input) {
   if (!input || typeof input !== 'object') return null;
-  const { id, spellId, x, y, angle, sizeFt, visibleToPlayers, casterId } = input;
+  const { id, spellId, x, y, angle, sizeFt, visibleToPlayers, casterId, pinned } = input;
   if (typeof id !== 'string' || !id.trim() || typeof spellId !== 'string' || !spellId.trim()
     || !Number.isFinite(x) || !Number.isFinite(y)) return null;
 
@@ -399,6 +399,7 @@ function normalizeSpellEffect(input) {
     variant: input.variant === 'alt' ? 'alt' : 'main',
     angle: Number.isFinite(angle) ? angle : 0,
     ...(Number.isFinite(sizeFt) && sizeFt > 0 ? { sizeFt } : {}),
+    ...(typeof pinned === 'boolean' ? { pinned } : {}),
     ...(visibleToPlayers === undefined ? {} : { visibleToPlayers: Boolean(visibleToPlayers) }),
     ...(typeof casterId === 'string' && casterId.trim() ? { casterId } : {}),
     wallsBlock: input.wallsBlock !== false,
