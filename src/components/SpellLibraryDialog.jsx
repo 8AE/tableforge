@@ -240,7 +240,7 @@ const movement = {
   drifts: 'Drifts', attached_to_creature: 'With the affected creature',
 };
 
-function SpellDetail({ spell, placement, onChange, favorite, onFavorite, onPick }) {
+function SpellDetail({ spell, placement, onChange, favorite, onFavorite, onPick, allowMotion }) {
   const spec = areaSpec(spell, { variant: placement.variant });
   const instant = spell.duration.kind === 'instant';
   const facts = [
@@ -255,7 +255,7 @@ function SpellDetail({ spell, placement, onChange, favorite, onFavorite, onPick 
     <section className="spell-library-detail" aria-label="Spell details">
       <div className="spell-library-detail-body">
         <span className="spell-library-caption">Spell</span>
-        <SpellLibraryPreview spell={spell} variant={placement.variant} detail />
+        <SpellLibraryPreview spell={spell} variant={placement.variant} animated={allowMotion} detail />
         <header>
           <h3>{spell.name}</h3>
           <p>{levelLabel(spell.level)} · {spell.school} · {spell.srd ? 'SRD 5.2' : 'PHB 2024 (non-SRD)'}</p>
@@ -355,7 +355,7 @@ export function SpellLibraryDialog({ effects, motion, opener, onClose, onPick })
               }}>Clear filters</button>
             </div>}
         </div>
-        {spell && <SpellDetail key={spell.id} spell={spell} placement={placement}
+        {spell && <SpellDetail key={spell.id} spell={spell} placement={placement} allowMotion={mode === 'full'}
           onChange={(patch) => setDraft({ ...placement, ...patch })} favorite={favorites.has(spell.id)}
           onFavorite={() => {
             const next = toggleSpellFavorite(favorites, spell.id);

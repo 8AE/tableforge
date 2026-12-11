@@ -44,6 +44,7 @@ async function watchPhases(page) {
         const body = node.querySelector('.fx-body');
         window.spellPhases.push({
           classes: [...node.classList],
+          occluder: Boolean(node.closest('.spell-occluder-layer')),
           names: body.getAnimations().map(({ animationName }) => animationName),
           running: node.getAnimations({ subtree: true })
             .filter(({ playState }) => playState === 'running').map(({ animationName }) => animationName),
@@ -142,20 +143,29 @@ test('API additions cast with the right variants and removals dismiss', async ({
     ['fireball', '', 'fx-cast', 420, 'fx-ripple-out'],
     ['cone-of-cold', 'cast-sweep', 'fx-cast-sweep', 420, 'fx-shimmer'],
     ['lightning-bolt', 'cast-strike', 'fx-cast-strike', 300, 'fx-flicker'],
-    ['fog-cloud', 'cast-spread', 'fx-cast-spread', 600, 'fx-drift'],
-    ['wall-of-fire', 'cast-wall', 'fx-cast-wall', 420, 'fx-ripple-out'],
+    ['fog-cloud', 'cast-spread', 'fx-cast-spread', 600, 'fx-drift', 'fx-fog'],
+    ['wall-of-fire', 'cast-wall', 'fx-cast-wall', 420, 'fx-ripple-out', 'fx-barrier', 'anim-ripple-out'],
+    ['wall-of-force', 'cast-wall', 'fx-cast-wall', 420, 'fx-breathe-edge', null, 'anim-edge-breathe'],
   ];
   await publish(request, project, page, (board) => {
     board.effects = variants.map(([spellId], i) => ({ ...area(`new-${i}`, 3 + 2 * i), spellId }));
   });
-  for (const [id, variant, cast, duration, loop] of variants) {
-    const classes = ['is-cast', ...(variant ? [variant] : [])];
-    await expectPhase(page, classes, cast, duration);
-    if (id !== 'fog-cloud') await expectPhase(tv, classes, cast, duration);
+  for (const [, variant, cast, duration, loop, tvOccluder, wallLoopClass] of variants) {
+    const classes = ['is-cast', variant, wallLoopClass].filter(Boolean);
+    await expectPhase(page, tvOccluder ? [...classes, tvOccluder] : classes, cast, duration);
+    if (tvOccluder) {
+      const occluder = tv.locator(`.spell-occluder-layer .${tvOccluder}`);
+      await expect(occluder).toHaveCount(1);
+      await expect(occluder).not.toHaveClass(/\bis-cast\b/);
+    } else {
+      await expectPhase(tv, classes, cast, duration);
+    }
     await expect.poll(async () => (await animations(page)).map(({ name }) => name)).toContain(loop);
   }
   await expect(page.locator('.fx.is-cast')).toHaveCount(0);
-  await expect(tv.locator('.spell-occluder-layer .fx')).toHaveCount(1);
+  await expect(tv.locator('.spell-occluder-layer .fx')).toHaveCount(2);
+  expect(await tv.evaluate(() => window.spellPhases.some(({ occluder, classes }) =>
+    occluder && classes.includes('is-cast')))).toBe(false);
   expect(await tv.locator('.spell-occluder-layer').evaluate((node) => node.getAnimations({ subtree: true }).length)).toBe(0);
 
   await publish(request, project, page, (board) => { board.effects = []; });

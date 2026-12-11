@@ -229,10 +229,13 @@ test('library previews honor Auto and Full under OS reduced motion', async ({ pa
     const dialog = await openLibrary(page);
     await search(dialog).fill('Hunger of Hadar');
     await expect(preview).toBeVisible();
+    await card(dialog, 'Hunger of Hadar').click();
   };
 
+  const detail = library(page).getByRole('region', { name: 'Spell details' }).locator('.spell-library-preview');
   await showPreview();
   expect(await runningAnimations(preview)).toBe(0);
+  expect(await runningAnimations(detail)).toBe(0);
   await page.keyboard.press('Escape');
   await expect(library(page)).toHaveCount(0);
 
@@ -245,6 +248,13 @@ test('library previews honor Auto and Full under OS reduced motion', async ({ pa
     await settings.getByRole('button', { name: 'Close settings' }).click();
     await showPreview();
     await expect.poll(() => runningAnimations(preview)).toBeGreaterThan(0);
+    await expect.poll(() => runningAnimations(detail)).toBeGreaterThan(0);
+    await page.keyboard.press('Escape');
+    await page.getByRole('navigation', { name: 'App settings' }).getByRole('button', { name: 'Settings' }).click();
+    await settings.getByRole('group', { name: 'Spell animations' }).getByRole('button', { name: 'Reduced', exact: true }).click();
+    await settings.getByRole('button', { name: 'Close settings' }).click();
+    await showPreview();
+    expect(await runningAnimations(detail)).toBe(0);
   } finally {
     expect((await request.put('/api/settings', { data: { spellMotion: 'auto' } })).ok()).toBe(true);
   }

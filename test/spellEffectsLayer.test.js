@@ -76,6 +76,20 @@ test('TV markup omits a hidden occluder from both spell layers', () => {
   assert.doesNotMatch(shown, /darkness|secret-void|fog-cloud|public-cloud/i);
 });
 
+test('only coloured heavy obscurement adds a fog wash to the TV surface', () => {
+  const board = makeBoard();
+  board.effects = [
+    { id: 'fog', spellId: 'fog-cloud', x: 8, y: 5 },
+    { id: 'poison', spellId: 'cloudkill', x: 15, y: 5 },
+  ];
+  const tv = renderToStaticMarkup(createElement('svg', null,
+    createElement(SpellEffectsLayer, { board, tile: 42, isGm: false, opaque: true }),
+  ));
+  assert.equal([...tv.matchAll(/class="fx-fill"/g)].length, 2);
+  assert.equal([...tv.matchAll(/class="fx-fog-wash"/g)].length, 1);
+  assert.match(tv, /--fx-tint:var\(--fx-poison-tint\)/);
+});
+
 test('TV omits ended areas and opaque effects while the GM sees the spent bodies', () => {
   const board = makeBoard();
   board.effects = [

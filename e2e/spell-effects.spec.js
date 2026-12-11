@@ -31,7 +31,7 @@ test('Fireball sits above GM lighting, between the TV dim shade and fog and unde
   await precedes(page, '.spell-effects-layer', '.lighting-wall');
   await precedes(page, '.spell-effects-layer', '.door-icon');
   await precedes(tv, '.lighting-player > .lighting-dim', '.spell-effects-layer');
-  await precedes(tv, '.lighting-player > .spell-effects-layer', '.lighting-darkness');
+  await precedes(tv, '.lighting-player > .spell-effects-layer', '.tv-los-layer .lighting-darkness');
 
   for (const view of [page, tv]) {
     await expect(view.locator('.spell-effects-layer')).toHaveAttribute('data-map-tone', 'light');
@@ -169,7 +169,7 @@ test('TV Fireballs have the same blend strength in bright and dim light and stay
   await expect(page.locator('.lighting-player .fx')).toHaveCount(3);
   await expect(page.locator('.spell-effects-layer')).toHaveAttribute('data-map-tone', 'light');
   await precedes(page, '.lighting-player > .lighting-dim', '.spell-effects-layer');
-  await precedes(page, '.lighting-player > .spell-effects-layer', '.lighting-darkness');
+  await precedes(page, '.lighting-player > .spell-effects-layer', '.tv-los-layer .lighting-darkness');
   const painted = await pixels(page, spots);
   await updateBoard(request, project, (board) => { board.effects = []; });
   await expect(page.locator('.lighting-player .fx')).toHaveCount(0);
@@ -249,19 +249,25 @@ test('TV occluders cover monsters, leave party tokens visible, stop at a wall, a
   const check = async () => {
     await expect(tv.locator('.spell-occluder-layer .fx-fill')).toHaveCount(2);
     await expect(tv.locator('.spell-occluder-layer .fx-edge, :is(.drawing-layer, .lighting-player-layer) .fx')).toHaveCount(0);
-    await expect(tv.locator('.map-token img')).toHaveCount(4);
+    await expect(tv.locator('.map-token img')).toHaveCount(2);
     await expectPrivateTV(tv, { opaqueCount: 2 });
     const [dark, fog, outside, acrossWall, party] = await pixels(tv, spots);
-    nearColor(dark, [0, 0, 0]);
-    nearColor(fog, [185, 185, 198]);
+    nearColor(dark, [10, 10, 12]);
+    nearColor(fog, [189, 189, 201]);
     nearColor(outside, blue);
     nearColor(acrossWall, [255, 255, 255]);
     nearColor(party, blue);
   };
   await check();
   await updateBoard(request, project, (board) => { board.lighting.enabled = true; });
-  await expect(tv.locator('.spell-occluder-layer .spell-effects-layer')).toHaveAttribute('mask', /^url\(#seen-/);
-  await check();
+  await expect(tv.locator('.spell-occluder-layer .spell-effects-layer')).toHaveAttribute('mask', /^url\(#occluder-los-/);
+  await expect(tv.locator('.map-token img')).toHaveCount(2);
+  const [dark, fog, outside, acrossWall, party] = await pixels(tv, spots);
+  nearColor(dark, [10, 10, 12]);
+  nearColor(fog, [176, 176, 189], 12);
+  nearColor(outside, blue);
+  nearColor(acrossWall, [255, 255, 255]);
+  nearColor(party, blue);
   await openGm(page, project);
   await expect(page.locator('.map-token img')).toHaveCount(4);
   const [gmDark, gmFog] = await pixels(page, spots.slice(0, 2));
@@ -290,9 +296,10 @@ test('a per-player TV lifts only that player’s party tokens above Darkness', a
   await page.goto('/?view=player&player=Sam');
   await expect(page.locator('.spell-occluder-layer .fx-fill')).toHaveCount(1);
   await expect(page.locator('.map-token img')).toHaveCount(2);
+  await expect(page.locator('.tv-party-token')).toHaveCount(1);
   const [sam, alex] = await pixels(page, [[4.5, 5.5], [5.5, 5.5]]);
   nearColor(sam, [62, 167, 255]);
-  nearColor(alex, [0, 0, 0]);
+  nearColor(alex, [10, 10, 12]);
 });
 
 test('Fireball on a wall renders on one side and Darkness on a wall end covers both', async ({ page, context, request }) => {
@@ -317,6 +324,6 @@ test('Fireball on a wall renders on one side and Darkness on a wall end covers b
   await expectPrivateTV(tv, { opaqueCount: 1, privateIds: ['endpoint-occluder'] });
   await expect(tv.locator('.spell-occluder-layer .fx-void .fx-fill')).toHaveCount(1);
   const [left, right] = await pixels(tv, [[5.25, 5.5], [6.75, 5.5]]);
-  nearColor(left, [0, 0, 0]);
-  nearColor(right, [0, 0, 0]);
+  nearColor(left, [10, 10, 12]);
+  nearColor(right, [10, 10, 12]);
 });
