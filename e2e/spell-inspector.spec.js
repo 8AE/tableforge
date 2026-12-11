@@ -9,11 +9,11 @@ const shell = (page) => page.locator('.board-shell-gm');
 const outline = (page) => page.locator('.spell-selection-outline');
 const spellRows = (page) => inspector(page).getByRole('list', { name: 'Effects on this board' });
 
-async function storedBoard(request, project) {
+async function storedBoard(request, project, index = 0) {
   const response = await request.get('/api/projects');
   expect(response.ok()).toBeTruthy();
   const { projects } = await response.json();
-  return projects.find(({ id }) => id === project.id).state.boards[0];
+  return projects.find(({ id }) => id === project.id).state.boards[index];
 }
 
 const storedEffects = async (request, project) => (await storedBoard(request, project)).effects;
@@ -558,14 +558,16 @@ test('a rounds-left edit can end a spell and Previous round clears its notice', 
   await selectAt(page, 8, 6);
   const panel = inspector(page);
   const notices = page.locator('.spell-notice-region');
-  await expect(notices).toHaveCount(0);
+  await expect(notices).toBeAttached();
+  await expect(notices).toBeEmpty();
   await number(panel, 'Rounds left', 0);
   await expect(notices).toHaveText(/Magic Circle ended/);
-  await expect(notices).toHaveAttribute('role', 'status');
   await expect(notices).toHaveAttribute('aria-live', 'polite');
   await pushUpdate(page, { status: 'checking' });
   const update = page.locator('.update-region .update-notice');
   await expect(update).toContainText('Checking for updates…');
+  await expect(page.locator('.update-region')).toHaveAttribute('role', 'status');
+  expect(await notices.getAttribute('role')).toBeNull();
   await expect.poll(async () => {
     const spell = await notices.boundingBox();
     const desktop = await update.boundingBox();
@@ -574,7 +576,7 @@ test('a rounds-left edit can end a spell and Previous round clears its notice', 
   await pushUpdate(page, { status: 'idle' });
   await page.getByRole('button', { name: 'Round 2', exact: true }).click();
   await page.getByRole('dialog', { name: 'Round 2' }).getByRole('button', { name: 'Previous round' }).click();
-  await expect(notices).toHaveCount(0);
+  await expect(notices).toBeEmpty();
   await expect(panel.getByRole('spinbutton', { name: 'Rounds left' })).toHaveValue('1');
 });
 
@@ -588,7 +590,7 @@ test('the ended stack caps at three individual notices and Remove all is one und
   await inspector(page).getByRole('button', { name: 'Next round' }).click();
   const notices = page.locator('.spell-notice-region');
   await expect(notices.getByText('Magic Circle ended', { exact: true })).toHaveCount(3);
-  await expect(notices.getByText('2 effects ended', { exact: true })).toBeVisible();
+  await expect(notices.getByText('5 effects ended', { exact: true })).toBeVisible();
   await notices.getByRole('button', { name: 'Remove all', exact: true }).click();
   await expect(notices.locator('.spell-notice-card')).toHaveCount(0);
   await expect.poll(() => storedEffects(request, project)).toHaveLength(0);
@@ -596,4 +598,133 @@ test('the ended stack caps at three individual notices and Remove all is one und
   await expect.poll(async () => (await storedEffects(request, project)).map(({ roundsLeft }) => roundsLeft))
     .toEqual([0, 0, 0, 0, 0]);
   await expect(notices.locator('.spell-notice-card')).toHaveCount(0);
+});
+
+test('Next twice and Previous twice restore one round left with one undo per step', async ({ page, context, request }) => {
+  const project = await seed(request, 'Reverse spell rounds', (board) => {
+    board.effects = [
+      effect('circle', 'magic-circle', 8, 6, { roundsLeft: 1 }),
+      effect('already-ended', 'darkness', 4, 4, { roundsLeft: 0, visibleToPlayers: true }),
+    ];
+  });
+  await openGm(page, project);
+  const tv = await context.newPage();
+  await tv.goto('/?view=player&motion=full');
+  const circle = tv.locator('.drawing-layer .spell-effects-layer .fx');
+  const darkness = tv.locator('.board-player .fx-void');
+  await expect(circle).toHaveCount(1);
+  await expect(darkness).toHaveCount(0);
+  // Record the transient dismissal even if it completes during the GM save.
+  await tv.locator('.board-player').evaluate((board) => {
+    const inspect = () => {
+      const body = board.querySelector('.drawing-layer .spell-effects-layer .is-dismiss .fx-body');
+      if (body) board.dataset.observedDismiss = getComputedStyle(body).animationName;
+      if (board.querySelector('.fx-void')) board.dataset.resurrectedDarkness = 'true';
+    };
+    new MutationObserver(inspect).observe(board, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+  });
+  const chip = page.getByRole('button', { name: /^Round \d+$/ });
+  const popover = page.getByRole('dialog', { name: /^Round \d+$/ });
+  const read = async () => {
+    const { round, effects } = await storedBoard(request, project);
+    return [round, ...effects.map(({ roundsLeft, endedRound }) => [roundsLeft, endedRound ?? null])];
+  };
+  const states = [[1, [1, null], [0, null]]];
+  for (const [action, round, left, endedRound] of [
+    ['Next round', 2, 0, 2], ['Next round', 3, 0, 2],
+    ['Previous round', 2, 0, 2], ['Previous round', 1, 1, null],
+  ]) {
+    await chip.click();
+    await popover.getByRole('button', { name: action }).click();
+    const expected = [round, [left, endedRound], [0, null]];
+    await expect.poll(read).toEqual(expected);
+    states.push(expected);
+    if (states.length === 2) {
+      await expect(tv.locator('.board-player')).toHaveAttribute('data-observed-dismiss', 'fx-fade');
+      await expect(circle).toHaveCount(0);
+    }
+  }
+  await expect(circle).toHaveCount(1);
+  await expect(darkness).toHaveCount(0);
+  expect(await tv.locator('.board-player').getAttribute('data-resurrected-darkness')).toBeNull();
+
+  for (const previous of states.slice(0, -1).reverse()) {
+    await page.keyboard.press('Control+z');
+    await expect.poll(read).toEqual(previous);
+  }
+});
+
+for (const viewport of [null, { width: 800, height: 600 }]) {
+  const viewportLabel = viewport ? `${viewport.width}×${viewport.height}` : 'default viewport';
+  test(`ended notices clear the legend and round chip at ${viewportLabel}`, async ({ page, request }) => {
+    if (viewport) await page.setViewportSize(viewport);
+    const count = viewport ? 4 : 3;
+    const project = await seed(request, `Ended toast layout at ${viewportLabel}`, (board) => {
+      board.tokens = [token('Kara', 2, 2)];
+      board.effects = Array.from({ length: count }, (_, i) => effect(`circle-${i}`, 'magic-circle', 5 + i, 6, { roundsLeft: 1 }));
+    });
+    await openGm(page, project);
+    const chip = page.getByRole('button', { name: 'Round 1', exact: true });
+    await chip.click();
+    await page.getByRole('dialog', { name: 'Round 1' }).getByRole('button', { name: 'Next round' }).click();
+    const cards = page.locator('.spell-notice-card');
+    await expect(cards).toHaveCount(count);
+    await expect(page.locator('.spell-notice-region').getByRole('button', { name: 'Remove all' })).toHaveCount(viewport ? 1 : 0);
+    for (const control of [page.locator('.map-legend'), page.locator('.spell-round-chip')]) {
+      const bounds = await control.boundingBox();
+      expect(bounds).toBeTruthy();
+      for (const card of await cards.all()) {
+        const toast = await card.boundingBox();
+        expect(toast).toBeTruthy();
+        expect(toast.y + toast.height).toBeLessThanOrEqual(bounds.y);
+      }
+    }
+  });
+}
+
+test('cross-board clipboard paste clamps an outward cone and snaps its new aim', async ({ page, request }) => {
+  const project = await seed(request, 'Cross-board effect clipboard', (board, campaign) => {
+    board.name = 'Large board';
+    board.effects = [effect('outward', 'cone-of-cold', 18, 10, { angle: 0 })];
+    campaign.state.boards.push({ ...structuredClone(board), id: `${board.id}-small`,
+      name: 'Small board', columns: 10, rows: 6, effects: [] });
+  });
+  await openGm(page, project);
+  await page.getByRole('button', { name: 'Fit board to viewport' }).click();
+  await selectAt(page, 19, 10.2);
+  await expect(inspector(page).getByRole('heading', { name: 'Cone of Cold' })).toBeVisible();
+  await page.keyboard.press('Control+c');
+  await page.getByRole('navigation', { name: 'Boards' }).getByRole('button', { name: 'Small board', exact: true }).click();
+  await shell(page).focus();
+  await page.keyboard.press('Control+v');
+  await expect.poll(async () => (await storedBoard(request, project, 1)).effects)
+    .toMatchObject([{ spellId: 'cone-of-cold', x: 10, y: 6, angle: 210 }]);
+  await expect.poll(() => storedEffects(request, project)).toMatchObject([{ id: 'outward', x: 18, y: 10, angle: 0 }]);
+});
+
+test('switching between placed effects leaves one set of inspector fields', async ({ page, request }) => {
+  const project = await seed(request, 'Independent effect controls', (board) => {
+    board.effects = [
+      effect('cone', 'cone-of-cold', 5.5, 3.5, { angle: 0, sizeFt: 15 }),
+      effect('cube', 'grease', 14, 9, { angle: 0 }),
+    ];
+  });
+  await openGm(page, project);
+  const panel = inspector(page);
+  const expectFields = async (name) => {
+    const heading = panel.locator('.spell-placement-heading').getByRole('heading');
+    await expect(heading).toHaveText(name);
+    await openAdvanced(panel);
+    await expect(panel.getByRole('checkbox', { name: 'Visible to players', exact: true })).toHaveCount(1);
+    await expect(panel.getByRole('spinbutton', { name: 'Angle (deg)', exact: true })).toHaveCount(1);
+  };
+  await selectAt(page, 7, 3.5);
+  await expectFields('Cone of Cold');
+  await number(panel, 'Origin X', 6.8);
+  await expect(panel.getByRole('spinbutton', { name: 'Origin Y' })).toHaveValue('3.5');
+  await expect.poll(() => storedEffects(request, project)).toMatchObject([{ id: 'cone', x: 7, y: 3.5 }, { id: 'cube' }]);
+  await selectAt(page, 14.4, 9.4);
+  await expectFields('Grease');
+  await spellRows(page).getByRole('button', { name: /^Cone of Cold/ }).click();
+  await expectFields('Cone of Cold');
 });

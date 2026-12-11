@@ -8,7 +8,6 @@ import { useSyncedBoard } from './hooks/useSyncedBoard';
 
 
 export function App() {
-  const [spellNoticeHost, setSpellNoticeHost] = useState(null);
   const [mode] = useState(() => new URLSearchParams(window.location.search).get('view') === 'player' ? 'player' : 'dm');
   const {
     state,
@@ -88,15 +87,11 @@ export function App() {
           importDungeonScrawl={importDungeonScrawl}
           importInkarnate={importInkarnate}
           desktopUpdates={desktopUpdates}
-          spellNoticeHost={spellNoticeHost}
         />
       ) : (
         <PlayerViewer reportPlayerBoard={reportPlayerBoard} state={playerState} projectId={playerProjectId} updateProjectState={updateProjectState} />
       )}
-      {mode === 'dm' && <div className="toast-stack">
-        <div ref={setSpellNoticeHost} />
-        <UpdateNotice updates={desktopUpdates} />
-      </div>}
+      {mode === 'dm' && <UpdateNotice updates={desktopUpdates} />}
     </main>
   );
 }

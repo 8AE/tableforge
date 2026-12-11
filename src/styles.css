@@ -1735,7 +1735,6 @@ details:not([open]) > .project-sidebar-menu { display: none; }
 .link-button { background: none; border: 0; padding: 0; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; }
 
 /* Desktop update toast. */
-.toast-stack:has(.spell-notice-region),
 .update-region {
   position: fixed;
   left: 20px;
@@ -1745,10 +1744,14 @@ details:not([open]) > .project-sidebar-menu { display: none; }
   pointer-events: none;       /* the empty region never blocks clicks */
 }
 
-.toast-stack:has(.spell-notice-region) > .update-region,
-.toast-stack:has(.spell-notice-region) .update-chip { position: static; width: auto; }
-.toast-stack:has(.spell-notice-region) > .update-region:has(.update-notice, .update-chip) { margin-top: 8px; }
-.spell-notice-region { display: grid; gap: 8px; }
+.spell-notice-region {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  width: min(380px, 100%);
+  display: grid;
+  gap: 8px;
+}
 .spell-notice-region .update-content {
   display: flex;
   align-items: center;
@@ -1807,7 +1810,6 @@ details:not([open]) > .project-sidebar-menu { display: none; }
 @keyframes update-in { from { opacity: 0; transform: translateY(8px); } }
 
 @media (max-width: 480px) {
-  .toast-stack:has(.spell-notice-region),
   .update-region { left: 12px; right: 12px; bottom: 12px; width: auto; }
   .update-chip { left: 12px; bottom: 12px; }
 }

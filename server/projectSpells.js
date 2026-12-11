@@ -21,7 +21,7 @@ export function normalizeProjectSpells(state) {
       if (Array.isArray(board.effects)) {
         next.effects = board.effects.map((effect) => {
           if (!effect || typeof effect !== 'object' || Array.isArray(effect)) return effect;
-          const { sideHint, family, roundsLeft, concentration, ...fields } = effect;
+          const { sideHint, family, roundsLeft, endedRound, concentration, ...fields } = effect;
           const inspectorFields = normalizeSpellInspectorFields(effect, { fixedFamily: isFixedColourSpell(effect.spellId) });
           const rest = { ...fields, ...inspectorFields };
           return sideHint && typeof sideHint === 'object' && !Array.isArray(sideHint)

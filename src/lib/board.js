@@ -411,7 +411,7 @@ export function normalizeSpellEffect(input) {
     ...normalizeSpellInspectorFields(input),
     id, spellId, x, y,
     variant: input.variant === 'alt' ? 'alt' : 'main',
-    angle: Number.isFinite(angle) ? angle : 0,
+    ...(Object.hasOwn(input, 'angle') ? { angle: Number.isFinite(angle) ? angle : 0 } : {}),
     ...(Number.isFinite(sizeFt) && sizeFt > 0 ? { sizeFt } : {}),
     ...(Number.isFinite(widthFt) && widthFt > 0 ? { widthFt } : {}),
     ...(Number.isFinite(sideHint?.x) && Number.isFinite(sideHint?.y) ? { sideHint: { x: sideHint.x, y: sideHint.y } } : {}),

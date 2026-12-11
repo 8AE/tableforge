@@ -23,11 +23,12 @@ export function normalizeSpellRound(round) {
 }
 
 export function normalizeSpellInspectorFields(effect, { fixedFamily = false } = {}) {
-  const { family, roundsLeft, concentration } = effect;
+  const { family, roundsLeft, endedRound, concentration } = effect;
   const validRounds = Number.isSafeInteger(roundsLeft) && roundsLeft >= 0;
   return {
     ...(!fixedFamily && spellFamilies.includes(family) ? { family } : {}),
     ...(Object.hasOwn(effect, 'roundsLeft') ? { roundsLeft: validRounds ? roundsLeft : 0 } : {}),
+    ...(roundsLeft === 0 && Number.isSafeInteger(endedRound) && endedRound >= 1 ? { endedRound } : {}),
     ...(typeof concentration === 'boolean' ? { concentration } : {}),
   };
 }

@@ -240,6 +240,9 @@ test('TV expiration dismisses its last active snapshot once and reactivating can
   assert.equal(ended.entries.length, 1);
   assert.equal(ended.entries[0].effect.roundsLeft, 1);
   assert.deepEqual(spellPhaseAt(ended.entries[0], 50), ['dismiss', 370]);
+  const stillEnding = syncSpellTimeline(ended, 'board', [], known, 'full', 100, known);
+  assert.deepEqual(spellPhaseAt(stillEnding.entries[0], 100), ['dismiss', 370]);
+  assert.deepEqual(spellPhaseAt(stillEnding.entries[0], 370), ['dismiss', 370]);
   const restored = syncSpellTimeline(ended, 'board', [entry], known, 'full', 100);
   assert.equal(restored.entries.length, 1);
   assert.deepEqual(spellPhaseAt(restored.entries[0], 100), ['loop']);

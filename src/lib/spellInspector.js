@@ -62,11 +62,18 @@ function boundedOrigin(board, point) {
   return { x: clamp(point.x, 0, pixels.width / board.tileSize), y: clamp(point.y, 0, pixels.height / board.tileSize) };
 }
 
-function originPatch(effect, board, point, spec = placedSpellSpec(effect)) {
+function sideHintPatch(effect, board, origin, point) {
+  const sideHint = spellSideHint(origin, board, board.tileSize, point);
+  return sideHint !== undefined || Object.hasOwn(effect, 'sideHint') ? { sideHint } : {};
+}
+
+function originPatch(effect, board, point, spec = placedSpellSpec(effect), axis) {
   const bounded = boundedOrigin(board, point);
   const caster = placementCaster(board, effect.casterId);
-  const origin = snapSpellOrigin(spec, bounded, { caster, board, angle: effect.angle }) ?? bounded;
-  return { ...origin, sideHint: spellSideHint(origin, board, board.tileSize, point) };
+  const snapped = boundedOrigin(board, snapSpellOrigin(spec, bounded, { caster, board, angle: effect.angle }) ?? bounded);
+  const patch = axis ? { [axis]: snapped[axis] } : snapped;
+  const origin = { x: effect.x, y: effect.y, ...patch };
+  return { ...patch, ...sideHintPatch(effect, board, origin, point) };
 }
 
 export function moveSpellEffect(effect, board, point) {
@@ -82,7 +89,7 @@ export function nudgeSpellEffect(effect, board, dx, dy) {
   const point = { x: effect.x + dx, y: effect.y + dy };
   const origin = boundedOrigin(board, point);
   if (effect.x === origin.x && effect.y === origin.y) return effect;
-  return { ...effect, ...origin, sideHint: spellSideHint(origin, board, board.tileSize, point) };
+  return { ...effect, ...origin, ...sideHintPatch(effect, board, origin, point) };
 }
 
 function facingPatch(effect, board, angle, spec = placedSpellSpec(effect)) {
@@ -110,12 +117,16 @@ export function changePlacedSpell(effect, board, spellId, variant) {
   const spec = areaSpec(spell, { variant });
   const patch = {
     spellId, variant: variant === 'alt' && spell.area.alt ? 'alt' : 'main',
-    sizeFt: undefined, widthFt: undefined, family: undefined,
+    sizeFt: undefined, widthFt: undefined, family: undefined, endedRound: undefined,
     casterId: placementCaster(board, effect.casterId)?.id,
     ...spellDefaults(spell),
   };
-  const angle = canRotateEffect(spec) ? snapSpellAngle(effect.angle ?? 0, spec, { hex: isHexBoard(board), altKey: spec.shape !== 'cube' }) : 0;
-  return { ...patch, angle, ...originPatch({ ...effect, ...patch, angle }, board, effect, spec) };
+  if (canRotateEffect(spec)) {
+    patch.angle = snapSpellAngle(effect.angle ?? 0, spec, { hex: isHexBoard(board), altKey: spec.shape !== 'cube' });
+  } else if (Object.hasOwn(effect, 'angle')) {
+    patch.angle = 0;
+  }
+  return { ...patch, ...originPatch({ ...effect, ...patch }, board, effect, spec) };
 }
 
 export function editSpellEffect(effect, board, field, value) {
@@ -133,14 +144,15 @@ export function editSpellEffect(effect, board, field, value) {
         ? facingPatch(effect, board, snapSpellAngle(value, spec, { hex: isHexBoard(board) }), spec) : {};
     case 'x':
     case 'y': {
-      const limit = boardPixelSize(board)[field === 'x' ? 'width' : 'height'] / board.tileSize;
-      return Number.isFinite(value) && value >= 0 && value <= limit
-        ? moveSpellEffect(effect, board, { ...effect, [field]: value }) : {};
+      if (!Number.isFinite(value) || followsCaster(effect, board, spec) || casterAimsEffect(effect, board, spec)) return {};
+      const point = { x: effect.x, y: effect.y, [field]: value };
+      return originPatch(effect, board, point, spec, field);
     }
     case 'family':
       return !fixedSpellFamily(spell) && (!value || spellFamilies.includes(value)) ? { family: value || undefined } : {};
     case 'roundsLeft':
-      return Number.isSafeInteger(value) && value >= 0 && value <= spellDuration(spell) ? { roundsLeft: value } : {};
+      return Number.isSafeInteger(value) && value >= 0 && value <= spellDuration(spell)
+        ? { roundsLeft: value, endedRound: value === 0 ? normalizeSpellRound(board.round) : undefined } : {};
     case 'casterId': {
       const caster = placementCaster(board, value);
       if ((!caster && value) || (!caster && spec.shape === 'emanation')) return {};
@@ -189,7 +201,7 @@ export function pasteSpellEffect(effect, board, id) {
   const spell = spellById(copy.spellId);
   if (!spell) return copy;
   const spec = placedSpellSpec(copy, spell);
-  if (!aimsFromCaster(spec) || casterAimsEffect(copy, board, spec)) return copy;
+  if ((!aimsFromCaster(spec) && spec.shape !== 'cube') || casterAimsEffect(copy, board, spec)) return copy;
 
   const geometry = effectGeometry(copy, board, board.tileSize);
   if (!geometry) return copy;
@@ -204,7 +216,7 @@ export function pasteSpellEffect(effect, board, id) {
   const { width, height } = boardPixelSize(board);
   if (x >= 0 && x <= width && y >= 0 && y <= height) return copy;
   const centre = { x: width / (2 * board.tileSize), y: height / (2 * board.tileSize) };
-  return { ...copy, ...aimPlacedEffect(copy, board, centre, true) };
+  return { ...copy, ...aimPlacedEffect(copy, board, centre) };
 }
 
 export function effectsAfterDelete(board, effectIds, tokenIds) {
@@ -219,13 +231,21 @@ export function effectsAfterDelete(board, effectIds, tokenIds) {
 
 function stepSpellRound(board, step) {
   const round = normalizeSpellRound(board.round);
-  if (step < 0 && round === 1) return {};
+  const nextRound = round + step;
+  if (nextRound < 1 || !Number.isSafeInteger(nextRound)) return {};
   return {
-    round: Math.min(Number.MAX_SAFE_INTEGER, round + step),
+    round: nextRound,
     effects: (board.effects || []).map((effect) => {
       const spell = spellById(effect.spellId);
       const remaining = roundsRemaining(effect, spell);
-      return remaining === undefined ? effect : { ...effect, roundsLeft: clamp(remaining - step, 0, spellDuration(spell)) };
+      if (remaining === undefined) return effect;
+      if (remaining === 0) {
+        if (step > 0 || effect.endedRound !== round) return effect;
+        const { endedRound, ...active } = effect;
+        return { ...active, roundsLeft: 1 };
+      }
+      if (step > 0 && remaining === 1) return { ...effect, roundsLeft: 0, endedRound: nextRound };
+      return { ...effect, roundsLeft: Math.min(remaining - step, spellDuration(spell)) };
     }),
   };
 }
@@ -242,5 +262,5 @@ export function endedSpellNotices(previous, current, pending) {
 }
 
 export function summarizeEndedSpellNotices(ids) {
-  return { visible: ids.slice(0, 3), overflow: Math.max(0, ids.length - 3) };
+  return { visible: ids.slice(0, 3), total: ids.length };
 }

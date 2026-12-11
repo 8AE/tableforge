@@ -26,11 +26,11 @@ test('the spell list has no scroll container and its footer is outside the inspe
   assert.match(portal, /<div className="inspector-scroll">[\s\S]+<\/div>\s*\{activeSidebarTab[^\n]+\(\s*<SpellInspectorFooter/);
 });
 
-test('ended spell notices use a conditional live region and share the update card styling', () => {
+test('ended spell notices use a persistent live region and share the update card styling', () => {
   const notices = read('../src/components/EndedSpellNotices.jsx');
   const styles = read('../src/styles.css');
-  assert.match(notices, /if \(!host \|\| ids\.length === 0\) return null;/);
-  assert.match(notices, /className="spell-notice-region" role="status" aria-live="polite"/);
+  assert.doesNotMatch(notices, /return null|role="status"/);
+  assert.match(notices, /className="spell-notice-region" aria-live="polite"/);
   assert.match(notices, /className="spell-notice-card"/);
   assert.doesNotMatch(notices, /\bupdate-(?:region|stack|toast|notice)\b/);
   assert.match(styles, /\.spell-notice-card,\s*\.update-notice\s*\{[^}]*pointer-events:\s*auto/);

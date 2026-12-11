@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { Timer, X } from 'lucide-react';
 import { endedSpellNotices, summarizeEndedSpellNotices } from '../lib/spellInspector.js';
 import { spellById } from '../lib/spellLibrary.js';
@@ -7,7 +6,7 @@ import { spellEnded } from '../lib/spellState.js';
 
 const emptyEffects = [];
 
-export function EndedSpellNotices({ board, host, onRemove }) {
+export function EndedSpellNotices({ board, onRemove }) {
   const effects = board.effects ?? emptyEffects;
   const previous = useRef(effects);
   const [pending, setPending] = useState([]);
@@ -20,19 +19,17 @@ export function EndedSpellNotices({ board, host, onRemove }) {
   const ended = new Map(effects.filter((effect) => spellEnded(effect, spellById(effect.spellId)))
     .map(({ id, spellId }) => [id, spellById(spellId).name]));
   const ids = pending.filter((id) => ended.has(id));
-  const { visible, overflow } = summarizeEndedSpellNotices(ids);
-  if (!host || ids.length === 0) return null;
-  return createPortal(
-    <div className="spell-notice-region" role="status" aria-live="polite" aria-atomic="false"
+  const { visible, total } = summarizeEndedSpellNotices(ids);
+  return (
+    <div className="spell-notice-region" aria-live="polite" aria-atomic="false"
       onMouseDown={(event) => {
         if (document.activeElement?.closest('[aria-modal="true"]')) event.preventDefault();
       }}>
       {visible.map((id) => <EndedToast key={id} title={`${ended.get(id)} ended`} action="Remove"
         onRemove={() => onRemove([id])} onDismiss={() => setPending((items) => items.filter((item) => item !== id))} />)}
-      {overflow > 0 && <EndedToast title={`${overflow} ${overflow === 1 ? 'effect' : 'effects'} ended`}
+      {total > visible.length && <EndedToast title={`${total} effects ended`}
         action="Remove all" onRemove={() => onRemove(ids)} />}
-    </div>,
-    host,
+    </div>
   );
 }
 

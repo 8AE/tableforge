@@ -68,7 +68,7 @@ const sidebarTabs = [
   ['settings', 'Board setup'],
 ];
 
-export function DungeonMasterPortal({ state, projects = [], locations, updateLocations, openProjectId, setState, leaveProject, publishProjectToPlayers, deleteBoard, importFiveEToolsMaps, importBestiaryToken, undo, redo, canUndo, canRedo, importDungeonScrawl, importInkarnate, desktopUpdates, spellNoticeHost }) {
+export function DungeonMasterPortal({ state, projects = [], locations, updateLocations, openProjectId, setState, leaveProject, publishProjectToPlayers, deleteBoard, importFiveEToolsMaps, importBestiaryToken, undo, redo, canUndo, canRedo, importDungeonScrawl, importInkarnate, desktopUpdates }) {
   const [tool, setTool] = useState('select');
   const [activeLayer, setActiveLayer] = useState('token');
   const [layerNotice, setLayerNotice] = useState('');
@@ -711,6 +711,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
       const effect = active.effects?.find((item) => item.id === id);
       if (!effect || !spellById(effect.spellId)) return current;
       const next = { ...effect, ...buildPatch(effect, active) };
+      if (next.endedRound === undefined) delete next.endedRound;
       if (JSON.stringify(effect) === JSON.stringify(next)) return current;
       return updateActiveBoard(current, (item) => ({
         ...item, effects: item.effects.map((existing) => existing.id === id ? next : existing),
@@ -1195,9 +1196,9 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
         <div className="map-viewport">
           <div className="spell-effect-notice" role="status">{effectNotice && <span key={effectNotice.id}>{effectNotice.message}</span>}</div>
           {layerNotice && <div className="layer-notice" role="status">{layerNotice}</div>}
-          <EndedSpellNotices key={JSON.stringify([openProjectId, board.id])} board={board}
-            host={spellNoticeHost} onRemove={removeEndedEffects} />
           <BoardCanvas
+            spellNotices={<EndedSpellNotices key={JSON.stringify([openProjectId, board.id])} board={board}
+              onRemove={removeEndedEffects} />}
             onRoundChange={changeRound}
             spellMotion={settings.spellMotion}
             selectedEffect={selectedEffect}

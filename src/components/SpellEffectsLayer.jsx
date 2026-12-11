@@ -285,10 +285,11 @@ export const SpellEffectLabels = memo(function SpellEffectLabels({ board, tile, 
     const label = formatSpellEffectLabel(spell, spec, effect);
     const { x, y } = geometry.origin;
     const directional = ['line', 'cone'].includes(spec.shape) || spec.selfOrigin || (spec.shape === 'wall' && !spec.ring);
-    const radians = (effect.angle % 360) * Math.PI / 180;
+    const angle = effect.angle ?? 0;
+    const radians = (angle % 360) * Math.PI / 180;
     const reach = Math.max(...outline.map(([px, py]) => (px - x) * Math.cos(radians) + (py - y) * Math.sin(radians)));
     const offset = directional ? Math.min(reach / 2, tile * 3) : 0;
-    const [[left, top]] = toWorld([[offset, 0]], x, y, effect.angle);
+    const [[left, top]] = toWorld([[offset, 0]], x, y, angle);
     return [{ id: `${effect.id}:${index}`, left, top, ...label }];
   }), [board, tile]);
 

@@ -47,11 +47,19 @@ test('project persistence defaults invalid template fields and drops malformed s
 });
 
 test('project persistence validates inspector fields and the board round', () => {
-  const fields = { family: 'radiant', roundsLeft: 0, concentration: false };
-  const invalid = [-1, NaN, 1.5, '3', null, undefined].map((roundsLeft) => ({ family: 'unknown', roundsLeft, concentration: 1 }));
+  const fields = { family: 'radiant', roundsLeft: 0, endedRound: 2, concentration: false };
+  const invalid = [-1, NaN, 1.5, '3', null, undefined].map((roundsLeft) => ({ family: 'unknown', roundsLeft, endedRound: 2, concentration: 1 }));
   const { boards } = normalizeProjectSpells({
     boards: [{ round: 3, effects: [fields, ...invalid, {}, { spellId: 'darkness', family: 'fire' }, { spellId: 'fog-cloud', family: 'fire' }] }, ...[0, -1, NaN, '3'].map((round) => ({ round }))],
   });
   assert.deepEqual(boards.map(({ round }) => round), [3, 1, 1, 1, 1]);
   assert.deepEqual(boards[0].effects, [fields, ...invalid.map(() => ({ roundsLeft: 0 })), {}, { spellId: 'darkness' }, { spellId: 'fog-cloud' }]);
+});
+
+test('project persistence strips invalid expiration rounds and stamps on active effects', () => {
+  const invalid = [0, -1, 1.5, '3', NaN, null].map((endedRound) => ({ roundsLeft: 0, endedRound }));
+  const { boards } = normalizeProjectSpells({
+    boards: [{ effects: [...invalid, { roundsLeft: 1, endedRound: 2 }, { endedRound: 3 }] }],
+  });
+  assert.deepEqual(boards[0].effects, [...invalid.map(() => ({ roundsLeft: 0 })), { roundsLeft: 1 }, {}]);
 });

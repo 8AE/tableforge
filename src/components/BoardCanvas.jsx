@@ -87,6 +87,7 @@ export function BoardCanvas({
   spellMotion = 'auto',
   spellPlacement,
   spellTray,
+  spellNotices,
   selectedEffect,
   onPatchEffect,
   onRotateEffect,
@@ -1074,6 +1075,7 @@ export function BoardCanvas({
     <>
     {isGm ? (
       <div className="gm-map-chrome">
+        {spellNotices}
         {toolOptions}
         <div className="gm-map-hud">
           <ul className="map-legend" aria-label="Map legend">

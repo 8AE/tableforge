@@ -35,7 +35,7 @@ test('the ward visibility decision agrees with the detection and ward defaults',
 
 test('placed effects keep structural fields and leave visibility defaults to the renderer', () => {
   assert.deepEqual(fireball, {
-    id: 'effect-a', spellId: 'fireball', variant: 'main', x: 4.5, y: 5.5, angle: 0,
+    id: 'effect-a', spellId: 'fireball', variant: 'main', x: 4.5, y: 5.5,
     wallsBlock: true,
   });
   const alt = normalizeEffect({
