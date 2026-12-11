@@ -69,13 +69,67 @@ test('auto mode respects platform motion, TV cores and the session downgrade', (
   assert.equal(resolveSpellMotion('full', { ...tv, reduced: true, downgraded: true }), 'full');
 });
 
-test('frame monitor downgrades on two continuous seconds of slow frames', () => {
-  const frames = (gaps) => gaps.reduce((sample, gap) => sampleFrame(sample, sample.timestamp + gap), sampleFrame(undefined, 0));
-  assert.equal(frames(Array(66).fill(30)).downgrade, false);
-  assert.equal(frames(Array(67).fill(30)).downgrade, true);
-  assert.equal(frames(Array(160).fill(16)).downgrade, false);
-  assert.equal(frames(Array(90).fill([30, 30, 16]).flat()).downgrade, false);
-  assert.equal(frames([...Array(66).fill(30), 3000, 30]).slowMs, 30);
+function frameSamples(gaps) {
+  let sample = sampleFrame(undefined, 0);
+  return gaps.map((gap) => {
+    sample = sampleFrame(sample, sample.timestamp + gap);
+    return sample.downgrade;
+  });
+}
+
+test('frame monitor downgrades near two seconds despite alternating fast frames', () => {
+  const result = frameSamples(Array(25).fill([33, 33, 17]).flat());
+  assert.equal(result[71], false); // 1992 ms
+  assert.equal(result[72], true); // 2025 ms
+});
+
+test('frame monitor ignores steady fast frames, isolated spikes and short slow bursts', () => {
+  assert.ok(frameSamples(Array(500).fill(16.7)).every((value) => !value));
+  assert.ok(frameSamples([...Array(100).fill(16.7), 150, ...Array(100).fill(16.7)]).every((value) => !value));
+  assert.ok(frameSamples(Array(66).fill(30)).every((value) => !value));
+});
+
+test('a 300 ms stall resets the window without adding slow time', () => {
+  const result = frameSamples([...Array(66).fill(30), 300, ...Array(67).fill(30)]);
+  assert.ok(result.slice(0, -1).every((value) => !value));
+  assert.equal(result.at(-1), true);
+});
+
+test('lightning strike and repeating flicker stay within three flashes per sliding second', () => {
+  const css = readFileSync(new URL('../src/spellEffects.css', import.meta.url), 'utf8');
+  const opacityFrames = (name, start, duration) => {
+    const body = css.match(new RegExp(`@keyframes ${name} \\{((?:[^{}]*\\{[^{}]*\\})+)\\s*\\}`))?.[1];
+    assert.ok(body, name);
+    const points = [...body.matchAll(/([\d.]+)%\s*\{[^{}]*?opacity:\s*([\d.]+)/g)]
+      .map(([, percent, opacity]) => [start + Number(percent) * duration / 100, Number(opacity)]);
+    assert.equal(points[0]?.[0], start);
+    assert.equal(points.at(-1)?.[0], start + duration);
+    return points;
+  };
+  const strike = opacityFrames('fx-cast-strike', 0, 300);
+  const dips = strike.filter(([, opacity], i) => i > 0 && opacity < strike[i - 1][1]);
+  assert.ok(dips.length <= 2);
+  // Count each recovery at its peak, skipping the initial rise into the strike.
+  const peaks = (points, dipped) => points.flatMap(([time, opacity], i) => {
+    if (i === 0) return [];
+    if (opacity < points[i - 1][1]) dipped = true;
+    if (dipped && opacity > points[i - 1][1] && opacity >= (points[i + 1]?.[1] ?? 0)) {
+      dipped = false;
+      return [time];
+    }
+    return [];
+  });
+  const flashes = peaks(strike, false);
+  for (let i = 0; i < 3; i++) {
+    const pulses = peaks(opacityFrames('fx-flicker', 300 + 1800 * i, 1800), true);
+    assert.equal(pulses.length, 2);
+    flashes.push(...pulses);
+  }
+  // A window's count can only increase as its end crosses a flash.
+  for (const time of flashes) {
+    assert.ok(flashes.filter((flash) => flash >= time - 1000 && flash <= time).length <= 3, `at ${time} ms`);
+  }
+  assert.match(css, /\.anim-flicker \.fx-anim \{[^}]*animation-delay: var\(--fx-cast-strike\)/);
 });
 
 test('spell CSS animates only opacity and transforms on the two effect layers', () => {
@@ -128,4 +182,35 @@ test('timeline distinguishes loaded, added, hidden, removed and pinned effects',
   assert.equal(syncSpellTimeline(removed, 'board', [], new Set(), 'full', 921).entries.length, 2);
   const switched = syncSpellTimeline(removed, 'other', entries, ids, 'full', 700);
   assert.deepEqual(spellPhaseAt(switched.entries[1], 700), ['spent']);
+});
+
+
+test('unpinning an instant after its hold fades it on the existing timeline', () => {
+  const entry = {
+    effect: { id: 'pinned', pinned: true },
+    geometry: { spell: spellById('fireball'), spec: { shape: 'sphere' }, local: { radial: true } },
+  };
+  const empty = { boardId: 'board', entries: [], known: new Set(), now: 0 };
+  const known = new Set(['pinned']);
+  const pinned = syncSpellTimeline(empty, 'board', [entry], known, 'full', 0);
+  const unpinned = { ...entry, effect: { ...entry.effect, pinned: false } };
+  const early = syncSpellTimeline(pinned, 'board', [unpinned], known, 'full', 1000);
+  assert.deepEqual(spellPhaseAt(early.entries[0], 1000), ['loop', 1920]);
+  assert.deepEqual(spellPhaseAt(pinned.entries[0], 3000), ['loop']);
+  const late = syncSpellTimeline(pinned, 'board', [unpinned], known, 'full', 3000);
+  assert.deepEqual(spellPhaseAt(late.entries[0], 3000), ['fade', 3320]);
+  assert.deepEqual(spellPhaseAt(late.entries[0], 3320), ['spent']);
+  const repinned = syncSpellTimeline(late, 'board', [entry], known, 'full', 3100);
+  assert.deepEqual(spellPhaseAt(repinned.entries[0], 3100), ['loop']);
+  const loaded = syncSpellTimeline(empty, 'other', [entry], known, 'full', 0);
+  const unpinnedLoaded = syncSpellTimeline(loaded, 'other', [unpinned], known, 'full', 3000);
+  assert.deepEqual(spellPhaseAt(unpinnedLoaded.entries[0], 3000), ['fade', 3320]);
+});
+
+test('brief clusters of slow frames do not cause a session downgrade', () => {
+  const fast = Array(150).fill(1000 / 60);
+  for (const [count, gap] of [[3, 240], [10, 100], [20, 50], [30, 40]]) {
+    assert.ok(frameSamples([...fast, ...Array(count).fill(gap), ...fast]).every((value) => !value),
+      `${count} frames at ${gap} ms`);
+  }
 });

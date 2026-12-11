@@ -13,6 +13,8 @@
  * @property {number} [panel_ft]
  * @property {number} [count]
  * @property {number} [source_size_cells]
+ * @property {number} [source_width_cells]
+ * @property {number} [source_height_cells]
  * @property {boolean} [ring]
  * @property {boolean} [enclosesInterior] Render-only shell flag. PR 2 draws a static enclosed fill at 8% of the family tint. Coverage is unaffected.
  * @property {number} [ring_radius_ft]
@@ -24,7 +26,7 @@
  * @property {string} origin
  * @property {Area & {alt?: Partial<Omit<Area, 'shape'>> & {shape?: Shape|'wall_ring', role?: string}}} area
  */
-/** @typedef {{variant?: 'main'|'alt', sizeOverrideFt?: number, selfOrigin?: boolean}} AreaOptions */
+/** @typedef {{variant?: 'main'|'alt', sizeOverrideFt?: number, widthOverrideFt?: number, selfOrigin?: boolean}} AreaOptions */
 /** @typedef {{metric?: 'euclid'|'555'|'5105', rule?: 'center'|'touch'}} TemplateOptions */
 /** @typedef {[number, number]} Vertex */
 /** @typedef {{x: number, y: number}} Point */
@@ -62,7 +64,7 @@ const toPixels = (feet, squarePx) => feet / FEET_PER_SQUARE * squarePx;
 const wallLength = (spec) => spec.length_ft ?? spec.panels * spec.panel_ft;
 
 /** @param {Spell} spell @param {AreaOptions} [options] @returns {Area} */
-export function areaSpec(spell, { variant = 'main', sizeOverrideFt, selfOrigin } = {}) {
+export function areaSpec(spell, { variant = 'main', sizeOverrideFt, widthOverrideFt, selfOrigin } = {}) {
   const { alt, ...main } = spell.area;
   const spec = variant === 'alt' ? { ...main, ...alt } : main;
   if (spec.shape === 'wall_ring' || (spec.shape === 'wall' && spec.ring)) {
@@ -77,7 +79,8 @@ export function areaSpec(spell, { variant = 'main', sizeOverrideFt, selfOrigin }
     }
   }
   if (spec.enclosesInterior !== true) delete spec.enclosesInterior;
-  if (spec.shape === 'wall') spec.thickness_ft ??= 1;
+  if (spec.shape === 'wall') spec.thickness_ft = widthOverrideFt ?? spec.thickness_ft ?? 1;
+  if (spec.shape === 'line' && widthOverrideFt !== undefined) spec.width_ft = widthOverrideFt;
   if (spec.shape === 'cube') spec.selfOrigin = selfOrigin ?? (spell.origin === 'self');
   return spec;
 }
@@ -139,17 +142,19 @@ export function outline(spec, squarePx) {
     return spec.ring ? { ...circle, thicknessPx } : circle;
   }
   if (shape === 'emanation') {
-    const half = (spec.source_size_cells ?? 1) * squarePx / 2;
+    const halfWidth = (spec.source_width_cells ?? spec.source_size_cells ?? 1) * squarePx / 2;
+    const halfHeight = (spec.source_height_cells ?? spec.source_size_cells ?? 1) * squarePx / 2;
     const radius = px(spec.radius_ft);
-    const extent = half + radius;
+    const extentX = halfWidth + radius;
+    const extentY = halfHeight + radius;
     const pts = [];
-    for (const [x, y, start] of [[half, -half, -90], [half, half, 0], [-half, half, 90], [-half, -half, 180]]) {
+    for (const [x, y, start] of [[halfWidth, -halfHeight, -90], [halfWidth, halfHeight, 0], [-halfWidth, halfHeight, 90], [-halfWidth, -halfHeight, 180]]) {
       for (let i = 0; i <= 12; i++) {
         const angle = radians(start + i * 7.5);
         pts.push([x + radius * Math.cos(angle), y + radius * Math.sin(angle)]);
       }
     }
-    return { pts, radial: false, bbox: [-extent, -extent, extent, extent] };
+    return { pts, radial: false, bbox: [-extentX, -extentY, extentX, extentY] };
   }
 
   let pts;
@@ -293,14 +298,14 @@ function circlePredicate(outer, inner, epsilon) {
 }
 
 /** Test the exact distance to the source rectangle, optionally from the inset square. */
-function roundedRectanglePredicate(radius, sourceHalf, squarePx, rule) {
+function roundedRectanglePredicate(radius, halfWidth, halfHeight, squarePx, rule) {
   const touch = rule === 'touch';
   const halfInset = squarePx / 2 - 1;
   if (touch && halfInset <= 0) return () => false;
-  const half = sourceHalf + (touch ? halfInset : 0);
+  const inset = touch ? halfInset : 0;
   const limit = (radius + (touch ? 0 : EPS * squarePx)) ** 2;
   return (dx, dy) => {
-    const distance = Math.max(0, Math.abs(dx) - half) ** 2 + Math.max(0, Math.abs(dy) - half) ** 2;
+    const distance = Math.max(0, Math.abs(dx) - halfWidth - inset) ** 2 + Math.max(0, Math.abs(dy) - halfHeight - inset) ** 2;
     return touch ? distance < limit : distance <= limit;
   };
 }
@@ -347,8 +352,10 @@ function radialCoverage(spec, origin, squarePx, { metric, rule }) {
   const { x, y } = origin;
   const epsilon = EPS * squarePx;
   const radius = toPixels(spec.ring ? spec.ring_radius_ft : spec.radius_ft, squarePx);
-  const sourceHalf = spec.shape === 'emanation' ? (spec.source_size_cells ?? 1) * squarePx / 2 : 0;
-  let extent = radius + sourceHalf;
+  const emanation = spec.shape === 'emanation';
+  const halfWidth = emanation ? (spec.source_width_cells ?? spec.source_size_cells ?? 1) * squarePx / 2 : 0;
+  const halfHeight = emanation ? (spec.source_height_cells ?? spec.source_size_cells ?? 1) * squarePx / 2 : 0;
+  let extent = radius;
   let hits;
   if (spec.ring) {
     const thickness = spec.thickness_ft ?? THIN_WALL_MAX_FT;
@@ -358,12 +365,12 @@ function radialCoverage(spec, origin, squarePx, { metric, rule }) {
   } else if (spec.shape !== 'emanation' && metric !== 'euclid') {
     hits = gridDistancePredicate(radius / squarePx, squarePx, metric);
   } else if (spec.shape === 'emanation' || rule === 'touch') {
-    hits = roundedRectanglePredicate(radius, sourceHalf, squarePx, rule);
+    hits = roundedRectanglePredicate(radius, halfWidth, halfHeight, squarePx, rule);
   } else {
     hits = circlePredicate(radius, 0, epsilon);
   }
   extent += epsilon;
-  return { bbox: [x - extent, y - extent, x + extent, y + extent], hits };
+  return { bbox: [x - extent - halfWidth, y - extent - halfHeight, x + extent + halfWidth, y + extent + halfHeight], hits };
 }
 
 /** Build polygon bounds and select whole-cell overlap, inset overlap or centre coverage. */

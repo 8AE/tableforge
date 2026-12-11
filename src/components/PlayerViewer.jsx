@@ -7,7 +7,7 @@ import { useSettings } from '../hooks/useSettings';
 
 export function PlayerViewer({ state, projectId, reportPlayerBoard, updateProjectState }) {
   const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
-  const motion = new URLSearchParams(window.location.search).get('motion');
+  const motion = new URLSearchParams(window.location.search).get('motion')?.toLowerCase();
   const { settings } = useSettings({ poll: true });
   const [showNavigation, setShowNavigation] = useState(true);
   const [rotation, setRotation] = useState(0);

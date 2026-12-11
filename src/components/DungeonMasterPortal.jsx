@@ -1,7 +1,7 @@
 import { useFileDrop } from '../lib/useFileDrop';
 import { Slider } from './Slider';
 import { prepareUploadedImage } from '../lib/canvasImage';
-import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   Brush,
   Check,
@@ -26,10 +26,14 @@ import {
   Upload,
   Volume2,
   VolumeX,
+  WandSparkles,
   X,
   RotateCw,
 } from 'lucide-react';
 import { BoardCanvas } from './BoardCanvas';
+import { createSpellReadout, SpellPicker, SpellPlacementInspector, SpellPlacementTray } from './SpellPlacementControls.jsx';
+import { addRecentSpell, isSpellShortcutTarget, placementKey } from '../lib/spellPlacement.js';
+import { spellById } from '../lib/spellLibrary.js';
 import { ToolGrid, toolByKey } from './ToolGrid';
 import { GridSettings } from './GridSettings';
 import { KeyboardShortcutsDialog } from './KeyboardShortcutsDialog';
@@ -46,7 +50,7 @@ import { LayerSwitcher, Topbar } from './Topbar';
 import { ProjectSidebar } from './ProjectSidebar';
 import { usePlayerMove } from '../hooks/usePlayerMove';
 import { TokenCreateModal, TokenLibraryModal } from './TokenLibrary';
-import { areTokenAndBoardCompatible, boxesOverlap, defaultLighting, getBoard, getBoardEntity, GRID_HEX_50FT, incompatibleTokenGridMessage, isHexBoard, makeBoard, normalizeDoors, normalizeGrid, normalizeLibraryToken, normalizeWall, offsetEntity, offsetDrawing, revealBox, tokenFootprint, uid, updateActiveBoard } from '../lib/board';
+import { areTokenAndBoardCompatible, boxesOverlap, defaultLighting, getBoard, getBoardEntity, GRID_HEX_50FT, incompatibleTokenGridMessage, isHexBoard, makeBoard, normalizeDoors, normalizeGrid, normalizeLibraryToken, normalizeSpellTemplates, normalizeWall, offsetEntity, offsetDrawing, revealBox, tokenFootprint, uid, updateActiveBoard } from '../lib/board';
 import { InkarnateImporter } from './InkarnateImporter';
 import { DungeonScrawlImporter } from './DungeonScrawlImporter';
 import { requestImportJson, ImportError } from '../lib/importErrors';
@@ -120,6 +124,29 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
   const [boardDeleteTarget, setBoardDeleteTarget] = useState(null);
   const [boardDeleteError, setBoardDeleteError] = useState('');
   const board = getBoard(state, state.activeBoardId);
+  const [armedSpell, setArmedSpell] = useState(null);
+  const [spellPicker, setSpellPicker] = useState(null);
+  const spellController = useRef(null);
+  const spellArmId = useRef(0);
+  const [spellReadout] = useState(createSpellReadout);
+  const recentSpellKey = `tableforge-recent-spells:${JSON.stringify([openProjectId, board.id])}`;
+  const placement = tool === 'spell' && armedSpell?.key === recentSpellKey ? armedSpell : null;
+  const pickerMode = spellPicker?.key === recentSpellKey ? spellPicker.mode : null;
+  const [storedRecents, setStoredRecents] = useState(null);
+  const recentSpells = useMemo(() => {
+    if (storedRecents?.key === recentSpellKey) return storedRecents.items;
+    try {
+      const items = JSON.parse(window.localStorage.getItem(recentSpellKey));
+      return Array.isArray(items) ? items.filter((item) => spellById(item?.spellId)
+        && (item.variant === 'main' || (item.variant === 'alt' && spellById(item.spellId).area.alt))).slice(0, 6) : [];
+    } catch {
+      return [];
+    }
+  }, [recentSpellKey, storedRecents]);
+  useEffect(() => {
+    setArmedSpell((current) => current?.key === recentSpellKey ? current : null);
+    setSpellPicker((current) => current?.key === recentSpellKey ? current : null);
+  }, [recentSpellKey]);
   const boardNavigationFocus = useRef(false);
   const shellRef = useRef(null);
   const playerMove = usePlayerMove({
@@ -172,7 +199,9 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
   };
 
   const updateBoard = (patch) => {
-    setState((current) => updateActiveBoard(current, (active) => ({ ...active, ...patch })));
+    setState((current) => updateActiveBoard(current, (active) => ({
+      ...active, ...(typeof patch === 'function' ? patch(active) : patch),
+    })));
   };
   const updateBackground = (patch) => {
     setState((current) => updateActiveBoard(current, (active) => ({ ...active, background: { ...active.background, ...patch } })));
@@ -294,6 +323,12 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
     setSelected(target);
   };
   const activateTool = (nextTool) => {
+    if (nextTool === 'spell') {
+      toggleSpellPicker(false);
+      return;
+    }
+    setArmedSpell(null);
+    setSpellPicker(null);
     const nextLayer = toolLayer[nextTool];
     if (nextLayer && nextLayer !== activeLayer) switchActiveLayer(nextLayer, nextTool);
     setTool(nextTool);
@@ -844,17 +879,58 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
     };
   });
   const onRowAction = useCallback((...args) => rowActions.current(...args), []);
-  const tokenFooter = activeSidebarTab === 'journal' && selectedToken;
+  const focusSpellBoard = () => shellRef.current?.querySelector('.board-shell-gm')?.focus({ preventScroll: true });
+  const dismissSpellPicker = useCallback(() => setSpellPicker(null), []);
+  const closeSpellPicker = () => {
+    dismissSpellPicker();
+    if (placement) focusSpellBoard();
+    else shellRef.current?.querySelector('[aria-label="Spell effects"]')?.focus();
+  };
+  const openSpellSearch = () => setSpellPicker({ key: recentSpellKey, mode: 'search' });
+  const toggleSpellPicker = (search) => {
+    if (search) openSpellSearch();
+    else if (pickerMode) closeSpellPicker();
+    else setSpellPicker({ key: recentSpellKey, mode: 'recent' });
+  };
+  const armSpell = ({ spellId, variant }) => {
+    const spell = spellById(spellId);
+    setArmedSpell({
+      key: recentSpellKey, armId: ++spellArmId.current, spellId, variant, snap: '15',
+      casterId: selectedToken?.id, visibleToPlayers: Boolean(spell.effect.visible_to_players_default), pinned: false,
+    });
+    dismissSpellPicker();
+    setTool('spell');
+    setActiveSidebarTab('journal');
+    if (isInspectorHidden) toggleInspector();
+    focusSpellBoard();
+  };
+  const changePlacement = (patch) => setArmedSpell((current) => ({ ...current, ...patch }));
+  const cancelPlacement = () => {
+    activateTool('select');
+    focusSpellBoard();
+  };
+  const commitPlacement = (effect) => {
+    updateBoard((active) => ({ effects: [...(active.effects || []), effect] }));
+    const items = addRecentSpell(recentSpells, effect);
+    setStoredRecents({ key: recentSpellKey, items });
+    try {
+      window.localStorage.setItem(recentSpellKey, JSON.stringify(items));
+    } catch {
+      // The current board session still retains its recent spells.
+    }
+    cancelPlacement();
+  };
+  const tokenFooter = activeSidebarTab === 'journal' && selectedToken && !placement;
   useEffect(() => {
     if (vehicleImageAdjustTokenId && selectedToken?.id !== vehicleImageAdjustTokenId) {
       setVehicleImageAdjustTokenId(null);
     }
   }, [selectedToken?.id, vehicleImageAdjustTokenId]);
 
-  useEffect(() => {
-    const onKeyDown = (event) => {
+  const keyboardHandler = useRef(null);
+  useLayoutEffect(() => {
+    keyboardHandler.current = (event) => {
       const mod = event.metaKey || event.ctrlKey;
-      const tag = event.target?.tagName?.toLowerCase();
       if (event.defaultPrevented) return;
       if (event.key === 'Escape') {
         const openMenus = shellRef.current?.querySelectorAll('.project-sidebar details[open]');
@@ -870,15 +946,28 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
         else if (mapImportKind) return;
         else if (isFiveEToolsMapImportOpen) setIsFiveEToolsMapImportOpen(false);
         else if (boardDeleteTarget) setBoardDeleteTarget(null);
-        else if (['input', 'select', 'textarea'].includes(tag)) event.target.blur?.();
+        else if (pickerMode) { event.preventDefault(); closeSpellPicker(); }
+        else if (!isSpellShortcutTarget(event.target)) event.target.blur?.();
+        else if (placement) { event.preventDefault(); cancelPlacement(); }
         else if (selected) selectTarget(null);
         else if (tool !== 'select') activateTool('select');
         return;
       }
       // Ignore board shortcuts while a modal is open.
       if (isSettingsOpen) return;
-      if (['input', 'select', 'textarea'].includes(tag) || event.target?.isContentEditable) return;
+      if (!isSpellShortcutTarget(event.target)) return;
       if (isShortcutsOpen || isCreateTokenOpen || libraryMode || mapImportKind || isFiveEToolsMapImportOpen || boardDeleteTarget || event.target?.closest?.('[role=dialog], dialog, [role=menu]')) return;
+      if (!mod && !event.altKey && event.key.toLowerCase() === 'e') {
+        event.preventDefault();
+        if (!event.repeat) toggleSpellPicker(event.shiftKey);
+        return;
+      }
+      const spellAction = placement && !pickerMode && placementKey(event);
+      if (spellAction) {
+        event.preventDefault();
+        spellController.current?.key(spellAction, event);
+        return;
+      }
       if (!mod && !event.altKey && event.key === '?') {
         event.preventDefault();
         setIsShortcutsOpen(true);
@@ -942,9 +1031,28 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
         redo();
       }
     };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [board, selected, selectedItems, selectedToken, selectedDrawing, selectedDoor, clipboard, undo, redo, tool, isCreateTokenOpen, libraryMode, mapImportKind, isFiveEToolsMapImportOpen, boardDeleteTarget, isShortcutsOpen, isSettingsOpen]);
+  });
+
+  useEffect(() => {
+    const updateModifiers = (event) => {
+      if (!event || ['Alt', 'Shift'].includes(event.key)) {
+        spellController.current?.modifiers(event || { altKey: false, shiftKey: false });
+      }
+    };
+    const onPress = (event) => {
+      if (isSpellShortcutTarget(event.target)) updateModifiers(event);
+      keyboardHandler.current(event);
+    };
+    const onBlur = () => updateModifiers();
+    window.addEventListener('keydown', onPress);
+    window.addEventListener('keyup', updateModifiers);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onPress);
+      window.removeEventListener('keyup', updateModifiers);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, []);
 
   const assetDrop = useFileDrop(uploadProjectAssets, isUploadingAsset);
 
@@ -1009,8 +1117,16 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
             spellMotion={settings.spellMotion}
             board={board}
             view="dm"
-            tool={tool}
-            toolbar={<ToolGrid value={tool} onChange={activateTool} onShortcuts={() => setIsShortcutsOpen(true)} />}
+            tool={tool === 'spell' && !placement ? 'select' : tool}
+            toolbar={<ToolGrid value={placement ? 'spell' : tool === 'spell' ? 'select' : tool} onChange={activateTool}
+              onShortcuts={() => setIsShortcutsOpen(true)}
+              spellPicker={pickerMode && <SpellPicker key={recentSpellKey} mode={pickerMode} recent={recentSpells}
+                onPick={armSpell} onOpenSearch={openSpellSearch} onDismiss={dismissSpellPicker} onClose={closeSpellPicker} />} />}
+            spellPlacement={placement && {
+              controller: spellController, placement, onReadout: spellReadout.update, onCommit: commitPlacement,
+            }}
+            spellTray={placement && <SpellPlacementTray placement={placement} hex={isHexBoard(board)}
+              readout={spellReadout} onCancel={cancelPlacement} />}
             toolOptions={['draw', 'shape', 'square', 'circle', 'cone', 'light', 'wall', 'door'].includes(tool) && (
               <div className="map-tool-options">
                 <div className="tool-popout" role="group" aria-label={`${tool} options`}>
@@ -1208,6 +1324,24 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
                 </label>
               </Panel>
 
+              <Panel title="Spell templates" collapsible icon={<WandSparkles size={16} />}>
+                <label>Diagonals
+                  <select value={normalizeSpellTemplates(board.spellTemplates).metric}
+                    onChange={(event) => updateBoard({ spellTemplates: { ...normalizeSpellTemplates(board.spellTemplates), metric: event.target.value } })}>
+                    <option value="euclid">Euclidean</option>
+                    <option value="555">5-5-5</option>
+                    <option value="5105">5-10-5</option>
+                  </select>
+                </label>
+                <label>Squares count when
+                  <select value={normalizeSpellTemplates(board.spellTemplates).rule}
+                    onChange={(event) => updateBoard({ spellTemplates: { ...normalizeSpellTemplates(board.spellTemplates), rule: event.target.value } })}>
+                    <option value="center">Centre inside</option>
+                    <option value="touch">Any overlap</option>
+                  </select>
+                </label>
+              </Panel>
+
               <Panel title="Background layer" collapsible icon={<Image size={16} />}>
                 <div className="inspector-button-row">
                   <label className="inspector-file-button btn btn-secondary btn-sm">
@@ -1375,7 +1509,13 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
             </div>
           )}
 
-          {activeSidebarTab === 'journal' && (
+          {activeSidebarTab === 'journal' && placement && (
+            <div id="inspector-panel-journal" role="tabpanel" aria-labelledby="inspector-tab-journal">
+              <SpellPlacementInspector key={placement.armId} placement={placement} board={board}
+                recent={recentSpells} readout={spellReadout} onChange={changePlacement} onPick={armSpell} />
+            </div>
+          )}
+          {activeSidebarTab === 'journal' && !placement && (
             <div id="inspector-panel-journal" role="tabpanel" aria-labelledby="inspector-tab-journal">
               {selectedToken && (
                 <section className="inspector-section inspector-token" aria-label="Selected token">

@@ -3,11 +3,11 @@ import { mapArtToneForSource } from '../lib/mapArtTone.js';
 import { boardPixelSize, normalizeGrid } from '../lib/board.js';
 import { effectGeometry, formatSpellEffectLabel } from '../lib/spellEffects.js';
 import { spellEntries, useSpellFrameMonitor } from '../hooks/useSpellMotion.js';
-import { LOOP_LIMIT, spellMotionFor } from '../lib/spellMotion.js';
+import { LOOP_LIMIT, MAX_DRIFT_PX, spellMotionFor } from '../lib/spellMotion.js';
 import { layoutSpellLabels } from '../lib/spellLabelLayout.js';
 import { toWorld } from '../lib/spellGeometry.js';
 
-function useMapArtTone(src) {
+export function useMapArtTone(src) {
   const [sample, setSample] = useState(null);
   useEffect(() => {
     if (!src) return;
@@ -20,7 +20,7 @@ function useMapArtTone(src) {
   return sample?.src === src ? sample?.tone : undefined;
 }
 
-function familyColors(family) {
+export function familyColors(family) {
   return { '--fx-deep': `var(--fx-${family}-deep)`, '--fx-tint': `var(--fx-${family}-tint)` };
 }
 
@@ -51,7 +51,7 @@ function EffectLoop({ loop, local, d, shape, hatchClip }) {
   const styles = {
     shockwave: { strokeWidth: 3 },
     'edge-shimmer': { stroke: '#fff', strokeWidth: 3.5, strokeDasharray: '1.5 9', strokeLinecap: 'round' },
-    drift: { opacity: .28, '--d': `${Math.max(4, Math.min(14, (local.r || 60) * .05)).toFixed(1)}px` },
+    drift: { opacity: .28, '--d': `${Math.max(4, Math.min(MAX_DRIFT_PX, (local.r || 60) * .05)).toFixed(1)}px` },
     'void-drift': { stroke: '#000', strokeWidth: 10, strokeOpacity: .35, '--d': '3px' },
     'edge-breathe': { strokeWidth: 8 },
     orbit: { stroke: '#fff', strokeOpacity: .85, strokeDasharray: '3 11' },
@@ -62,8 +62,36 @@ function EffectLoop({ loop, local, d, shape, hatchClip }) {
     transform={loop === 'glow' ? 'scale(.72)' : undefined} style={styles[loop]} />;
 }
 
+// Snapshot before React changes the cast or fade class on the enclosing group.
+class EffectBody extends React.Component {
+  node = React.createRef();
+
+  getSnapshotBeforeUpdate(previous) {
+    if (this.props.phase === 'dismiss' && previous.phase !== 'dismiss') {
+      const { opacity, transform } = getComputedStyle(this.node.current);
+      return { opacity, transform };
+    }
+    return null;
+  }
+
+  componentDidUpdate(previous, state, snapshot) {
+    const { style } = this.node.current;
+    if (snapshot) {
+      style.setProperty('--fx-fade-from', snapshot.opacity);
+      style.setProperty('--fx-fade-from-transform', snapshot.transform);
+    } else if (previous.phase === 'dismiss' && this.props.phase !== 'dismiss') {
+      style.removeProperty('--fx-fade-from');
+      style.removeProperty('--fx-fade-from-transform');
+    }
+  }
+
+  render() {
+    return <g ref={this.node} className="fx-body">{this.props.children}</g>;
+  }
+}
+
 export const SpellEffect = memo(function SpellEffect({
-  effect, geometry, tile, isGm, hatchId, opaque, phase = 'loop', preview = false, mode = 'full',
+  effect, geometry, isGm, hatchId, opaque, phase = 'loop', preview = false, mode = 'full',
   frozen = false, paused = false, wasSpent = false, motion,
 }) {
   const clipId = useId();
@@ -80,7 +108,7 @@ export const SpellEffect = memo(function SpellEffect({
     spell.blocks_vision === 'lightly_obscured' && 'fx-light-obscure',
     ...classes, wasSpent && 'is-spent', frozen && 'is-frozen', paused && 'is-paused',
   ].filter(Boolean).join(' ');
-  const accessible = isGm ? {
+  const accessible = isGm && !preview ? {
     role: 'img', 'aria-label': formatSpellEffectLabel(spell, spec).ariaLabel,
   } : { 'aria-hidden': true };
   const showLoop = loop && !frozen;
@@ -90,8 +118,8 @@ export const SpellEffect = memo(function SpellEffect({
     <g className={className} style={opaque ? undefined : familyColors(family)} {...accessible}>
       {clip && <clipPath id={clipId}><polygon points={clip.map((point) => point.join(',')).join(' ')} /></clipPath>}
       <g clipPath={clip ? `url(#${clipId})` : undefined}>
-        <g transform={`translate(${effect.x * tile} ${effect.y * tile}) rotate(${effect.angle ?? 0})`}>
-          <g className="fx-body">
+        <g transform={`translate(${geometry.origin.x} ${geometry.origin.y}) rotate(${effect.angle ?? 0})`}>
+          <EffectBody phase={phase}>
             {spec.ring ? (
               <>
                 {spec.enclosesInterior && <circle className="fx-enclosed" r={local.r} />}
@@ -110,7 +138,7 @@ export const SpellEffect = memo(function SpellEffect({
             )}
             {(['cone', 'line'].includes(spec.shape) || (spec.shape === 'cube' && spec.selfOrigin))
               && <circle className="fx-origin" r="4" />}
-          </g>
+          </EffectBody>
         </g>
       </g>
     </g>
@@ -124,6 +152,8 @@ function sameEffects(a, b) {
 function sameGeometryInputs(a, b) {
   return a.tile === b.tile && a.board.columns === b.board.columns && a.board.rows === b.board.rows
     && normalizeGrid(a.board.grid || { mode: a.board.gridMode }).mode === normalizeGrid(b.board.grid || { mode: b.board.gridMode }).mode
+    && a.board.tokens === b.board.tokens && a.board.spellTemplates === b.board.spellTemplates
+    && a.board.lighting?.walls === b.board.lighting?.walls && a.board.doors === b.board.doors
     && sameEffects(a.board.effects, b.board.effects);
 }
 
@@ -230,10 +260,10 @@ export const SpellEffectsLayer = memo(function SpellEffectsLayer({
           <path d="M0 0V12" stroke="var(--ink)" strokeOpacity="0.22" strokeWidth="2" />
         </pattern>
       )}
-      {entries.map(({ effect, geometry, phase, motion, frozen, tile, wasSpent }, index) => (
+      {entries.map(({ effect, geometry, phase, motion, frozen, wasSpent }, index) => (
         <React.Fragment key={effect.id}>
           {motion.loop && !frozen && <LoopProbe outline={geometry.outline} index={index} />}
-          <SpellEffect effect={effect} geometry={geometry} tile={tile} isGm={isGm} hatchId={hatchId}
+          <SpellEffect effect={effect} geometry={geometry} isGm={isGm} hatchId={hatchId}
             opaque={opaque} phase={phase} mode={mode} motion={motion} wasSpent={wasSpent} frozen={frozen} paused={paused.has(effect.id)} />
         </React.Fragment>
       ))}
@@ -251,8 +281,7 @@ export const SpellEffectLabels = memo(function SpellEffectLabels({ board, tile, 
     if (!geometry) return [];
     const { spell, spec, outline } = geometry;
     const { name, size } = formatSpellEffectLabel(spell, spec);
-    const x = effect.x * tile;
-    const y = effect.y * tile;
+    const { x, y } = geometry.origin;
     const directional = ['line', 'cone'].includes(spec.shape) || spec.selfOrigin || (spec.shape === 'wall' && !spec.ring);
     const radians = (effect.angle % 360) * Math.PI / 180;
     const reach = Math.max(...outline.map(([px, py]) => (px - x) * Math.cos(radians) + (py - y) * Math.sin(radians)));

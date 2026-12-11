@@ -1,13 +1,16 @@
-import { createBoundedVisionCaster, normalizeGrid, tokenCenter, wallEndpoints } from './board.js';
-import { castFromWallOrigin, clipPolygonHalfPlane, polygonArea } from './originNudge.js';
+import { createBoundedVisionCaster, normalizeGrid, normalizeSpellTemplates, tokenFootprint, wallEndpoints } from './board.js';
+import { castFromWallOrigin, clipPolygonHalfPlane, isWallInterior, polygonArea } from './originNudge.js';
 import { lightBlockingWalls } from './lighting5e.js';
 import { areaSpec, cellsCovered, formatAreaSize, outline, toWorld } from './spellGeometry.js';
+import { placementCaster, spellTokenCenter } from './spellPlacement.js';
 import { spellById } from './spellLibrary.js';
+import { MAX_DRIFT_PX, spellLoop } from './spellMotion.js';
 import { wallHash, wallSignature } from './wallSignature.js';
 
 export { wallSignature as spellWallSignature } from './wallSignature.js';
 
 const geometryCache = new Map();
+const previewGeometryCache = new Map();
 const geometryCacheLimit = 256;
 let wallContext;
 const emptyWalls = [];
@@ -32,34 +35,43 @@ function spellWalls(board, tile) {
   return wallContext;
 }
 
-export function spellCasterCenter(effect, board) {
-  const token = effect.casterId && board.tokens?.find(({ id }) => id === effect.casterId);
-  return token ? tokenCenter(token, board) : null;
+export function spellSideHint(effect, board, tile, pointerHint) {
+  const origin = { x: effect.x * tile, y: effect.y * tile };
+  return isWallInterior(spellWalls(board, tile).segments, origin, tile) ? pointerHint : undefined;
 }
 
-function geometryInputs(effect, board, tile, { pointerHint } = {}) {
-  const { id, spellId, x, y, variant, angle = 0, sizeFt, wallsBlock } = effect;
+function geometryInputs(effect, board, tile, { pointerHint = effect.sideHint } = {}) {
+  const { id, spellId, variant, angle = 0, sizeFt, widthFt, wallsBlock } = effect;
   const spell = spellById(spellId);
   if (!spell) return null;
-  const spec = areaSpec(spell, { variant: spell.area.alt ? variant : 'main', sizeOverrideFt: sizeFt });
+  const spec = areaSpec(spell, { variant: spell.area.alt ? variant : 'main', sizeOverrideFt: sizeFt, widthOverrideFt: widthFt });
   const walls = wallsBlock !== false && spec.shape !== 'wall' ? spellWalls(board, tile) : null;
   const grid = normalizeGrid(board.grid || { mode: board.gridMode });
-  const caster = walls?.cast ? spellCasterCenter(effect, board) : null;
+  const templates = normalizeSpellTemplates(board.spellTemplates);
+  const token = placementCaster(board, effect.casterId);
+  const caster = token && spellTokenCenter(token, board);
+  const followCaster = spec.shape === 'emanation' && caster;
+  const { x, y } = followCaster || effect;
+  if (followCaster) {
+    const { width, height } = tokenFootprint(token);
+    spec.source_width_cells = width * grid.feetPerCell / 5;
+    spec.source_height_cells = height * grid.feetPerCell / 5;
+  }
   const key = JSON.stringify([
-    id, spellId, variant, x, y, angle, sizeFt, wallsBlock !== false,
-    board.id, tile, grid.mode, grid.feetPerCell, board.columns, board.rows,
-    walls?.hash, caster?.x, caster?.y, pointerHint?.x, pointerHint?.y,
+    id, spellId, variant, x, y, angle, sizeFt, widthFt, wallsBlock !== false,
+    board.id, tile, grid.mode, board.columns, board.rows, templates.metric, templates.rule,
+    spec.source_width_cells, spec.source_height_cells, walls?.hash,
+    walls?.cast ? caster?.x : undefined, walls?.cast ? caster?.y : undefined, pointerHint?.x, pointerHint?.y,
   ]);
-  return { key, spell, spec, grid, walls, caster };
+  return { key, spell, spec, grid, templates, walls, caster, x, y, pointerHint };
 }
 
 export function spellGeometryCacheKey(effect, board, tile, options) {
   return geometryInputs(effect, board, tile, options)?.key;
 }
 
-// Compare the part of the clip inside the convex outline for directional areas.
-function directionalArea(clip, outline) {
-  if (!clip) return polygonArea(outline);
+function clipToOutline(clip, outline) {
+  if (!clip) return outline;
   let points = clip;
   const winding = Math.sign(
     (outline[1][0] - outline[0][0]) * (outline[2][1] - outline[0][1])
@@ -71,11 +83,24 @@ function directionalArea(clip, outline) {
     points = clipPolygonHalfPlane(points,
       ([px, py]) => winding * ((endX - x) * (py - y) - (endY - y) * (px - x)));
   }
-  return polygonArea(points);
+  return points;
 }
 
-function clippedCells(cells, clip, tile) {
+function clippedCells(cells, clip, tile, rule) {
   if (!cells.length) return cells;
+  if (rule === 'touch') {
+    return cells.filter(([col, row]) => {
+      const left = col * tile + 1;
+      const top = row * tile + 1;
+      const right = (col + 1) * tile - 1;
+      const bottom = (row + 1) * tile - 1;
+      let points = clipPolygonHalfPlane(clip, ([x]) => x - left);
+      points = clipPolygonHalfPlane(points, ([x]) => right - x);
+      points = clipPolygonHalfPlane(points, ([, y]) => y - top);
+      points = clipPolygonHalfPlane(points, ([, y]) => bottom - y);
+      return polygonArea(points) > 1e-6;
+    });
+  }
   let minRow = Infinity;
   let maxRow = -Infinity;
   for (const [, row] of cells) {
@@ -125,14 +150,16 @@ function clippedCells(cells, clip, tile) {
 }
 
 export function effectGeometry(effect, board, tile, options = {}) {
-  const { x, y, angle = 0 } = effect;
+  const { angle = 0 } = effect;
   const inputs = geometryInputs(effect, board, tile, options);
   if (!inputs) return null;
-  const { key, spell, spec, grid, walls, caster } = inputs;
-  if (geometryCache.has(key)) {
-    const cached = geometryCache.get(key);
-    geometryCache.delete(key);
-    geometryCache.set(key, cached);
+  const { key, spell, spec, grid, templates, walls, caster, x, y, pointerHint } = inputs;
+  const cache = options.preview ? previewGeometryCache : geometryCache;
+  const limit = options.preview ? 8 : geometryCacheLimit;
+  if (cache.has(key)) {
+    const cached = cache.get(key);
+    cache.delete(key);
+    cache.set(key, cached);
     return cached;
   }
 
@@ -140,6 +167,11 @@ export function effectGeometry(effect, board, tile, options = {}) {
   const squarePx = tile * 5 / grid.feetPerCell;
   const local = outline(spec, squarePx);
   const world = toWorld(local.pts, origin.x, origin.y, angle);
+  // Hex boards draw in board pixels and skip square coverage.
+  const bounds = Number.isFinite(board.columns) && Number.isFinite(board.rows)
+    ? [0, 0, board.columns, board.rows] : undefined;
+  const covered = grid.shape === 'hex' ? [] : cellsCovered(spec, origin, angle, tile, templates, bounds);
+  const measuredRadial = ['sphere', 'cylinder'].includes(spec.shape) && templates.metric !== 'euclid';
   let clip = null;
   if (walls?.cast) {
     let left = origin.x;
@@ -155,7 +187,20 @@ export function effectGeometry(effect, board, tile, options = {}) {
       bottom = Math.max(bottom, py);
       extent = Math.max(extent, Math.hypot(...local.pts[i]));
     }
-    const padding = 2e-6 * tile;
+    if (measuredRadial) {
+      // Grid distances can admit centres outside the drawn circle.
+      for (const [col, row] of covered) {
+        const cx = (col + 0.5) * tile;
+        const cy = (row + 0.5) * tile;
+        left = Math.min(left, cx);
+        right = Math.max(right, cx);
+        top = Math.min(top, cy);
+        bottom = Math.max(bottom, cy);
+        extent = Math.max(extent, Math.hypot(cx - origin.x, cy - origin.y));
+      }
+    }
+    const drift = ['drift', 'void-drift'].includes(spellLoop(spell)) ? MAX_DRIFT_PX * Math.hypot(1, .5) : 0;
+    const padding = 2e-6 * tile + drift;
     // Compensate for the caster's inscribed 112-ray circle.
     const radius = extent / Math.cos(Math.PI / 112) + padding;
     // Leave room for cell centres admitted by the coverage tolerance.
@@ -168,25 +213,21 @@ export function effectGeometry(effect, board, tile, options = {}) {
     const pixels = (point) => point && { x: point.x * tile, y: point.y * tile };
     const directional = spec.shape === 'line' || spec.shape === 'cone' || (spec.shape === 'cube' && spec.selfOrigin);
     clip = castFromWallOrigin(walls.segments, origin, tile,
-      [pixels(caster), pixels(options.pointerHint)],
+      [pixels(caster), pixels(pointerHint)],
       (point, trim) => {
         const points = walls.cast(point, radius + (trim ? 0.5 : 0), bounds, trim ? null : cone);
         return trim && points ? trim(points) : points;
       },
       (points) => directional
-        ? directionalArea(points, world) : points ? polygonArea(points) : Math.PI * radius ** 2);
+        ? polygonArea(clipToOutline(points, world)) : points ? polygonArea(points) : Math.PI * radius ** 2);
   }
 
-  // Hex boards draw in board pixels and skip square coverage.
-  const bounds = Number.isFinite(board.columns) && Number.isFinite(board.rows)
-    ? [0, 0, board.columns, board.rows] : undefined;
-  const covered = grid.shape === 'hex' ? [] : cellsCovered(spec, origin, angle, tile, undefined, bounds);
-  const cells = clip
-    ? clippedCells(covered, clip, tile)
-    : covered;
-  const result = { spell, spec, local, outline: world, clip, cells };
-  geometryCache.set(key, result);
-  if (geometryCache.size > geometryCacheLimit) geometryCache.delete(geometryCache.keys().next().value);
+  const touch = !measuredRadial && templates.rule === 'touch';
+  const coverageClip = clip && touch ? clipToOutline(clip, world) : clip;
+  const cells = coverageClip ? clippedCells(covered, coverageClip, tile, touch ? 'touch' : 'center') : covered;
+  const result = { spell, spec, local, outline: world, clip, cells, origin };
+  cache.set(key, result);
+  if (cache.size > limit) cache.delete(cache.keys().next().value);
   return result;
 }
 
