@@ -6,7 +6,7 @@ import { mapArtToneForSource } from '../lib/mapArtTone.js';
 import { boardPixelSize, normalizeGrid } from '../lib/board.js';
 import { effectGeometry, formatSpellEffectLabel } from '../lib/spellEffects.js';
 import { spellEntries, useSpellFrameMonitor } from '../hooks/useSpellMotion.js';
-import { LOOP_LIMIT, MAX_DRIFT_PX, spellMotionFor, spellPhaseAt } from '../lib/spellMotion.js';
+import { applyLoopBudget, MAX_DRIFT_PX, observeSpellLoops, spellMotionFor, spellPhaseAt } from '../lib/spellMotion.js';
 import { layoutSpellLabels } from '../lib/spellLabelLayout.js';
 import { toWorld } from '../lib/spellGeometry.js';
 
@@ -107,8 +107,10 @@ export const SpellEffect = memo(function SpellEffect({
   const { classes, loop } = preview || !motion
     ? spellMotionFor(effect, spell, spec, local.radial, preview ? 'preview' : phase, mode, opaque) : motion;
   const spent = wasSpent || (!opaque && phase === 'spent');
+  const useFamilyColors = !spent && (!opaque || isWall || coloredFog || clearInterior);
+  const tintFamily = useFamilyColors ? spellFamily(effect, spell) : null;
   const className = [
-    'fx', spec.shape === 'emanation' && 'fx-emanation', isWall && 'fx-barrier',
+    'fx', tintFamily && `fx-family-${tintFamily}`, spec.shape === 'emanation' && 'fx-emanation', isWall && 'fx-barrier',
     occluder && (spell.magicalDarkness ? 'fx-void' : 'fx-fog'),
     spell.blocks_vision === 'lightly_obscured' && 'fx-light-obscure',
     ...classes, wasSpent && 'is-spent', frozen && 'is-frozen', paused && 'is-paused',
@@ -116,12 +118,11 @@ export const SpellEffect = memo(function SpellEffect({
   const accessible = isGm && !preview ? {
     role: 'img', 'aria-label': formatSpellEffectLabel(spell, spec, effect).ariaLabel,
   } : { 'aria-hidden': true };
-  const useFamilyColors = !spent && (!opaque || isWall || coloredFog || clearInterior);
   const showLoop = loop && !frozen;
   const pulse = showLoop && loop === 'slow-pulse';
 
   return (
-    <g className={className} style={useFamilyColors ? familyColors(spellFamily(effect, spell)) : undefined} {...accessible}>
+    <g className={className} style={tintFamily ? familyColors(tintFamily) : undefined} {...accessible}>
       {clip && <clipPath id={clipId}><polygon points={clip.map((point) => point.join(',')).join(' ')} /></clipPath>}
       <g clipPath={clip ? `url(#${clipId})` : undefined}>
         <g transform={`translate(${geometry.origin.x} ${geometry.origin.y}) rotate(${effect.angle ?? 0})`}>
@@ -168,36 +169,10 @@ function sameGeometryInputs(a, b) {
 function useOffscreenLoops(layer, entries) {
   const [paused, setPaused] = useState(() => new Set());
   useEffect(() => {
-    if (!layer.current || typeof IntersectionObserver === 'undefined') return undefined;
+    if (!layer.current) return undefined;
     const probes = layer.current.querySelectorAll('[data-fx-probe]');
-    const ids = new Set(Array.from(probes, (probe) => entries[Number(probe.dataset.fxProbe)].effect.id));
-    setPaused((previous) => {
-      const next = new Set([...previous].filter((id) => ids.has(id)));
-      return next.size === previous.size ? previous : next;
-    });
-    if (!probes.length) return undefined;
-    let current = true;
-    const observer = new IntersectionObserver((changes) => {
-      if (!current) return;
-      setPaused((previous) => {
-        const next = new Set(previous);
-        let changed = false;
-        for (const { target, isIntersecting } of changes) {
-          const id = entries[Number(target.dataset.fxProbe)].effect.id;
-          if (isIntersecting) changed = next.delete(id) || changed;
-          else if (!next.has(id)) {
-            next.add(id);
-            changed = true;
-          }
-        }
-        return changed ? next : previous;
-      });
-    });
-    probes.forEach((probe) => observer.observe(probe));
-    return () => {
-      current = false;
-      observer.disconnect();
-    };
+    return observeSpellLoops(new Map(Array.from(probes, (probe) =>
+      [probe, entries[Number(probe.dataset.fxProbe)].effect.id])), setPaused);
   }, [layer, entries]);
   return paused;
 }
@@ -249,8 +224,7 @@ export const SpellEffectsLayer = memo(function SpellEffectsLayer({
         || (opaque && occluderIds && !occluderIds.has(effect.id)))) return [];
       return [{ ...entry, phase, motion: spellMotionFor(effect, spell, spec, local.radial, phase, mode, opaque) }];
     });
-    const enabled = new Set(list.filter(({ motion }) => motion.loop).slice(-LOOP_LIMIT));
-    return list.map((entry) => ({ ...entry, frozen: Boolean(entry.motion.loop && !enabled.has(entry)) }));
+    return applyLoopBudget(list);
   }, [snapshots, board, isGm, opaque, mode, seenTokenIds, occluderIds, lightMask, darknessZones]);
   const paused = useOffscreenLoops(layer, entries);
   const running = useRunningMotion(layer, monitor, entries, paused);

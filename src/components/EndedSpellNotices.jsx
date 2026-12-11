@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Timer, X } from 'lucide-react';
 import { endedSpellNotices, summarizeEndedSpellNotices } from '../lib/spellInspector.js';
+import { isSpellDispelNoticeActive } from '../lib/spellDispels.js';
 import { spellById } from '../lib/spellLibrary.js';
 import { spellEnded } from '../lib/spellState.js';
 
@@ -22,7 +23,7 @@ export function EndedSpellNotices({ board, dispels = [], onRemove }) {
   const dispelledEffects = new Set(dispels.filter(({ key }) => key.startsWith('effect:')).map(({ key }) => key.slice(7)));
   const ids = pending.filter((id) => ended.has(id) && !dispelledEffects.has(id));
   const visibleDispels = dispels.filter(({ id, key }) => !dismissedDispels.has(id)
-    && (!key.startsWith('effect:') || ended.has(key.slice(7)))).slice(-3);
+    && isSpellDispelNoticeActive(board, key)).slice(-3);
   const { visible, total } = summarizeEndedSpellNotices(ids);
   return (
     <div className="spell-notice-region" aria-live="polite" aria-atomic="false"

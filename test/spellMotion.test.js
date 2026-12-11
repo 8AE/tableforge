@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { spellById } from '../src/lib/spellLibrary.js';
-import { resolveSpellMotion, sampleFrame, spellMotionFor, spellPhaseAt, syncSpellTimeline } from '../src/lib/spellMotion.js';
+import { applyLoopBudget, monitorSpellFrames, observeSpellLoops, resolveSpellMotion, sampleFrame, spellMotionFor, spellPhaseAt, syncSpellTimeline } from '../src/lib/spellMotion.js';
 
 const families = [
   ['fire', 'ripple-out', 1.6], ['cold', 'edge-shimmer', 2.4], ['lightning', 'flicker', 1.8],
@@ -252,4 +252,67 @@ test('TV expiration dismisses its last active snapshot once and reactivating can
   assert.equal(restored.entries.length, 1);
   assert.deepEqual(spellPhaseAt(restored.entries[0], 100), ['loop']);
   assert.equal(syncSpellTimeline(ended, 'board', [], known, 'full', 100).entries.length, 0);
+});
+
+test('the newest eight of twelve looping effects keep their loop budget', () => {
+  const entries = Array.from({ length: 12 }, (_, id) => ({ id, motion: { loop: 'drift' } }));
+  const result = applyLoopBudget([...entries, { id: 'spent', motion: { loop: null } }]);
+  assert.deepEqual(result.filter(({ frozen }) => frozen).map(({ id }) => id), [0, 1, 2, 3]);
+  assert.deepEqual(result.filter(({ frozen, motion }) => motion.loop && !frozen).map(({ id }) => id),
+    [4, 5, 6, 7, 8, 9, 10, 11]);
+});
+
+test('world-space probes pause off-screen loops and resume them on reentry', () => {
+  const west = {};
+  const east = {};
+  const observed = [];
+  let paused = new Set(['removed']);
+  let update;
+  let disconnected = false;
+  class FakeObserver {
+    constructor(callback) { update = callback; }
+    observe(node) { observed.push(node); }
+    disconnect() { disconnected = true; }
+  }
+  const stop = observeSpellLoops(new Map([[west, 'west'], [east, 'east']]),
+    (reducer) => { paused = reducer(paused); }, FakeObserver);
+  assert.deepEqual(observed, [west, east]);
+  assert.equal(paused.size, 0);
+  update([{ target: west, isIntersecting: false }, { target: east, isIntersecting: true }]);
+  assert.deepEqual([...paused], ['west']);
+  update([{ target: west, isIntersecting: true }]);
+  assert.equal(paused.size, 0);
+  stop();
+  update([{ target: west, isIntersecting: false }]);
+  assert.equal(disconnected, true);
+  assert.equal(paused.size, 0);
+});
+
+test('auto frame loop switches to Low power once after two slow seconds', () => {
+  let next;
+  let time = 0;
+  let mode = 'full';
+  let switches = 0;
+  const tick = (delta) => {
+    const callback = next;
+    next = undefined;
+    callback?.(time += delta);
+  };
+  const stop = monitorSpellFrames(() => {
+    switches++;
+    mode = resolveSpellMotion('auto', { isGm: true, downgraded: true });
+  }, (callback) => { next = callback; return 1; }, () => { next = undefined; });
+  tick(0);
+  tick(130);
+  for (let i = 0; i < 130; i++) tick(16);
+  assert.equal(mode, 'full');
+  tick(300); // Start a fresh measurement window before the sustained slowdown.
+  for (let i = 0; i < 66; i++) tick(30);
+  assert.equal(switches, 0);
+  tick(30);
+  assert.equal(mode, 'low-power');
+  assert.equal(next, undefined);
+  tick(30);
+  assert.equal(switches, 1);
+  stop();
 });

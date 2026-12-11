@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { effectGeometry } from '../lib/spellEffects.js';
 import { spellEnded, spellOccluderKind, spellVisibleOnTv, spellVisibleToTvAudience } from '../lib/spellState.js';
 import { spellById } from '../lib/spellLibrary.js';
-import { DISMISS_MS, resolveSpellMotion, sampleFrame, spellPhaseAt, syncSpellTimeline } from '../lib/spellMotion.js';
+import { DISMISS_MS, monitorSpellFrames, resolveSpellMotion, spellPhaseAt, syncSpellTimeline } from '../lib/spellMotion.js';
 
 const motionQuery = '(prefers-reduced-motion: reduce)';
 let sessionDowngraded = false;
@@ -29,19 +29,10 @@ export function useSpellMotion(choice, isGm) {
 export function useSpellFrameMonitor(active, setDowngraded) {
   useEffect(() => {
     if (!active) return undefined;
-    let sample;
-    let frame;
-    const tick = (timestamp) => {
-      sample = sampleFrame(sample, timestamp);
-      if (sample.downgrade) {
-        sessionDowngraded = true;
-        setDowngraded(true);
-      } else {
-        frame = requestAnimationFrame(tick);
-      }
-    };
-    frame = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(frame);
+    return monitorSpellFrames(() => {
+      sessionDowngraded = true;
+      setDowngraded(true);
+    }, requestAnimationFrame, cancelAnimationFrame);
   }, [active, setDowngraded]);
 }
 

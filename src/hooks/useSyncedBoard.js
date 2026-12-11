@@ -380,12 +380,15 @@ export function useSyncedBoard(mode) {
   const importInkarnate = (map, options) => importMapFile(map, options, { renderImage: renderInkarnateImage, makeBoard: makeInkarnateBoard, endpoint: '/api/inkarnate/import' });
 
   const openProject = async (id) => {
+    const state = projectsRef.current.find((project) => project.id === id)?.state;
+    checkedDispelState.current = { projectId: id, state };
     setSelectedProjectId(id);
     setPast([]);
     setFuture([]);
   };
 
   const leaveProject = () => {
+    checkedDispelState.current = null;
     setSelectedProjectId(null);
     setPast([]);
     setFuture([]);
@@ -539,13 +542,12 @@ export function useSyncedBoard(mode) {
   useEffect(() => {
     if (mode !== 'dm' || !selectedProjectId || !state) return;
     const previous = checkedDispelState.current;
-    if (previous?.state === state) return;
+    if (previous?.projectId === selectedProjectId && previous.state === state) return;
     checkedDispelState.current = { projectId: selectedProjectId, state };
+    if (previous?.projectId !== selectedProjectId || !previous.state) return;
     setState((current) => current, {
       checkSpellDispels: true,
-      // Previously saved instantaneous casts should not recast when opening
-      // the project. A new cast received in a live sync can still dispel.
-      previousSpellState: previous?.projectId === selectedProjectId ? previous.state : state,
+      previousSpellState: previous.state,
     });
   }, [mode, selectedProjectId, state, setState]);
 

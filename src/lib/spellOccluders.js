@@ -4,6 +4,7 @@ import { originHitEpsilon } from './originNudge.js';
 import { clipToOutline, effectGeometry, spellGeometryCacheKey } from './spellEffects.js';
 import { pointInPolygon } from './spellGeometry.js';
 import { spellById } from './spellLibrary.js';
+import { wallHash } from './wallSignature.js';
 import { followsCaster, spellOccluderKind, spellVisibleOnTv } from './spellState.js';
 
 const blockerCache = new Map();
@@ -63,21 +64,26 @@ export function spellBlocker(effect, board, tile, geometryFor = effectGeometry, 
 const pointBlockerCache = new WeakMap();
 
 function pointDarknessBlockers(scene, tile) {
-  if (pointBlockerCache.has(scene)) return pointBlockerCache.get(scene);
-  const blockers = scene.darknessZones.map((zone) => ({
-    zone, key: `${scene.key}:${zone.id}`, magical: true, blinds: true,
-    contains: ({ x, y }) => inPolygon({ x: x * tile, y: y * tile }, zone),
-    segments: zone.parsed.map(({ x, y }, index) => {
-      const next = zone.parsed[(index + 1) % zone.parsed.length];
-      return { start: { x: x / tile, y: y / tile }, end: { x: next.x / tile, y: next.y / tile }, freeform: true };
-    }),
-  }));
-  pointBlockerCache.set(scene, blockers);
-  return blockers;
+  return scene.darknessZones.map((zone) => {
+    let byId = pointBlockerCache.get(zone.parsed);
+    if (!byId) pointBlockerCache.set(zone.parsed, byId = new Map());
+    if (byId.has(zone.id)) return byId.get(zone.id);
+    const blocker = {
+      zone, key: `point:${tile}:${zone.id}:${wallHash(zone.points)}`, magical: true, blinds: true,
+      contains: ({ x, y }) => inPolygon({ x: x * tile, y: y * tile }, zone),
+      segments: zone.parsed.map(({ x, y }, index) => {
+        const next = zone.parsed[(index + 1) % zone.parsed.length];
+        return { start: { x: x / tile, y: y / tile }, end: { x: next.x / tile, y: next.y / tile }, freeform: true };
+      }),
+    };
+    byId.set(zone.id, blocker);
+    if (byId.size > cacheLimit) byId.delete(byId.keys().next().value);
+    return blocker;
+  });
 }
 
-export function getTvSpellVisibility(board, tile, player = '') {
-  const baseScene = getLightingScene(board, tile, player);
+export function getTvSpellVisibility(board, tile, player = '', viewerCache) {
+  const baseScene = getLightingScene(board, tile, player, viewerCache);
   const viewers = viewerTokensFor(board, player);
   const partyIds = new Set(viewers.map(({ id }) => id));
   const enabled = board.lighting?.enabled;
@@ -97,7 +103,7 @@ export function getTvSpellVisibility(board, tile, player = '') {
   }
 
   const evaluate = (blockers) => {
-    const scene = enabled ? withVisionBlockers(baseScene, board, tile, player, blockers) : baseScene;
+    const scene = enabled ? withVisionBlockers(baseScene, board, tile, player, blockers, viewerCache) : baseScene;
     const openHuts = new Set(blockers.filter((blocker) => blocker.oneWay
       && viewers.some((token) => blocker.contains(tokenCenter(token, board)))).map(({ id }) => id));
     const opaqueAreas = blockers.filter((blocker) => blocker.blinds || (blocker.oneWay && !openHuts.has(blocker.id)));

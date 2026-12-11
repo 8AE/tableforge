@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { makeBoard, migrateTokenLighting } from '../src/lib/board.js';
 import { doorHiddenByDarkness, doorPerception, evaluateMaskOps, illuminationAt, lightingMaskRecipe, partyPerceptionAt, pointInPolygon, recipePerceptionAt } from '../src/lib/lighting5e.js';
-import { applyBoardSpellDispels, resolveBoardSpellDispels } from '../src/lib/spellDispels.js';
+import { applyBoardSpellDispels, isSpellDispelNoticeActive, resolveBoardSpellDispels } from '../src/lib/spellDispels.js';
 import { spellById } from '../src/lib/spellLibrary.js';
 import { getTvSpellVisibility } from '../src/lib/spellOccluders.js';
 import { spellVisibleToTvAudience } from '../src/lib/spellState.js';
@@ -247,4 +247,31 @@ test('the existing persisted vision fields retain the inspector presets and nume
   assert.equal(saved.devilsSight, true);
   assert.equal(saved.truesightFeet, 35);
   assert.equal(saved.blindsightFeet, 20);
+});
+
+test('a saved overlap does not dispel on an unrelated edit, but moving away and back does', () => {
+  const saved = fixture();
+  saved.effects.push(effect('daylight'));
+  const unrelated = { ...saved, name: 'Renamed board' };
+  assert.deepEqual(applyBoardSpellDispels(unrelated, saved), { board: unrelated, notices: [] });
+  const separated = { ...saved, effects: [saved.effects[0], { ...saved.effects[1], x: 60 }] };
+  const result = applyBoardSpellDispels(saved, separated);
+  assert.equal(result.board.effects[0].roundsLeft, 0);
+  assert.equal(result.notices[0].title, 'Daylight dispelled Darkness');
+});
+
+test('point and carried dispel notices follow the target across undo and redo', () => {
+  const before = fixture();
+  before.lighting.lights = [{ id: 'light:point', name: 'Light', x: 8, y: 6.5, spellLevel: 0, brightFeet: 5, radiusFeet: 20 }];
+  before.tokens[1] = token('Gob', 8.5, { lightBrightFeet: 20, lightSpellLevel: 2, lightPreset: 'continual-flame' });
+  const unrelated = { ...before, name: 'Unrelated edit' };
+  assert.deepEqual(applyBoardSpellDispels(unrelated, before), { board: unrelated, notices: [] });
+
+  const { board: after, notices } = applyBoardSpellDispels(before, { ...before, effects: [] });
+  assert.deepEqual(notices.map(({ key }) => key).sort(), ['light:light:point', 'token:Gob']);
+  for (const { key } of notices) {
+    for (const [board, visible] of [[after, true], [before, false], [after, true]]) {
+      assert.equal(isSpellDispelNoticeActive(board, key), visible, key);
+    }
+  }
 });
