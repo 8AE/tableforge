@@ -13,7 +13,7 @@ import { makeProject, normalizeBoard, normalizeLibraryToken } from './src/lib/bo
 import { makeFiveEToolsMapBoard, normalizeFiveEToolsBaseUrl } from './src/lib/fiveETools.js';
 import { ImportError } from './src/lib/importErrors.js';
 import { mergeSettings, normalizeSettings } from './src/lib/settings.js';
-import { normalizeProjectSpells } from './server/projectSpells.js';
+import { hasProjectBoards, isPlainBoard, normalizeProjectSpells } from './server/projectSpells.js';
 import { createPlayerPresence, playerLocationsHeader } from './server/playerPresence.js';
 import { detectImageFormat, fetchRemoteJson, fetchRemoteImage, remoteErrorBody } from './server/remoteContent.js';
 
@@ -342,6 +342,17 @@ function projectStampFloor(ms, now) {
     : -Infinity;
 }
 
+function normalizeStoredProject(project) {
+  const { state } = project;
+  return {
+    ...project,
+    state: Array.isArray(state?.boards) && !hasProjectBoards(state)
+      ? { ...state, boards: state.boards.filter(isPlainBoard) }
+      : state,
+    assets: Array.isArray(project.assets) ? project.assets : [],
+  };
+}
+
 async function readProject(projectId) {
   if (!isProjectId(projectId)) return null;
   const project = await readJson(projectFile(projectId), null);
@@ -349,10 +360,7 @@ async function readProject(projectId) {
   const now = Date.now();
   const diskMs = projectStampFloor(typeof project.updatedAt === 'string' ? Date.parse(project.updatedAt) : NaN, now);
   if (diskMs > projectStampFloor(lastProjectWriteMs.get(projectId), now)) lastProjectWriteMs.set(projectId, diskMs);
-  return {
-    ...project,
-    assets: Array.isArray(project.assets) ? project.assets : [],
-  };
+  return normalizeStoredProject(project);
 }
 
 function nextProjectUpdatedAt(projectId) {
@@ -483,7 +491,7 @@ async function readProjects(savedProject, { appendSaved = false } = {}) {
   if (!ids.length && await pathExists(legacyDataFile)) {
     const legacy = await readJson(legacyDataFile, { projects: [], openProjectId: null });
     return {
-      projects: (legacy.projects || []).map((project) => ({ ...project, assets: Array.isArray(project.assets) ? project.assets : [] })),
+      projects: (legacy.projects || []).map(normalizeStoredProject),
       openProjectId: legacy.openProjectId || null,
     };
   }
@@ -503,18 +511,14 @@ async function projectExists(projectId) {
 }
 
 function validateProjectSchema(project) {
-  const valid = Boolean(
+  return Boolean(
     project
     && typeof project === 'object'
     && isProjectId(project.id)
     && typeof project.name === 'string'
     && project.name.trim()
-    && project.state
-    && typeof project.state === 'object'
-    && Array.isArray(project.state.boards)
+    && hasProjectBoards(project.state)
   );
-  if (valid) project.state = normalizeProjectSpells(project.state);
-  return valid;
 }
 
 function validateArchiveEntryPath(entryName, targetDirectory) {
@@ -614,7 +618,10 @@ async function extractProjectArchive(archive, targetDirectory, project) {
       writtenDirectories.add(path.dirname(targetFile));
     }
     for (const directory of writtenDirectories) await syncDirectory(directory);
-    await writeJsonAtomic(path.join(stagingDirectory, 'project.json'), project);
+    await writeJsonAtomic(path.join(stagingDirectory, 'project.json'), {
+      ...project,
+      state: normalizeProjectSpells(project.state),
+    });
     await fs.rm(targetDirectory, { recursive: true, force: true });
     await fs.rename(stagingDirectory, targetDirectory);
     await syncDirectory(path.dirname(targetDirectory));
@@ -797,8 +804,12 @@ app.post(['/api/dungeon-scrawl/import', '/api/inkarnate/import'], (request, resp
 
 app.post('/api/projects', async (request, response) => {
   const project = request.body;
-  if (!isProjectId(project.id)) {
+  if (!isProjectId(project?.id)) {
     response.status(400).json({ error: 'Invalid project id.' });
+    return;
+  }
+  if (!validateProjectSchema(project)) {
+    response.status(400).json({ error: 'Invalid project.' });
     return;
   }
   if (await projectNameExists(project.name)) {
@@ -815,7 +826,12 @@ app.put('/api/projects/:id', async (request, response) => {
     response.status(404).json({ error: 'Project not found.' });
     return;
   }
-  if (await projectNameExists(request.body.name, { excludeId: request.params.id })) {
+  const project = { ...request.body, id: request.params.id, assets: undefined };
+  if (!validateProjectSchema(project)) {
+    response.status(400).json({ error: 'Invalid project.' });
+    return;
+  }
+  if (await projectNameExists(project.name, { excludeId: project.id })) {
     response.status(409).json({ error: 'A project with that name already exists.' });
     return;
   }
@@ -823,7 +839,7 @@ app.put('/api/projects/:id', async (request, response) => {
   // PUT drops the client's copy and the write re-reads the stored list.
   const savedProject = await withProjectWrite(request.params.id, async () => {
     if (!await projectExists(request.params.id)) return null;
-    return writeProjectUnqueued({ ...request.body, id: request.params.id, assets: undefined });
+    return writeProjectUnqueued(project);
   });
   if (!savedProject) {
     response.status(404).json({ error: 'Project not found.' });

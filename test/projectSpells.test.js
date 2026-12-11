@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { normalizeProjectSpells } from '../server/projectSpells.js';
+import { hasProjectBoards, normalizeProjectSpells } from '../server/projectSpells.js';
+
+test('board validation rejects malformed entries and spell normalization preserves them for validation', () => {
+  const good = { id: 'valid' };
+  assert.equal(hasProjectBoards({ boards: [good] }), true);
+  for (const boards of [[null], [[]], ['board'], [good, null]]) {
+    const state = { boards };
+    assert.equal(hasProjectBoards(state), false);
+    assert.deepEqual(normalizeProjectSpells(state), state);
+  }
+});
 
 test('project persistence defaults invalid template fields and drops malformed side hints', () => {
   const validEffect = { id: 'valid', spellId: 'fireball', sideHint: { x: 0, y: -0.5 } };

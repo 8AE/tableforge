@@ -24,7 +24,31 @@ async function loadRenderer() {
 
 }
 
-const { SpellEffectsLayer, SpellEffect } = await loadRenderer();
+const { EffectBody, SpellEffectsLayer, SpellEffect } = await loadRenderer();
+
+test('dismiss snapshots cast styles before the update and clears them when restored', (t) => {
+  const cast = { phase: 'cast' };
+  const dismiss = { phase: 'dismiss' };
+  const body = new EffectBody(dismiss);
+  const properties = new Map();
+  body.node.current = { style: {
+    setProperty: (name, value) => properties.set(name, value),
+    removeProperty: (name) => properties.delete(name),
+  } };
+  const computed = { opacity: '0.4', transform: 'matrix(0.8, 0, 0, 0.8, 0, 0)' };
+  globalThis.getComputedStyle = () => computed;
+  t.after(() => { delete globalThis.getComputedStyle; });
+
+  const snapshot = body.getSnapshotBeforeUpdate(cast);
+  Object.assign(computed, { opacity: '1', transform: 'none' });
+  body.componentDidUpdate(cast, null, snapshot);
+  assert.equal(properties.get('--fx-fade-from-transform'), 'matrix(0.8, 0, 0, 0.8, 0, 0)');
+  assert.equal(properties.get('--fx-fade-from'), '0.4');
+
+  body.props = cast;
+  body.componentDidUpdate(dismiss, null, body.getSnapshotBeforeUpdate(dismiss));
+  assert.equal(properties.size, 0);
+});
 
 test('TV markup omits a hidden occluder from both spell layers', () => {
   const board = makeBoard();

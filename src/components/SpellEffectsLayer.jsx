@@ -63,7 +63,7 @@ function EffectLoop({ loop, local, d, shape, hatchClip }) {
 }
 
 // Snapshot before React changes the cast or fade class on the enclosing group.
-class EffectBody extends React.Component {
+export class EffectBody extends React.Component {
   node = React.createRef();
 
   getSnapshotBeforeUpdate(previous) {
