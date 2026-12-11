@@ -1,5 +1,6 @@
 import { normalizeSpellInspectorFields, normalizeSpellRound } from '../src/lib/spellState.js';
 import { normalizeSpellTemplates } from '../src/lib/board.js';
+import { isFixedColourSpell } from './spellCatalog.js';
 
 export function isPlainBoard(board) {
   return Boolean(board && typeof board === 'object' && Object.getPrototypeOf(board) === Object.prototype);
@@ -21,7 +22,8 @@ export function normalizeProjectSpells(state) {
         next.effects = board.effects.map((effect) => {
           if (!effect || typeof effect !== 'object' || Array.isArray(effect)) return effect;
           const { sideHint, family, roundsLeft, concentration, ...fields } = effect;
-          const rest = { ...fields, ...normalizeSpellInspectorFields({ family, roundsLeft, concentration }) };
+          const inspectorFields = normalizeSpellInspectorFields(effect, { fixedFamily: isFixedColourSpell(effect.spellId) });
+          const rest = { ...fields, ...inspectorFields };
           return sideHint && typeof sideHint === 'object' && !Array.isArray(sideHint)
             && Number.isFinite(sideHint.x) && Number.isFinite(sideHint.y)
             ? { ...rest, sideHint: { x: sideHint.x, y: sideHint.y } } : rest;

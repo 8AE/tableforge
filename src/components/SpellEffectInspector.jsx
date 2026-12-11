@@ -2,7 +2,7 @@ import React, { useId, useState } from 'react';
 import { Copy, Eye, EyeOff, Timer, Trash2, WandSparkles } from 'lucide-react';
 import { boardPixelSize } from '../lib/board.js';
 import { formatAreaSize } from '../lib/spellGeometry.js';
-import { canRotateEffect, followsCaster, placedSpellSpec } from '../lib/spellInspector.js';
+import { canRotateEffect, casterAimsEffect, placedSpellSpec } from '../lib/spellInspector.js';
 import { spellById, spells } from '../lib/spellLibrary.js';
 import { placementCaster } from '../lib/spellPlacement.js';
 import { familyLabel, fixedSpellFamily, normalizeSpellRound, roundsRemaining, spellDuration, spellFamilies, spellFamily, spellVisible } from '../lib/spellState.js';
@@ -78,6 +78,7 @@ export function SpellEffectInspector({ board, effect, onEdit, onChangeSpell, onS
   const width = spec.shape === 'line' ? spec.width_ft : spec.shape === 'wall' ? spec.thickness_ft : undefined;
   const caster = placementCaster(board, effect.casterId);
   const casterName = caster?.label || (caster ? 'Unnamed token' : 'the caster');
+  const casterOriginLabel = caster && (spec.shape === 'emanation' ? 'Follows' : casterAimsEffect(effect, board, spec) && 'Aims from');
   const family = spellFamily(effect, spell);
   const FamilyIcon = familyIcons[family] ?? WandSparkles;
   const lockedColour = fixedSpellFamily(spell);
@@ -133,7 +134,7 @@ export function SpellEffectInspector({ board, effect, onEdit, onChangeSpell, onS
         </label>
         {spec.shape === 'emanation' && <p className="spell-placement-help">Emanations require a caster.</p>}
       </div>
-      {followsCaster(effect, board, spec) ? <p className="spell-placement-help">Follows {casterName}</p> : <div className="split">
+      {casterOriginLabel ? <p className="spell-placement-help">{casterOriginLabel} {casterName}</p> : <div className="split">
         <NumberField label="Origin X" value={effect.x} min={0} max={pixels.width / board.tileSize} digits={1} onChange={change('x')} />
         <NumberField label="Origin Y" value={effect.y} min={0} max={pixels.height / board.tileSize} digits={1} onChange={change('y')} />
       </div>}

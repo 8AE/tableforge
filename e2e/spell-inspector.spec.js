@@ -191,6 +191,7 @@ test('float bar and shortcuts move, rotate, pin, duplicate, copy and delete effe
   await page.mouse.up();
   await expect.poll(() => storedEffects(request, project)).toMatchObject([{ angle: 90 }]);
 
+  await shell(page).focus();
   await page.keyboard.press('Shift+ArrowRight');
   await expect.poll(() => storedEffects(request, project)).toMatchObject([{ x: 10, y: 8 }]);
   await actions.getByRole('button', { name: 'Duplicate' }).click();
@@ -297,3 +298,81 @@ test('an emanation follows its caster and keeps its last origin when the caster 
   await page.keyboard.press('Control+z');
   await expect.poll(() => storedEffects(request, project)).toMatchObject([{ casterId: 'Brom' }]);
 });
+
+test('caster-aimed cone keeps its facing until deliberately aimed and regains Origin on detach', async ({ page, request }) => {
+  const project = await seed(request, 'Cone origin and arrows', (board) => {
+    board.tokens = [token('Brom', 5, 5)];
+    board.effects = [effect('cone', 'cone-of-cold', 6, 6, { casterId: 'Brom', angle: 45, pinned: true })];
+  });
+  await openGm(page, project);
+  await selectAt(page, 7, 7);
+  const panel = inspector(page);
+  await expect(panel.getByText('Aims from Brom', { exact: true })).toBeVisible();
+  await expect(panel.getByRole('spinbutton', { name: /^Origin [XY]$/ })).toHaveCount(0);
+  await expect(panel.getByLabel('Angle (deg)')).toHaveValue('45');
+  const aim = bar(page).getByRole('button', { name: 'Aim', exact: true });
+  await expect(aim).toBeVisible();
+
+  await shell(page).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(panel.getByLabel('Angle (deg)')).toHaveValue('45');
+  await panel.getByLabel('Attached to').selectOption('');
+  await expect.poll(() => storedEffects(request, project)).toMatchObject([{ x: 6, y: 6, angle: 45 }]);
+  await expect(panel.getByLabel('Origin X')).toHaveValue('6.0');
+  await expect(panel.getByLabel('Origin Y')).toHaveValue('6.0');
+  await number(panel, 'Origin X', 3);
+  await expect.poll(() => storedEffects(request, project)).toMatchObject([{ x: 3, y: 6, angle: 45 }]);
+
+  await panel.getByLabel('Attached to').selectOption('Brom');
+  const handle = await aim.boundingBox();
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(...await boardPoint(page, 10, 5.5), { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(() => storedEffects(request, project)).toMatchObject([{ angle: 0 }]);
+  await page.keyboard.press('r');
+  await expect.poll(() => storedEffects(request, project)).toMatchObject([{ angle: 45 }]);
+});
+
+for (const [destination, deleteKey] of [['selected row', 'Backspace'], ['board', 'Delete'], ['body', 'Backspace']]) {
+  test(`effect shortcuts respect focus and work on the ${destination}`, async ({ page, request }) => {
+    const project = await seed(request, `Spell inspector shortcut focus on the ${destination}`, (board) => {
+      board.effects = [
+        effect('selected', 'fireball', 5, 5, { pinned: true }),
+        effect('other', 'magic-circle', 14, 10),
+      ];
+    });
+    await openGm(page, project);
+    await selectAt(page, 5, 5);
+    const panel = inspector(page);
+    const selectedRow = spellRows(page).getByRole('button', { name: /^Fireball/ });
+    await expect(selectedRow).toHaveAttribute('aria-current', 'true');
+    for (const control of [
+      bar(page).getByRole('button', { name: 'Duplicate' }),
+      spellRows(page).getByRole('button', { name: /^Magic Circle/ }),
+      panel.getByRole('button', { name: 'Duplicate effect' }),
+    ]) {
+      await control.focus();
+      for (const key of ['ArrowRight', 'Backspace', 'Delete']) {
+        await page.keyboard.press(key);
+        await expect(panel.getByLabel('Origin X')).toHaveValue('5.0');
+        await expect(control).toBeFocused();
+      }
+      await expect(selectedRow).toHaveAttribute('aria-current', 'true');
+    }
+
+    if (destination === 'selected row') await selectedRow.focus();
+    else if (destination === 'board') await shell(page).focus();
+    else {
+      await shell(page).focus();
+      await shell(page).evaluate((element) => element.blur());
+      await expect(page.locator('body')).toBeFocused();
+    }
+    await page.keyboard.press('ArrowRight');
+    await expect(panel.getByLabel('Origin X')).toHaveValue('6.0');
+    await expect.poll(() => storedEffects(request, project)).toMatchObject([{ id: 'selected', x: 6, y: 5 }, { id: 'other' }]);
+    await page.keyboard.press(deleteKey);
+    await expect(panel).toHaveCount(0);
+    await expect.poll(() => storedEffects(request, project)).toMatchObject([{ id: 'other' }]);
+  });
+}

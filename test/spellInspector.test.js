@@ -3,8 +3,8 @@ import test from 'node:test';
 import { makeBoard, normalizeBoard, normalizeSpellEffect } from '../src/lib/board.js';
 import { effectGeometry, formatSpellEffectLabel } from '../src/lib/spellEffects.js';
 import {
-  advanceSpellRound, changePlacedSpell, duplicateSpellEffect, editSpellEffect, effectsAfterDelete,
-  hitSpellEffects, moveSpellEffect, nextHitEffect, nudgeSpellEffect, placedSpellSpec, rotatePlacedEffect,
+  advanceSpellRound, aimPlacedEffect, changePlacedSpell, duplicateSpellEffect, editSpellEffect, effectsAfterDelete,
+  hitSpellEffects, isEffectEditShortcutTarget, moveSpellEffect, nextHitEffect, nudgeSpellEffect, pasteSpellEffect, placedSpellSpec, rotatePlacedEffect,
 } from '../src/lib/spellInspector.js';
 import { spellById } from '../src/lib/spellLibrary.js';
 import { roundsRemaining, spellFamily, spellVisible } from '../src/lib/spellState.js';
@@ -85,7 +85,7 @@ test('attachment aligns with caster geometry and deletion freezes an emanation a
   assert.deepEqual(editSpellEffect(placed(), board, 'casterId', caster.id), { casterId: caster.id });
   const rotated = rotatePlacedEffect({ ...cone, ...attached }, board, false);
   assert.deepEqual([rotated.x, rotated.y, rotated.angle], [6, 6, 45]);
-  const moved = moveSpellEffect({ ...cone, ...attached }, board, { x: 2, y: 5.5 });
+  const moved = aimPlacedEffect({ ...cone, ...attached }, board, { x: 2, y: 5.5 });
   assert.deepEqual([moved.x, moved.y], [5, 5.5]);
   assert.equal(nudgeSpellEffect(effect, board, 1, 0), effect);
   assert.deepEqual(moveSpellEffect(effect, board, { x: 9, y: 9 }), {});
@@ -152,10 +152,76 @@ test('board and effect normalization retain valid fields and strip invalid value
   const board = normalizeBoard({ ...boardWith(placed('magic-circle', fields)), round: 3 });
   assert.equal(board.round, 3);
   assert.deepEqual(Object.fromEntries(Object.keys(fields).map((key) => [key, board.effects[0][key]])), fields);
-  for (const bad of [-1, NaN, 0.5, '3']) {
+  for (const bad of [-1, NaN, 0.5, '3', null, undefined]) {
     assert.equal(normalizeBoard({ round: bad }).round, 1);
     const effect = normalizeSpellEffect(placed('magic-circle', { family: 'bogus', roundsLeft: bad, concentration: 'true' }));
-    for (const name of Object.keys(fields)) assert.equal(Object.hasOwn(effect, name), false);
+    assert.equal(effect.roundsLeft, 0);
+    assert.equal(Object.hasOwn(effect, 'family'), false);
+    assert.equal(Object.hasOwn(effect, 'concentration'), false);
+  }
+  const legacy = normalizeSpellEffect(placed('magic-circle'));
+  assert.equal(Object.hasOwn(legacy, 'roundsLeft'), false);
+  assert.equal(roundsRemaining(legacy, spellById(legacy.spellId)), 600);
+  for (const spellId of ['darkness', 'fog-cloud']) {
+    const effect = normalizeSpellEffect(placed(spellId, { family: 'fire' }));
+    const spell = spellById(spellId);
+    assert.equal(effect.family, 'fire');
+    assert.equal(spellFamily(effect, spell), spell.effect.family);
   }
   assert.equal(makeBoard().round, 1);
+});
+
+test('typed origins and arrows leave caster-aimed and following effects in place', () => {
+  const board = { ...defaultBoard, tokens: [{ id: 'brom', x: 5, y: 5, size: 1 }] };
+  for (const spellId of ['cone-of-cold', 'lightning-bolt', 'thunderwave', 'spirit-guardians']) {
+    const effect = placed(spellId, { casterId: 'brom', angle: 45 });
+    assert.deepEqual(moveSpellEffect(effect, board, { x: 3, y: 4 }), {});
+    assert.deepEqual(editSpellEffect(effect, board, 'x', 3), {});
+    assert.deepEqual(editSpellEffect(effect, board, 'y', 4), {});
+    assert.equal(nudgeSpellEffect(effect, board, 1, 0), effect);
+  }
+  const cone = placed('cone-of-cold', { casterId: 'brom', angle: 45 });
+  const detached = { ...cone, ...editSpellEffect(cone, board, 'casterId', '') };
+  assert.equal(editSpellEffect(detached, board, 'x', 3).x, 3);
+  assert.equal(editSpellEffect(detached, board, 'x', 3).angle, undefined);
+  assert.equal(editSpellEffect(cone, defaultBoard, 'x', 3).x, 3);
+  assert.equal(editSpellEffect(placed('wall-of-fire', { casterId: 'brom' }), board, 'x', 3).x, 3);
+  const fireball = placed();
+  assert.equal(moveSpellEffect(fireball, board, { x: 3, y: 4 }).x, 3);
+  assert.deepEqual(nudgeSpellEffect(fireball, board, 1, 0), { ...fireball, x: 9, sideHint: undefined });
+});
+
+test('effect shortcut focus accepts the document, board, and current effect row', () => {
+  const target = ({ tag = '', board = false, blocked = '', current = false, focused = true } = {}) => {
+    const element = {
+      matches: (selectors) => selectors.split(', ').some((selector) =>
+        selector === tag || (current && selector === '.spell-inspector-list button.spell-inspector-row[aria-current="true"]')),
+      closest: (selectors) => selectors.split(', ').some((selector) =>
+        (selector === '.board-shell-gm' && board) || selector === blocked),
+    };
+    element.ownerDocument = { activeElement: focused ? element : null };
+    return element;
+  };
+  for (const tag of ['body', 'html']) assert.equal(isEffectEditShortcutTarget(target({ tag })), true);
+  assert.equal(isEffectEditShortcutTarget(target({ board: true })), true);
+  assert.equal(isEffectEditShortcutTarget(target({ current: true, blocked: 'button' })), true);
+  assert.equal(isEffectEditShortcutTarget(target({ current: true, focused: false })), false);
+  assert.equal(isEffectEditShortcutTarget(target({ blocked: 'button' })), false);
+  assert.equal(isEffectEditShortcutTarget(target()), false);
+  for (const blocked of ['button', 'a', 'input', 'select', 'textarea', '[role="tab"]', '[role="menu"]', '[role="dialog"]', 'dialog', '.spell-effect-inspector', '.spell-effect-floatbar']) {
+    assert.equal(isEffectEditShortcutTarget(target({ board: true, blocked })), false, blocked);
+  }
+});
+
+test('cross-board paste redirects a mostly outward aim after clamping', () => {
+  const board = { ...defaultBoard, columns: 10, rows: 10 };
+  for (const spellId of ['cone-of-cold', 'lightning-bolt']) {
+    const outside = placed(spellId, { x: 20, y: 20 });
+    const copy = pasteSpellEffect(outside, board, 'copy');
+    assert.equal(copy.x, 10);
+    assert.ok(copy.y <= 10);
+    assert.ok(copy.angle > 180 && copy.angle < 270);
+  }
+  const inward = placed('cone-of-cold', { x: 20, y: 20, angle: 225 });
+  assert.equal(pasteSpellEffect(inward, board, 'copy').angle, 225);
 });

@@ -33,7 +33,7 @@ import {
 import { BoardCanvas } from './BoardCanvas';
 import { createSpellReadout, SpellPicker, SpellPlacementInspector, SpellPlacementTray } from './SpellPlacementControls.jsx';
 import { SpellEffectInspector, SpellInspectorFooter } from './SpellEffectInspector.jsx';
-import { advanceSpellRound, changePlacedSpell, duplicateSpellEffect, editSpellEffect, effectsAfterDelete, nudgeSpellEffect, rotatePlacedEffect, spellDefaults } from '../lib/spellInspector.js';
+import { advanceSpellRound, changePlacedSpell, duplicateSpellEffect, editSpellEffect, effectsAfterDelete, isEffectEditShortcutTarget, nudgeSpellEffect, pasteSpellEffect, rotatePlacedEffect, spellDefaults } from '../lib/spellInspector.js';
 import { addRecentSpell, isSpellShortcutTarget, placementKey, spellEffectId } from '../lib/spellPlacement.js';
 import { spellById } from '../lib/spellLibrary.js';
 import { ToolGrid, toolByKey } from './ToolGrid';
@@ -791,12 +791,12 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
 
   const copySelection = () => {
     const item = getBoardEntity(board, selected);
-    if (item) setClipboard({ type: selected.type, item: structuredClone(item) });
+    if (item) setClipboard({ type: selected.type, item: structuredClone(item), boardId: board.id });
   };
 
   const pasteSelection = () => {
     if (!clipboard) return;
-    if (clipboard.type === 'effect') { addEffectCopy(clipboard.item); return; }
+    if (clipboard.type === 'effect') { addEffectCopy(clipboard.item, clipboard.boardId !== board.id); return; }
     if (clipboard.type === 'token') {
       if (!areTokenAndBoardCompatible(clipboard.item, board)) {
         setTokenGridError(incompatibleTokenGridMessage(clipboard.item, board));
@@ -844,9 +844,10 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
     }
   };
 
-  const addEffectCopy = (source) => {
+  const addEffectCopy = (source, crossBoard = false) => {
     const id = spellEffectId(window.crypto);
-    updateBoard((active) => ({ effects: [...(active.effects || []), duplicateSpellEffect(source, active, id)] }));
+    const copyEffect = crossBoard ? pasteSpellEffect : duplicateSpellEffect;
+    updateBoard((active) => ({ effects: [...(active.effects || []), copyEffect(source, active, id)] }));
     selectTarget({ type: 'effect', id });
     announceEffect(source, 'duplicated');
     focusSpellBoard();
@@ -1061,13 +1062,16 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
         arrowright: [1, 0],
       };
       const arrowDelta = arrowDeltas[event.key.toLowerCase()];
-      if (arrowDelta && selected && !mod && !event.altKey && (selectedEffect || !event.target?.closest?.('.sidebar, .topbar, .project-sidebar, .layer-switcher'))) {
+      const canEditSelection = selected?.type === 'effect'
+        ? isEffectEditShortcutTarget(event.target)
+        : !event.target?.closest?.('.sidebar, .topbar, .project-sidebar, .layer-switcher');
+      if (arrowDelta && selected && !mod && !event.altKey && canEditSelection) {
         event.preventDefault();
         if (selected.type === 'multi') moveSelection(selected.items, arrowDelta[0], arrowDelta[1]);
         else nudgeSelection(arrowDelta[0], arrowDelta[1]);
         return;
       }
-      if (['backspace', 'delete'].includes(event.key.toLowerCase()) && selected && (selectedEffect || !event.target?.closest?.('.sidebar, .topbar, .project-sidebar, .layer-switcher'))) {
+      if (['backspace', 'delete'].includes(event.key.toLowerCase()) && selected && canEditSelection) {
         event.preventDefault();
         deleteSelection();
         return;

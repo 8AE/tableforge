@@ -44,6 +44,19 @@ export function nextHitEffect(hits, point, previous, tolerance) {
 
 const aimsFromCaster = (spec) => isDirectionalSpell(spec) && spec.shape !== 'wall';
 
+export function casterAimsEffect(effect, board, spec = placedSpellSpec(effect)) {
+  return aimsFromCaster(spec) && Boolean(placementCaster(board, effect.casterId));
+}
+
+export function isEffectEditShortcutTarget(target) {
+  if (target?.matches?.('body, html')) return true;
+  if (target?.matches?.('.spell-inspector-list button.spell-inspector-row[aria-current="true"]')) {
+    return target === target.ownerDocument?.activeElement;
+  }
+  return Boolean(target?.closest?.('.board-shell-gm')
+    && !target.closest('button, a, select, input, textarea, [role="tab"], [role="menu"], [role="dialog"], dialog, .spell-effect-inspector, .spell-effect-floatbar'));
+}
+
 function boundedOrigin(board, point) {
   const pixels = boardPixelSize(board);
   return { x: clamp(point.x, 0, pixels.width / board.tileSize), y: clamp(point.y, 0, pixels.height / board.tileSize) };
@@ -58,17 +71,15 @@ function originPatch(effect, board, point, spec = placedSpellSpec(effect)) {
 
 export function moveSpellEffect(effect, board, point) {
   const spec = placedSpellSpec(effect);
-  if (followsCaster(effect, board, spec)) return {};
-  if (aimsFromCaster(spec) && placementCaster(board, effect.casterId)) return aimPlacedEffect(effect, board, point);
+  if (followsCaster(effect, board, spec) || casterAimsEffect(effect, board, spec)) return {};
   return originPatch(effect, board, point, spec);
 }
 
 export function nudgeSpellEffect(effect, board, dx, dy) {
   if (!spellById(effect.spellId)) return effect;
   const spec = placedSpellSpec(effect);
-  if (followsCaster(effect, board, spec)) return effect;
+  if (followsCaster(effect, board, spec) || casterAimsEffect(effect, board, spec)) return effect;
   const point = { x: effect.x + dx, y: effect.y + dy };
-  if (aimsFromCaster(spec) && placementCaster(board, effect.casterId)) return { ...effect, ...aimPlacedEffect(effect, board, point) };
   const origin = boundedOrigin(board, point);
   if (effect.x === origin.x && effect.y === origin.y) return effect;
   return { ...effect, ...origin, sideHint: spellSideHint(origin, board, board.tileSize, point) };
@@ -171,6 +182,29 @@ export function duplicateSpellEffect(effect, board, id) {
   const point = { x: effect.x + offset(0, width), y: effect.y + offset(1, height) };
   const position = boundedOrigin(board, point);
   return { ...copy, ...position, sideHint: spellSideHint(position, board, board.tileSize, point) };
+}
+
+export function pasteSpellEffect(effect, board, id) {
+  const copy = duplicateSpellEffect(effect, board, id);
+  const spell = spellById(copy.spellId);
+  if (!spell) return copy;
+  const spec = placedSpellSpec(copy, spell);
+  if (!aimsFromCaster(spec) || casterAimsEffect(copy, board, spec)) return copy;
+
+  const geometry = effectGeometry(copy, board, board.tileSize);
+  if (!geometry) return copy;
+  const { origin, outline } = geometry;
+  const angle = (copy.angle ?? 0) * Math.PI / 180;
+  const dx = Math.cos(angle);
+  const dy = Math.sin(angle);
+  const reach = Math.max(...outline.map(([x, y]) => (x - origin.x) * dx + (y - origin.y) * dy));
+  // If the midpoint of the forward reach is outside, most of that reach is off the board.
+  const x = origin.x + dx * reach / 2;
+  const y = origin.y + dy * reach / 2;
+  const { width, height } = boardPixelSize(board);
+  if (x >= 0 && x <= width && y >= 0 && y <= height) return copy;
+  const centre = { x: width / (2 * board.tileSize), y: height / (2 * board.tileSize) };
+  return { ...copy, ...aimPlacedEffect(copy, board, centre, true) };
 }
 
 export function effectsAfterDelete(board, effectIds, tokenIds) {

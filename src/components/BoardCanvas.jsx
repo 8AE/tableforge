@@ -1,4 +1,4 @@
-import { aimPlacedEffect, hitSpellEffects, moveSpellEffect, nextHitEffect } from '../lib/spellInspector.js';
+import { aimPlacedEffect, casterAimsEffect, hitSpellEffects, moveSpellEffect, nextHitEffect } from '../lib/spellInspector.js';
 import { SpellBoardStatus } from './SpellEffectInspector.jsx';
 import { effectGeometry } from '../lib/spellEffects.js';
 import { SpellEffectFloatBar, SpellSelectionOutline } from './SpellEffectSelection.jsx';
@@ -669,7 +669,7 @@ export function BoardCanvas({
     if (drag.type === 'effect') {
       if (!drag.patch && Math.hypot(event.clientX - drag.clientX, event.clientY - drag.clientY) < 3) return;
       const pointer = { x: point.px / tile, y: point.py / tile };
-      const patch = drag.mode === 'rotate'
+      const patch = drag.mode === 'rotate' || casterAimsEffect(drag.effect, board)
         ? aimPlacedEffect(drag.effect, board, pointer, event.altKey)
         : moveSpellEffect(drag.effect, board, { x: drag.effect.x + pointer.x - drag.start.x, y: drag.effect.y + pointer.y - drag.start.y });
       next = { ...drag, patch };

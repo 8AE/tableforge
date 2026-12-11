@@ -1,6 +1,6 @@
 import React, { useLayoutEffect, useRef } from 'react';
 import { Copy, Move, Pin, RotateCw, Trash2 } from 'lucide-react';
-import { canRotateEffect, followsCaster } from '../lib/spellInspector.js';
+import { canRotateEffect, casterAimsEffect, followsCaster } from '../lib/spellInspector.js';
 import { spellFamily } from '../lib/spellState.js';
 import { familyColors, SpellEffect } from './SpellEffectsLayer.jsx';
 
@@ -61,9 +61,10 @@ export function SpellEffectFloatBar({ board, effect, geometry, shellRef, boardRe
       observer.disconnect();
     };
   }, [centre, top, scale, shellRef, boardRef]);
+  const aims = casterAimsEffect(effect, board, spec);
   return <div ref={ref} className="spell-effect-floatbar" role="group" aria-label="Placed effect actions">
     {!followsCaster(effect, board, spec) && <button type="button" className="btn btn-icon btn-sm spell-move-handle"
-      aria-label="Move" title="Move (drag or Arrow keys)" onPointerDown={(event) => onDrag(event, 'move')}
+      aria-label={aims ? "Aim" : "Move"} title={aims ? "Aim (drag)" : "Move (drag or Arrow keys)"} onPointerDown={(event) => onDrag(event, 'move')}
       onClick={() => shellRef.current?.focus({ preventScroll: true })}><Move size={16} /></button>}
     {canRotateEffect(spec) && <button type="button" className="btn btn-icon btn-sm" aria-label="Rotate" title="Rotate (R)"
       onClick={(event) => onRotate(effect.id, event.shiftKey)}><RotateCw size={16} /></button>}

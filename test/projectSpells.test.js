@@ -1,6 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { hasProjectBoards, normalizeProjectSpells } from '../server/projectSpells.js';
+import { fixedColourSpellIds, isFixedColourSpell } from '../server/spellCatalog.js';
+
+test('the server catalog identifies magical darkness and occluders as fixed colours', () => {
+  assert.ok(fixedColourSpellIds.has('darkness'));
+  assert.equal(isFixedColourSpell('fog-cloud'), true);
+  assert.equal(isFixedColourSpell('fireball'), false);
+  assert.equal(isFixedColourSpell('unknown'), false);
+});
 
 test('board validation rejects malformed entries and spell normalization preserves them for validation', () => {
   const good = { id: 'valid' };
@@ -40,10 +48,10 @@ test('project persistence defaults invalid template fields and drops malformed s
 
 test('project persistence validates inspector fields and the board round', () => {
   const fields = { family: 'radiant', roundsLeft: 0, concentration: false };
-  const invalid = [-1, NaN, 1.5, '3'].map((roundsLeft) => ({ family: 'unknown', roundsLeft, concentration: 1 }));
+  const invalid = [-1, NaN, 1.5, '3', null, undefined].map((roundsLeft) => ({ family: 'unknown', roundsLeft, concentration: 1 }));
   const { boards } = normalizeProjectSpells({
-    boards: [{ round: 3, effects: [fields, ...invalid] }, ...[0, -1, NaN, '3'].map((round) => ({ round }))],
+    boards: [{ round: 3, effects: [fields, ...invalid, {}, { spellId: 'darkness', family: 'fire' }, { spellId: 'fog-cloud', family: 'fire' }] }, ...[0, -1, NaN, '3'].map((round) => ({ round }))],
   });
   assert.deepEqual(boards.map(({ round }) => round), [3, 1, 1, 1, 1]);
-  assert.deepEqual(boards[0].effects, [fields, {}, {}, {}, {}]);
+  assert.deepEqual(boards[0].effects, [fields, ...invalid.map(() => ({ roundsLeft: 0 })), {}, { spellId: 'darkness' }, { spellId: 'fog-cloud' }]);
 });

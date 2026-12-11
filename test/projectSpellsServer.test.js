@@ -72,14 +72,25 @@ for (const [name, persist, status] of [
     if (name === 'save') assert.equal((await sendProject(project)).status, 201);
     const [board] = project.state.boards;
     setBadSpellFields(board);
+    const expired = [-1, NaN, 1.5, '3'].map((roundsLeft, index) => ({ id: `timed-${index}`, spellId: 'magic-circle', x: 2, y: 2, roundsLeft }));
+    const fixed = ['darkness', 'fog-cloud'].map((spellId) => ({ id: spellId, spellId, x: 2, y: 2 }));
+    const original = [...board.effects];
+    const legacy = { id: 'legacy', spellId: 'magic-circle', x: 4, y: 4 };
+    const recoloured = { id: 'recoloured', spellId: 'fireball', x: 2, y: 2, family: 'cold' };
+    board.effects.push(legacy, recoloured, ...expired, ...fixed.map((effect) => ({ ...effect, family: 'fire' })));
     assert.equal((await persist(project)).status, status);
 
     const [saved] = (await getProject(project.id)).state.boards;
     const stored = JSON.parse(await fs.readFile(path.join(dataDir, project.id, 'project.json'), 'utf8'));
     assert.deepEqual(stored.state.boards[0], saved);
     assert.deepEqual(saved.spellTemplates, { metric: 'euclid', rule: 'center' });
-    assert.deepEqual(saved.effects, board.effects.map(({ sideHint, ...effect }, index) =>
-      index === 0 ? { ...effect, sideHint } : effect));
+    assert.deepEqual(saved.effects, [
+      ...original.map(({ sideHint, ...effect }, index) => index === 0 ? { ...effect, sideHint } : effect),
+      legacy,
+      recoloured,
+      ...expired.map((effect) => ({ ...effect, roundsLeft: 0 })),
+      ...fixed,
+    ]);
   });
 }
 

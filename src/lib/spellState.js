@@ -19,10 +19,12 @@ export function normalizeSpellRound(round) {
   return Number.isSafeInteger(round) && round >= 1 ? round : 1;
 }
 
-export function normalizeSpellInspectorFields({ family, roundsLeft, concentration }) {
+export function normalizeSpellInspectorFields(effect, { fixedFamily = false } = {}) {
+  const { family, roundsLeft, concentration } = effect;
+  const validRounds = Number.isSafeInteger(roundsLeft) && roundsLeft >= 0;
   return {
-    ...(spellFamilies.includes(family) ? { family } : {}),
-    ...(Number.isSafeInteger(roundsLeft) && roundsLeft >= 0 ? { roundsLeft } : {}),
+    ...(!fixedFamily && spellFamilies.includes(family) ? { family } : {}),
+    ...(Object.hasOwn(effect, 'roundsLeft') ? { roundsLeft: validRounds ? roundsLeft : 0 } : {}),
     ...(typeof concentration === 'boolean' ? { concentration } : {}),
   };
 }
