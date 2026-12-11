@@ -16,6 +16,7 @@ const filter = (query = '', filters = {}, tabIds) => filterLibrarySpells(index, 
 test('search normalizes accents, case and whitespace and indexes all supported fields', () => {
   assert.equal(normalizeSpellSearch('  FÍRÉ  '), 'fire');
   assert.deepEqual(ids(filter(' FÍRÉBÀLL ')), ['fireball', 'delayed-blast-fireball']);
+  assert.ok(filter('ﬁre').includes(byId('fireball')));
   for (const query of ['fire', 'sphere', 'evocation', 'damage', '  FiRe   SPHÈRE ']) {
     assert.ok(filter(query).includes(byId('fireball')), query);
   }

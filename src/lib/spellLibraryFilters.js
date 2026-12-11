@@ -6,7 +6,7 @@ export const levelLabel = (level) => level === 0 ? 'Cantrip' : `Level ${level}`;
 export const libraryFamilyLabel = (family) => family === 'obscure' ? 'Fog' : familyLabel(family);
 
 export function normalizeSpellSearch(text) {
-  return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+  return text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().trim();
 }
 
 export function sortLibrarySpells(spells) {

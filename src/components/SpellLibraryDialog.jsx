@@ -310,7 +310,7 @@ export function SpellLibraryDialog({ effects, motion, opener, onClose, onPick })
   const [favorites, setFavorites] = useState(() => loadSpellFavorites(window.localStorage));
   const [selected, setSelected] = useState(null);
   const [draft, setDraft] = useState(null);
-  const { mode, reduced } = useSpellMotion(motion, true);
+  const { mode } = useSpellMotion(motion, true);
   const onBoard = useMemo(() => boardSpellIds(effects), [effects]);
   const counts = useMemo(() => libraryTabCounts(spells, favorites, onBoard), [favorites, onBoard]);
   const tabIds = tab === 'favorites' ? favorites : tab === 'board' ? onBoard : undefined;
@@ -345,7 +345,7 @@ export function SpellLibraryDialog({ effects, motion, opener, onClose, onPick })
             onSelect={(spellId) => {
               setSelected(spellId);
               if (draft?.spellId !== spellId) setDraft(null);
-            }} onPick={pick} allowMotion={!reduced && mode === 'full'} /> :
+            }} onPick={pick} allowMotion={mode === 'full'} /> :
             <div className="spell-library-empty">
               <p>{query.trim() || Object.values(filters).some((values) => values.length) ? 'No spells match your filters.'
                 : tab === 'favorites' ? 'No favorite spells yet.' : 'No spells on this board yet.'}</p>

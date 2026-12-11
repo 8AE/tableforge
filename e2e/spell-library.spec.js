@@ -216,3 +216,36 @@ test('shows all unsure notes in dark and light themes and respects reduced motio
   await expect(detail(dialog).getByText(/whether it also sheds Dim Light/)).toBeVisible();
   await expect(detail(dialog).getByText('SRD 5.2 attribution')).toBeVisible();
 });
+
+test('library previews honor Auto and Full under OS reduced motion', async ({ page, request }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect((await request.put('/api/settings', { data: { spellMotion: 'auto' } })).ok()).toBe(true);
+  await openGm(page, await seed(request, 'Library preview motion override', () => {}));
+
+  const runningAnimations = (preview) => preview.evaluate((node) =>
+    node.getAnimations({ subtree: true }).filter(({ playState }) => playState === 'running').length);
+  const preview = card(library(page), 'Hunger of Hadar').locator('.spell-library-preview');
+  const showPreview = async () => {
+    const dialog = await openLibrary(page);
+    await search(dialog).fill('Hunger of Hadar');
+    await expect(preview).toBeVisible();
+  };
+
+  await showPreview();
+  expect(await runningAnimations(preview)).toBe(0);
+  await page.keyboard.press('Escape');
+  await expect(library(page)).toHaveCount(0);
+
+  try {
+    const settings = page.getByRole('dialog', { name: 'Settings' });
+    await page.getByRole('navigation', { name: 'App settings' }).getByRole('button', { name: 'Settings' }).click();
+    const full = settings.getByRole('group', { name: 'Spell animations' }).getByRole('button', { name: 'Full' });
+    await full.click();
+    await expect(full).toHaveAttribute('aria-pressed', 'true');
+    await settings.getByRole('button', { name: 'Close settings' }).click();
+    await showPreview();
+    await expect.poll(() => runningAnimations(preview)).toBeGreaterThan(0);
+  } finally {
+    expect((await request.put('/api/settings', { data: { spellMotion: 'auto' } })).ok()).toBe(true);
+  }
+});

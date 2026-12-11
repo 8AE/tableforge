@@ -14,7 +14,7 @@ export const SpellLibraryPreview = memo(function SpellLibraryPreview({ spell, va
   }, [spell, variant]);
 
   return (
-    <div className={`spell-library-preview${detail ? ' is-detail' : ''}`}>
+    <div className={`spell-library-preview${detail ? ' is-detail' : ''}${animated ? ' motion-ok' : ''}`}>
       <svg aria-hidden="true" viewBox="0 0 220 112">
         <defs>
           <pattern id={hatchId} width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(35)">
