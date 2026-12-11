@@ -303,7 +303,7 @@ test('hidden tokens, DM content and fog-covered tokens stay out of the player DO
     await page.emulateMedia({ colorScheme });
     await page.goto('/?view=player');
     await expect(page.getByRole('button', { name: 'Brom', exact: true })).toBeVisible();
-    await expect(page.locator('.lighting-player .lighting-darkness')).toHaveCount(1);
+    await expect(page.locator('.tv-los-layer .lighting-darkness')).toHaveCount(1);
     await expect(page.locator('.token-hidden, .token-dm, .drawing-gm')).toHaveCount(0);
     for (const name of ['Hidden Wraith', 'DM Cultist', 'Fogged Lurker']) {
       await expect(page.getByText(name, { exact: true })).toHaveCount(0);

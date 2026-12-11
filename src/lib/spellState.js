@@ -19,15 +19,22 @@ export const spellEnded = (effect, spell) => roundsRemaining(effect, spell) === 
 export const followsCaster = (effect, board, spec) =>
   spec.shape === 'emanation' && board.tokens?.find(({ id }) => id === effect.casterId);
 
-export function spellVisibleToTvAudience(effect, spell, board) {
+export function spellOccluderKind(spell) {
+  const kind = spell.blocks_vision;
+  return ['magical_darkness', 'heavily_obscured', 'opaque', 'opaque_one_way'].includes(kind) ? kind : null;
+}
+
+export function spellVisibleToTvAudience(effect, spell, board, seenTokenIds) {
   if (!spellVisible(effect, spell)) return false;
   const spec = effect.variant === 'alt' && spell.area.alt?.shape ? spell.area.alt : spell.area;
   const caster = followsCaster(effect, board, spec);
-  return caster?.layer !== 'dm' && caster?.visible !== false;
+  return !caster || (caster.layer !== 'dm' && caster.visible !== false && (
+    !seenTokenIds || (caster.layer === 'player' && caster.visionEnabled !== false) || seenTokenIds.has(caster.id)
+  ));
 }
 
-export function spellVisibleOnTv(effect, spell, board, phase = 'spent') {
-  if (spellEnded(effect, spell) || !spellVisibleToTvAudience(effect, spell, board)) return false;
+export function spellVisibleOnTv(effect, spell, board, phase = 'spent', seenTokenIds) {
+  if (spellEnded(effect, spell) || !spellVisibleToTvAudience(effect, spell, board, seenTokenIds)) return false;
   return phase !== 'spent' || spell.duration.kind !== 'instant' || effect.pinned === true;
 }
 

@@ -69,10 +69,14 @@ export function nearColor(actual, expected, tolerance = 3) {
 }
 
 export async function precedes(page, first, second) {
+  await expect(page.locator(first).first()).toBeAttached();
   await expect(page.locator(second).first()).toBeAttached();
-  expect(await page.locator(first).first().evaluate((node, selector) => Boolean(
-    node.compareDocumentPosition(node.parentElement.querySelector(selector)) & Node.DOCUMENT_POSITION_FOLLOWING,
-  ), second)).toBe(true);
+  expect(await page.evaluate(([before, after]) => {
+    const firstNode = document.querySelector(before);
+    const secondNode = document.querySelector(after);
+    return Boolean(firstNode && secondNode
+      && (firstNode.compareDocumentPosition(secondNode) & Node.DOCUMENT_POSITION_FOLLOWING));
+  }, [first, second]), `${first} should precede ${second}`).toBe(true);
 }
 
 export async function expectPrivateTV(page, { opaqueCount = 0, privateIds = [] } = {}) {

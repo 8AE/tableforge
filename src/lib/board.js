@@ -1015,6 +1015,18 @@ export function visionPolygonPoints(token, walls, tile, radiusFeet = token.visio
   return createVisionPolygonCaster(walls, tile, board)(token, radiusFeet, cone);
 }
 
+/** Cast viewer polygons as coordinates for both visibility tests and SVG. */
+export function createParsedVisionCaster(walls, tile, board) {
+  const { segments } = getVisionLayout(walls, tile, board);
+  const feetPerCell = boardFeetPerCell(board);
+  return (token, radiusFeet) => {
+    const center = tokenCenter(token, board);
+    const origin = { x: center.x * tile, y: center.y * tile };
+    const parsed = castVisionPolygon(origin, (radiusFeet / feetPerCell) * tile, null, segments, undefined, 0, true);
+    return { parsed, points: parsed.map(({ x, y }) => `${x},${y}`).join(' ') };
+  };
+}
+
 /** Cast in board pixels and return coordinate pairs, or null when no wall can clip the area. */
 export function createBoundedVisionCaster(walls, tile, board) {
   const { segments } = getVisionLayout(walls, tile, board);
@@ -1033,7 +1045,7 @@ function segmentIntersectsBounds(x, y, dx, dy, [left, top, right, bottom]) {
     <= Math.min(1, Math.max(tx1, tx2), Math.max(ty1, ty2));
 }
 
-function castVisionPolygon(origin, radius, cone, segments, bounds, hitEpsilon) {
+function castVisionPolygon(origin, radius, cone, segments, bounds, hitEpsilon, parsed = false) {
   // Scratch data for this radius only. Retain the finished polygon and
   // discard the origin-dependent intersection terms when the cast ends.
   const wallTerms = new Float64Array(segments.length / segmentStride * 5);
@@ -1042,6 +1054,7 @@ function castVisionPolygon(origin, radius, cone, segments, bounds, hitEpsilon) {
   const coneStart = isCone ? normalizeAngle(cone.facing - cone.width / 2) : 0;
   const coneOffset = (angle) => normalizeAngle(angle - coneStart);
   const angles = bounds && isCone ? [0, cone.width] : baseVisionAngles.slice();
+  const endpointAngles = parsed ? new Set() : null;
   const addBoundedRay = (angle) => {
     const positive = angle < 0 ? angle + fullTurn : angle;
     const offset = isCone ? positive - coneStart : positive;
@@ -1053,8 +1066,8 @@ function castVisionPolygon(origin, radius, cone, segments, bounds, hitEpsilon) {
     origin.x - radius, origin.y - radius, origin.x + radius, origin.y + radius,
   ];
   // Each ray only tests segments that subtend its angular bucket.
-  const bucketCount = 64;
-  const buckets = bounds && Array.from({ length: bucketCount }, () => []);
+  const bucketCount = parsed ? 128 : 64;
+  const buckets = Array.from({ length: bucketCount }, () => []);
   const bucketOf = (angle) => Math.min(bucketCount - 1, Math.floor(angle * bucketCount / fullTurn));
   for (let index = 0; index < segments.length; index += segmentStride) {
     if (!(segments[index + 7] >= left && segments[index + 6] <= right
@@ -1073,29 +1086,25 @@ function castVisionPolygon(origin, radius, cone, segments, bounds, hitEpsilon) {
     const ay = segments[index + 3] - origin.y;
     const startAngle = Math.atan2(oy, ox);
     const endAngle = Math.atan2(ay, ax);
-    if (bounds) {
-      let start = startAngle;
-      let end = endAngle;
-      const cross = ox * dy - oy * dx;
-      if (cross === 0) {
-        for (const bucket of buckets) bucket.push(termCount);
-      } else {
-        if (cross < 0) [start, end] = [end, start];
-        // Account for rounding at a segment or bucket boundary.
-        start = normalizeAngle(start - 1e-12);
-        end = normalizeAngle(end + 1e-12);
-        const first = bucketOf(start);
-        const last = bucketOf(end) + (end < start ? bucketCount : 0);
-        for (let bin = first; bin <= Math.min(last, first + bucketCount - 1); bin++) {
-          buckets[bin % bucketCount].push(termCount);
-        }
+    const cross = ox * dy - oy * dx;
+    if (cross === 0) {
+      for (const bucket of buckets) bucket.push(termCount);
+    } else {
+      // The sign chooses the shorter sweep around the origin. Include both
+      // endpoint buckets, even when the sweep wraps across angle zero.
+      const start = normalizeAngle((cross > 0 ? startAngle : endAngle) - 1e-12);
+      const end = normalizeAngle((cross > 0 ? endAngle : startAngle) + 1e-12);
+      const first = bucketOf(start);
+      const last = bucketOf(end) + (end < start ? bucketCount : 0);
+      for (let bin = first; bin <= Math.min(last, first + bucketCount - 1); bin++) {
+        buckets[bin % bucketCount].push(termCount);
       }
     }
     wallTerms[termCount++] = dx;
     wallTerms[termCount++] = dy;
     wallTerms[termCount++] = ox;
     wallTerms[termCount++] = oy;
-    wallTerms[termCount++] = ox * dy - oy * dx;
+    wallTerms[termCount++] = cross;
     if (bounds) {
       addBoundedRay(startAngle - 0.0008);
       addBoundedRay(startAngle);
@@ -1103,6 +1112,9 @@ function castVisionPolygon(origin, radius, cone, segments, bounds, hitEpsilon) {
       addBoundedRay(endAngle - 0.0008);
       addBoundedRay(endAngle);
       addBoundedRay(endAngle + 0.0008);
+    } else if (endpointAngles) {
+      endpointAngles.add(normalizeAngle(startAngle));
+      endpointAngles.add(normalizeAngle(endAngle));
     } else {
       const start = normalizeAngle(startAngle);
       const end = normalizeAngle(endAngle);
@@ -1114,6 +1126,7 @@ function castVisionPolygon(origin, radius, cone, segments, bounds, hitEpsilon) {
 
   let previousAngle;
   let previousPoint;
+  let hitSegment;
   const ray = (angle) => {
     // Sorted angles can repeat where walls share ends. Preserve every output
     // point while doing the intersection work just once for consecutive rays.
@@ -1121,22 +1134,23 @@ function castVisionPolygon(origin, radius, cone, segments, bounds, hitEpsilon) {
     const x = Math.cos(angle);
     const y = Math.sin(angle);
     let distance = radius;
-    const bucket = buckets?.[bucketOf(angle >= fullTurn ? angle - fullTurn : angle)];
-    const count = bucket ? bucket.length : termCount / 5;
-    for (let i = 0; i < count; i++) {
-      const index = bucket ? bucket[i] : i * 5;
+    hitSegment = -1;
+    const bucket = buckets[bucketOf(angle >= fullTurn ? angle - fullTurn : angle)];
+    for (let i = 0; i < bucket.length; i++) {
+      const index = bucket[i];
       const denominator = x * wallTerms[index + 1] - y * wallTerms[index];
       if (Math.abs(denominator) < 0.000001) continue;
       const hit = wallTerms[index + 4] / denominator;
       if (hit < 0 || hit > distance || (hitEpsilon > 0 && hit <= hitEpsilon)) continue;
       const ratio = (wallTerms[index + 2] * y - wallTerms[index + 3] * x) / denominator;
       if (ratio < 0 || ratio > 1) continue;
-      distance = Math.min(distance, hit);
+      distance = hit;
+      hitSegment = index;
     }
     previousAngle = angle;
     const px = origin.x + x * distance;
     const py = origin.y + y * distance;
-    previousPoint = bounds ? [px, py] : `${px},${py}`;
+    previousPoint = bounds ? [px, py] : parsed ? { x: px, y: py } : `${px},${py}`;
     return previousPoint;
   };
   if (bounds) {
@@ -1150,7 +1164,28 @@ function castVisionPolygon(origin, radius, cone, segments, bounds, hitEpsilon) {
     const points = inside.map((offset) => ray(coneStart + offset));
     return [`${origin.x},${origin.y}`, ...points].join(' ');
   }
-  const points = angles.map(normalizeAngle).sort((a, b) => a - b).map(ray);
+  if (endpointAngles) {
+    for (const angle of endpointAngles) angles.push(normalizeAngle(angle - 0.0008), angle, normalizeAngle(angle + 0.0008));
+  }
+  const sorted = (parsed ? angles : angles.map(normalizeAngle)).sort((a, b) => a - b);
+  if (parsed) {
+    const points = [];
+    let previousSegment = -1;
+    let runLength = 0;
+    for (const angle of sorted) {
+      if (angle === previousAngle) continue;
+      const point = ray(angle);
+      // Hits along the same segment are collinear. Keep only the two ends
+      // of each run so the SVG and token tests use the same smaller polygon.
+      if (hitSegment >= 0 && previousSegment === hitSegment) runLength++;
+      else runLength = 1;
+      if (runLength > 2) points[points.length - 1] = point;
+      else points.push(point);
+      previousSegment = hitSegment;
+    }
+    return points;
+  }
+  const points = sorted.map(ray);
   return points.join(' ');
 }
 

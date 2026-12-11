@@ -71,7 +71,7 @@ export function spellGeometryCacheKey(effect, board, tile, options) {
   return geometryInputs(effect, board, tile, options)?.key;
 }
 
-function clipToOutline(clip, outline) {
+export function clipToOutline(clip, outline) {
   if (!clip) return outline;
   let points = clip;
   const winding = Math.sign(

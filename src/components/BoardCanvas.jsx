@@ -1,3 +1,4 @@
+import { getTvSpellVisibility } from '../lib/spellOccluders.js';
 import { aimPlacedEffect, casterAimsEffect, hitSpellEffects, moveSpellEffect, nextHitEffect } from '../lib/spellInspector.js';
 import { SpellBoardStatus } from './SpellEffectInspector.jsx';
 import { effectGeometry } from '../lib/spellEffects.js';
@@ -12,7 +13,7 @@ import { shouldKeepStrokePoint, simplifyStroke, STROKE_SIMPLIFICATION_EPSILON } 
 import { tokenInitials, tokenInitialsTone } from '../lib/playerTokens';
 import { getTokenDragPlacement } from '../lib/tokenDrag';
 import { useDevicePixelRatio } from '../hooks/useDevicePixelRatio';
-import { doorPerception, doorWall, getLightingScene, isPartyViewer, lightingMaskRecipe, tokenAwareness, viewerTokensFor } from '../lib/lighting5e';
+import { doorPerception, doorWall, getLightingScene, isPartyViewer, lightingMaskRecipe } from '../lib/lighting5e';
 import {
   boardPixelSize,
   cellCenterPixels,
@@ -195,7 +196,8 @@ export function BoardCanvas({
   // walls, magical darkness and each token's senses.
   // One shared, cached scene per lighting-relevant board state (see
   // getLightingScene); unrelated edits like renaming a token reuse it.
-  const lightingScene = useMemo(() => getLightingScene(board, tile, view === 'player' ? player : ''), [board, tile, view, player]);
+  const tvVisibility = useMemo(() => isGm ? null : getTvSpellVisibility(board, tile, player), [board, tile, isGm, player]);
+  const lightingScene = useMemo(() => tvVisibility?.scene ?? getLightingScene(board, tile), [board, tile, tvVisibility]);
   const lightMarkers = useMemo(() => {
     if (!isGm || !lighting.enabled) return null;
     const visibleSources = new Set(lightingScene.tints.map((light) => light.id));
@@ -208,40 +210,29 @@ export function BoardCanvas({
     ? renderLightingDefs(lightingScene, lightingKey, width, height, tile, !isGm)
     : null, [lighting.enabled, lightingScene, lightingKey, width, height, tile, isGm]);
   const seenMask = !isGm && lighting.enabled ? `url(#seen-${lightingKey})` : undefined;
+  const occluderMaskId = `occluder-los-${lightingKey}`;
+  const occluderMask = !isGm && lighting.enabled ? `url(#${occluderMaskId})` : undefined;
+  const seenTokenIds = lighting.enabled ? tvVisibility?.seenTokenIds : undefined;
   const spellBackgroundSrc = background.type === 'image' ? background.src : '';
   const { mode, motionOk, monitor, setDowngraded } = useSpellMotion(spellMotion, isGm);
-  const timeline = useSpellTimeline(board, tile, isGm, mode);
-  const occluderTimeline = useSpellTimeline(board, tile, isGm, mode, true);
+  const timeline = useSpellTimeline(board, tile, isGm, mode, false, seenTokenIds);
+  // Occluder admission uses caster visibility before each blocker takes effect.
+  const occluderTimeline = useSpellTimeline(board, tile, isGm, mode, true, undefined, tvVisibility?.occluderIds);
   const spellEffects = useMemo(() => (
     <SpellEffectsLayer board={board} tile={tile} isGm={isGm} timeline={timeline}
-      backgroundSrc={spellBackgroundSrc} mask={seenMask} mode={mode} motionOk={motionOk}
+      backgroundSrc={spellBackgroundSrc} mask={seenMask} seenTokenIds={seenTokenIds} mode={mode} motionOk={motionOk}
       monitor={monitor} setDowngraded={setDowngraded} />
-  ), [board, tile, isGm, timeline, spellBackgroundSrc, seenMask, mode, motionOk, monitor, setDowngraded]);
+  ), [board, tile, isGm, timeline, spellBackgroundSrc, seenMask, seenTokenIds, mode, motionOk, monitor, setDowngraded]);
   const tvEffects = isGm ? null : spellEffects;
   const lightingOverlay = useMemo(() => lighting.enabled
     ? renderLightingOverlay(lightingScene, lightingKey, width, height, lighting.darkness, view, tvEffects)
     : null, [lighting.enabled, lightingScene, lightingKey, width, height, lighting.darkness, view, tvEffects]);
-  const tvPartyIds = useMemo(() => new Set(isGm ? [] : viewerTokensFor(board, player).map(({ id }) => id)),
-    [board, isGm, player]);
-  const tokenSight = useMemo(() => {
-    if (!lighting.enabled) return {};
-    return Object.fromEntries(dmTokens.map((token) => [token.id, tokenAwareness(token, board, tile, lightingScene)]));
-  }, [board, dmTokens, lighting.enabled, lightingScene, tile]);
   const visibleDoors = useMemo(() => {
     if (view === 'dm' || !lighting.enabled) return doors;
     return doors.filter((door) => doorPerception(door, lightingScene, tile).level !== 'dark');
   }, [doors, lighting.enabled, lightingScene, tile, view]);
-  const visibleTokens = useMemo(() => {
-    if (view === 'dm') return dmTokens;
-    // Without lighting there's no truesight to check: invisible creatures
-    // are hidden from the players (their own party tokens still show).
-    if (!lighting.enabled) return dmTokens.filter((token) => !token.invisible || isPartyViewer(token));
-    // Tokens the party sees through are always shown; anything else only if
-    // the party can actually see it (not in darkness they can't pierce, not
-    // invisible without truesight) or senses where it is (tremorsense,
-    // blindsight on an invisible creature). Hidden tokens aren't rendered.
-    return dmTokens.filter((token) => isPartyViewer(token) || tokenSight[token.id]?.level !== 'dark' || tokenSight[token.id]?.sensed);
-  }, [dmTokens, lighting.enabled, tokenSight, view]);
+  const visibleTokens = useMemo(() => tvVisibility
+    ? dmTokens.filter(({ id }) => tvVisibility.seenTokenIds.has(id)) : dmTokens, [dmTokens, tvVisibility]);
 
   const zoomAt = (value, clientPoint, deferStrokeZoom = false) => {
     const shell = shellRef.current;
@@ -1183,6 +1174,12 @@ export function BoardCanvas({
                 <path d="M0,0 L8,4 L0,8 Z" fill="#f8fafc" />
               </marker>
               {lighting.enabled && <React.Fragment key={lightingKey}>{lightingDefs}</React.Fragment>}
+              {occluderMask && tvVisibility.occluderIds.size > 0 && (
+                <mask id={occluderMaskId} maskUnits="userSpaceOnUse" x={0} y={0} width={width} height={height}>
+                  {tvVisibility.baseScene.viewers.map(({ id, los }) => los &&
+                    <polygon key={id} points={los.points} fill="white" />)}
+                </mask>
+              )}
             </defs>
             {gridGeometry}
             {displayDrawings.map((drawing) => renderDraggedGroupItem('drawing', drawing,
@@ -1226,6 +1223,8 @@ export function BoardCanvas({
           )}
 
           {[...displayTokens, ...boardObjectMotion.exiting.tokens].map((token) => {
+            if (token.exiting && tvVisibility && (tvVisibility.hidesToken(token)
+              || tvVisibility.hidesToken(board.tokens.find(({ id }) => id === token.id) ?? token))) return null;
             const motion = token.exiting
               ? { className: 'player-object-exit player-token-motion' }
               : boardObjectMotion.tokens[token.id] || {};
@@ -1249,7 +1248,7 @@ export function BoardCanvas({
             const vehicleImageOffsetX = vehiclePreview?.imageOffsetX ?? (Number(token.vehicle?.imageOffsetX) || 0);
             const vehicleImageOffsetY = vehiclePreview?.imageOffsetY ?? (Number(token.vehicle?.imageOffsetY) || 0);
             const vehicleImageScale = Math.max(0.25, Math.min(4, Number(token.vehicle?.imageScale) || 1));
-            const sight = view === 'player' && lighting.enabled ? tokenSight[token.id] : null;
+            const sight = tvVisibility?.sight.get(token.id);
             const lightClass = !sight || sight.level === 'bright' ? '' : sight.level === 'dark' ? 'token-light-dark' : sight.grayscale ? 'token-light-dim token-light-gray' : 'token-light-dim';
             // Sensed but not seen: only a location marker, with nothing that
             // identifies the creature in the page: a fixed one-cell marker
@@ -1278,8 +1277,9 @@ export function BoardCanvas({
             const tokenButton = (
             <button
               key={token.exiting ? `exiting-token-${token.id}` : token.id}
-              className={`map-token token-${token.layer} ${tvPartyIds.has(token.id) ? 'tv-party-token' : ''} ${token.image && !isVehicle ? 'token-image' : ''} ${isVehicle ? 'vehicle-token' : ''} ${isHexToken ? 'hex50-token' : ''} ${isVehicle && view === 'player' ? 'vehicle-token-player' : ''} ${vehicleImage && isVehicle ? 'has-vehicle-image' : ''} ${!token.visible ? 'token-hidden' : ''} ${tokenSelected ? 'selected' : ''} ${lightClass} ${invisibleClass} ${motion.className || ''}`}
+              className={`map-token token-${token.layer} ${tvVisibility?.partyIds.has(token.id) ? 'tv-party-token' : ''} ${token.image && !isVehicle ? 'token-image' : ''} ${isVehicle ? 'vehicle-token' : ''} ${isHexToken ? 'hex50-token' : ''} ${isVehicle && view === 'player' ? 'vehicle-token-player' : ''} ${vehicleImage && isVehicle ? 'has-vehicle-image' : ''} ${!token.visible ? 'token-hidden' : ''} ${tokenSelected ? 'selected' : ''} ${lightClass} ${invisibleClass} ${motion.className || ''}`}
               data-drag-item={isGm && !hasHexFrame ? `token:${token.id}` : undefined}
+              data-token-id={isGm ? undefined : token.id}
               data-light={sight?.level}
               style={{
                 left: hasHexFrame ? 0 : tokenBox.left,
@@ -1345,9 +1345,15 @@ export function BoardCanvas({
               </div>
             );
           })}
-          {!isGm && occluderTimeline.length > 0 && (
+          {!isGm && lighting.enabled && (
+            <svg className="tv-los-layer" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
+              <rect className="lighting-darkness" width={width} height={height} mask={`url(#shade-dark-${lightingKey})`} />
+            </svg>
+          )}
+          {!isGm && tvVisibility.occluderIds.size > 0 && (
             <svg className="spell-occluder-layer" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
-              <SpellEffectsLayer board={board} tile={tile} isGm={false} opaque timeline={occluderTimeline} mask={seenMask} mode={mode} motionOk={motionOk} />
+              <SpellEffectsLayer board={board} tile={tile} isGm={false} opaque timeline={occluderTimeline} mask={occluderMask}
+                occluderIds={tvVisibility.occluderIds} openHuts={tvVisibility.openHuts} mode={mode} motionOk={motionOk} />
             </svg>
           )}
           {!isGm && (displayDoors.length > 0 || boardObjectMotion.exiting.doors.length > 0 || board.liveMeasurement) && (
@@ -1962,7 +1968,7 @@ function renderLightingOverlay(scene, boardId, width, height, darkness, view, sp
       <g className={isGm ? 'lighting-preview' : 'lighting-player'} data-ambient={scene.ambient}>
         {scene.tints.map((light) => <polygon key={`tint-${light.id}`} className="lighting-tint" points={light.points} fill={light.color} opacity={light.intensity * 0.18} />)}
         <rect className="lighting-dim" x="0" y="0" width={width} height={height} fill={`rgba(0, 0, 0, ${dimShade})`} mask={`url(#shade-dim-${boardId})`} />
-        {!isGm && <>{spellEffects}{fog}</>}
+        {!isGm && spellEffects}
       </g>
       {isGm && <>
         {fog}

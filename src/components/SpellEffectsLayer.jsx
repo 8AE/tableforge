@@ -94,7 +94,7 @@ export class EffectBody extends React.Component {
 
 export const SpellEffect = memo(function SpellEffect({
   effect, geometry, isGm, hatchId, opaque, phase = 'loop', preview = false, mode = 'full',
-  frozen = false, paused = false, wasSpent = false, motion,
+  frozen = false, paused = false, wasSpent = false, motion, clearInterior = false,
 }) {
   const clipId = useId();
   const { spell, spec, local, clip } = geometry;
@@ -102,6 +102,7 @@ export const SpellEffect = memo(function SpellEffect({
   const isWall = spec.shape === 'wall';
   const occluder = !isWall && renderMode === 'occluder';
   const d = pathFor(local.pts);
+  const coloredFog = opaque && spell.blocks_vision === 'heavily_obscured' && family !== 'obscure';
   const { classes, loop } = preview || !motion
     ? spellMotionFor(effect, spell, spec, local.radial, preview ? 'preview' : phase, mode, opaque) : motion;
   const spent = wasSpent || (!opaque && phase === 'spent');
@@ -114,11 +115,12 @@ export const SpellEffect = memo(function SpellEffect({
   const accessible = isGm && !preview ? {
     role: 'img', 'aria-label': formatSpellEffectLabel(spell, spec, effect).ariaLabel,
   } : { 'aria-hidden': true };
+  const useFamilyColors = !spent && (!opaque || isWall || coloredFog || clearInterior);
   const showLoop = loop && !frozen;
   const pulse = showLoop && loop === 'slow-pulse';
 
   return (
-    <g className={className} style={opaque || spent ? undefined : familyColors(spellFamily(effect, spell))} {...accessible}>
+    <g className={className} style={useFamilyColors ? familyColors(spellFamily(effect, spell)) : undefined} {...accessible}>
       {clip && <clipPath id={clipId}><polygon points={clip.map((point) => point.join(',')).join(' ')} /></clipPath>}
       <g clipPath={clip ? `url(#${clipId})` : undefined}>
         <g transform={`translate(${geometry.origin.x} ${geometry.origin.y}) rotate(${effect.angle ?? 0})`}>
@@ -132,7 +134,9 @@ export const SpellEffect = memo(function SpellEffect({
               </>
             ) : (
               <>
-                {!pulse && <path className="fx-fill" d={d} />}
+                {!pulse && !clearInterior && <path className="fx-fill" d={d} />}
+                {coloredFog && <path className="fx-fog-wash" d={d} />}
+                {clearInterior && <path className="fx-edge" d={d} />}
                 {!preview && phase !== 'preview' && !isWall && !occluder && (spell.difficult_terrain || family === 'control')
                   && <path d={d} fill={`url(#${hatchId})`} />}
                 {showLoop && <EffectLoop loop={loop} local={local} d={d} shape={spec.shape} hatchClip={`${clipId}-h`} />}
@@ -227,7 +231,7 @@ function LoopProbe({ outline, index }) {
 }
 
 export const SpellEffectsLayer = memo(function SpellEffectsLayer({
-  board, tile, isGm, backgroundSrc, opaque = false, mask, timeline,
+  board, tile, isGm, backgroundSrc, opaque = false, mask, timeline, seenTokenIds, occluderIds, openHuts,
   mode = 'full', motionOk = false, monitor = false, setDowngraded,
 }) {
   const tone = useMapArtTone(backgroundSrc);
@@ -239,12 +243,13 @@ export const SpellEffectsLayer = memo(function SpellEffectsLayer({
     const list = snapshots.flatMap((entry) => {
       const { effect, geometry: { spell, spec, local } } = entry;
       const phase = entry.phase ?? spellPhaseAt(entry, 0)[0];
-      if (!isGm && !spellVisibleOnTv(effect, spell, board, entry.wasSpent ? 'spent' : phase)) return [];
+      if (!isGm && (!spellVisibleOnTv(effect, spell, board, entry.wasSpent ? 'spent' : phase, seenTokenIds)
+        || (opaque && occluderIds && !occluderIds.has(effect.id)))) return [];
       return [{ ...entry, phase, motion: spellMotionFor(effect, spell, spec, local.radial, phase, mode, opaque) }];
     });
     const enabled = new Set(list.filter(({ motion }) => motion.loop).slice(-LOOP_LIMIT));
     return list.map((entry) => ({ ...entry, frozen: Boolean(entry.motion.loop && !enabled.has(entry)) }));
-  }, [snapshots, board, isGm, opaque, mode]);
+  }, [snapshots, board, isGm, opaque, mode, seenTokenIds, occluderIds]);
   const paused = useOffscreenLoops(layer, entries);
   const running = useRunningMotion(layer, monitor, entries, paused);
   useSpellFrameMonitor(running, setDowngraded);
@@ -268,7 +273,7 @@ export const SpellEffectsLayer = memo(function SpellEffectsLayer({
         <React.Fragment key={effect.id}>
           {motion.loop && !frozen && <LoopProbe outline={geometry.outline} index={index} />}
           <SpellEffect effect={effect} geometry={geometry} isGm={isGm} hatchId={hatchId}
-            opaque={opaque} phase={phase} mode={mode} motion={motion} wasSpent={wasSpent} frozen={frozen} paused={paused.has(effect.id)} />
+            opaque={opaque} clearInterior={openHuts?.has(effect.id)} phase={phase} mode={mode} motion={motion} wasSpent={wasSpent} frozen={frozen} paused={paused.has(effect.id)} />
         </React.Fragment>
       ))}
     </g>

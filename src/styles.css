@@ -1054,6 +1054,7 @@ details:not([open]) > .project-sidebar-menu { display: none; }
 
 /* A creature the party senses but can't see: location only. */
 .map-token.token-sensed {
+  z-index: 5;
   pointer-events: none;
   background: radial-gradient(circle, rgba(220, 230, 255, 0.05) 30%, rgba(220, 230, 255, 0.4) 31%, rgba(220, 230, 255, 0.05) 46%, rgba(220, 230, 255, 0.35) 47%, transparent 62%);
   border: 2px dashed rgba(220, 230, 255, 0.85);
