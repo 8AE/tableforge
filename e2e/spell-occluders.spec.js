@@ -140,13 +140,17 @@ test('shared and per-player TVs lift the applicable party tokens above Darkness'
   await expect(page.locator('.tv-party-token')).toHaveCount(2);
   await expect(tvToken(page, 'Kara')).toHaveCSS('z-index', '9');
   await expect(tvToken(page, 'Brom')).toHaveCSS('z-index', '9');
-  await expect(page.locator('.spell-occluder-layer')).toHaveCSS('z-index', '8');
+  const occluderLayer = page.locator('.spell-occluder-layer');
+  await expect(occluderLayer).toBeAttached();
+  const stackingOrder = (element) => Number(getComputedStyle(element).zIndex);
+  expect(await occluderLayer.evaluate(stackingOrder)).toBeLessThan(await tvToken(page, 'Kara').evaluate(stackingOrder));
 
   await openTv(page, 'Sam');
   await expect(page.locator('.tv-party-token')).toHaveCount(1);
   await expect(tvToken(page, 'Kara')).toBeVisible();
   await expect(tvToken(page, 'Brom')).toBeAttached();
   await expect(tvToken(page, 'Brom')).not.toHaveClass(/tv-party-token/);
+  expect(await tvToken(page, 'Brom').evaluate(stackingOrder)).toBeLessThan(await occluderLayer.evaluate(stackingOrder));
 });
 
 test('Spirit Guardians follows a non-party caster into TV sight on the same page', async ({ page, context, request }) => {

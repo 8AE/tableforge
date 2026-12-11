@@ -2200,3 +2200,17 @@ body.dark .board.board-gm {
     border-radius: var(--r-card);
   }
 }
+
+.magical-darkness-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(80px, 112px);
+  gap: 8px;
+  align-items: end;
+}
+
+.magical-darkness-fields > small,
+.magical-darkness-presets { grid-column: 1 / -1; }
+.magical-darkness-fields > small { color: var(--ink3); }
+.token-lighting-fields > .magical-darkness-fields + .check-row { margin-top: 4px; }
+.magical-darkness-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+.magical-darkness-presets .chip { height: 26px; font-size: 12px; }

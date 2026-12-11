@@ -69,7 +69,7 @@ const sidebarTabs = [
   ['settings', 'Board setup'],
 ];
 
-export function DungeonMasterPortal({ state, projects = [], locations, updateLocations, openProjectId, setState, leaveProject, publishProjectToPlayers, deleteBoard, importFiveEToolsMaps, importBestiaryToken, undo, redo, canUndo, canRedo, importDungeonScrawl, importInkarnate, desktopUpdates }) {
+export function DungeonMasterPortal({ state, projects = [], locations, updateLocations, openProjectId, setState, spellDispelNotices, leaveProject, publishProjectToPlayers, deleteBoard, importFiveEToolsMaps, importBestiaryToken, undo, redo, canUndo, canRedo, importDungeonScrawl, importInkarnate, desktopUpdates }) {
   const [tool, setTool] = useState('select');
   const [activeLayer, setActiveLayer] = useState('token');
   const [layerNotice, setLayerNotice] = useState('');
@@ -1211,6 +1211,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
           {layerNotice && <div className="layer-notice" role="status">{layerNotice}</div>}
           <BoardCanvas
             spellNotices={<EndedSpellNotices key={JSON.stringify([openProjectId, board.id])} board={board}
+              dispels={spellDispelNotices.filter((notice) => notice.projectId === openProjectId && notice.boardId === board.id)}
               onRemove={removeEndedEffects} />}
             onRoundChange={changeRound}
             spellMotion={settings.spellMotion}

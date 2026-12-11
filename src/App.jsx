@@ -21,6 +21,7 @@ export function App() {
     isLoading,
     error,
     setState,
+    spellDispelNotices,
     createProject,
     openProject,
     leaveProject,
@@ -73,6 +74,7 @@ export function App() {
           updateLocations={updateLocations}
           openProjectId={selectedProjectId}
           setState={setState}
+          spellDispelNotices={spellDispelNotices}
           createProject={createProject}
           openProject={openProject}
           leaveProject={leaveProject}

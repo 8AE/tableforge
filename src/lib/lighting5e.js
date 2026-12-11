@@ -14,8 +14,8 @@
 // blindsight and tremorsense still detect where they are.
 // Light and darkness spells that overlap: the higher level one dispels the
 // other (Daylight, 3rd, dispels Darkness, 2nd; Darkness dispels Light).
-import { boardFeetPerCell, normalizeGrid, normalizePointLight, tokenCenter, tokenFootprint, createParsedVisionCaster, createVisionPolygonCaster, wallEndpoints } from './board.js';
-import { castFromWallOrigin, originHitEpsilon, polygonArea } from './originNudge.js';
+import { boardFeetPerCell, hexPolygonPoints, isHexBoard, normalizeGrid, normalizePointLight, tokenCenter, tokenFootprint, createParsedVisionCaster, createVisionPolygonCaster, wallEndpoints } from './board.js';
+import { castFromWallOrigin, clipPolygonHalfPlane, originHitEpsilon, polygonArea } from './originNudge.js';
 import { wallHash, wallSignature } from './wallSignature.js';
 
 export const LIGHT_LEVELS = ['dark', 'dim', 'bright'];
@@ -200,7 +200,17 @@ export function pointInPolygon(point, polygon) {
     const b = points[previous];
     if (((a.y > point.y) !== (b.y > point.y)) && point.x < ((b.x - a.x) * (point.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
   }
-  return inside;
+  if (inside || !polygon.edgeEpsilon) return inside;
+  return points.some((start, index) => {
+    const end = points[(index + 1) % points.length];
+    const dx = end.x - start.x, dy = end.y - start.y;
+    const length = Math.hypot(dx, dy);
+    if (!length) return false;
+    const px = point.x - start.x, py = point.y - start.y;
+    const along = (px * dx + py * dy) / length;
+    const across = Math.abs(px * dy - py * dx) / length;
+    return along >= -polygon.edgeEpsilon && along <= length + polygon.edgeEpsilon && across <= polygon.edgeEpsilon;
+  });
 }
 
 // visionPolygonPoints casts 112 evenly spaced rays and joins their ends, which
@@ -246,16 +256,17 @@ function tokenLightPolygons(token, cast, board) {
   const bright = feet(token.lightBrightFeet);
   const dim = feet(token.lightDimFeet);
   const cone = lightCone(token.lightConeDegrees, token.facingDegrees);
+  const center = tokenCenter(token, board);
   return {
-    bright: rangePolygon(`token-bright-${token.id}`, token, cast, tokenReachFeet(token, bright, board), {}, cone),
-    dim: rangePolygon(`token-dim-${token.id}`, token, cast, tokenReachFeet(token, bright + dim, board), {}, cone),
+    bright: rangePolygon(`token-bright-${token.id}`, token, cast, tokenReachFeet(token, bright, board), { center }, cone),
+    dim: rangePolygon(`token-dim-${token.id}`, token, cast, tokenReachFeet(token, bright + dim, board), { center }, cone),
   };
 }
 
 const hasTokenLight = (token) => token.visible !== false && (feet(token.lightBrightFeet) > 0 || feet(token.lightDimFeet) > 0);
 
 /**
- * Light and darkness spells whose areas overlap (5e RAW):
+ * Legacy lighting-source rules for overlapping light and darkness:
  *  - Darkness (2nd level): "if any of this spell's area overlaps with an area
  *    of light created by a spell of 2nd level or lower, the spell that
  *    created the light is dispelled". So it always beats Light, Dancing
@@ -271,19 +282,20 @@ const hasTokenLight = (token) => token.visible !== false && (feet(token.lightBri
  * an overlap check for wall-clipped zones. Light from other sources cannot
  * light magical darkness and cannot be dispelled. `includeToken(token)` chooses which carried
  * lights take part (the scene leaves out GM-layer or invisible carriers the
- * party can't see). Returns Map(source key -> dispelling source).
+ * party can't see). Catalog effects supply their own rules and count dim
+ * light past the bright radius. Returns Map(source key -> dispelling source).
  */
-export function resolveSpellDispels(board = {}, includeToken = () => true, zonesOverlap = () => true) {
+export function resolveSpellDispels(board = {}, includeToken = () => true, zonesOverlap = () => true, effectSources = [], effectBeats) {
   const feetPerCell = boardFeetPerCell(board);
-  const entries = [];
+  const entries = [...effectSources];
   (board.lighting?.lights || []).map(normalizePointLight).forEach((light, index) => {
     const level = spellLevelOf(light);
     if (level === null || !light.visible || !(light.radiusFeet > 0)) return;
     if (light.kind !== 'darkness' && light.intensity <= 0) return;
     const isDarkness = light.kind === 'darkness';
     entries.push({
-      key: `light:${light.id}`, id: light.id, name: light.name, kind: isDarkness ? 'darkness' : 'light', level, order: index + 1,
-      x: light.x, y: light.y, origin: sourceOrigin(light), cone: lightCone(light.coneDegrees, light.facingDegrees), radiusFeet: isDarkness ? light.radiusFeet : (light.brightFeet > 0 ? light.brightFeet : light.radiusFeet),
+      key: `light:${light.id}`, id: light.id, name: light.name, spellId: light.spellId || light.preset, kind: isDarkness ? 'darkness' : 'light', level, order: index + 1,
+      x: light.x, y: light.y, origin: sourceOrigin(light), cone: lightCone(light.coneDegrees, light.facingDegrees), radiusFeet: isDarkness ? light.radiusFeet : (light.brightFeet > 0 ? light.brightFeet : light.radiusFeet), fullRadiusFeet: light.radiusFeet,
     });
   });
   (board.tokens || []).filter((token) => hasTokenLight(token) && includeToken(token)).forEach((token) => {
@@ -292,11 +304,12 @@ export function resolveSpellDispels(board = {}, includeToken = () => true, zones
     const center = tokenCenter(token, board);
     const bright = feet(token.lightBrightFeet);
     entries.push({
-      key: `token:${token.id}`, id: token.id, name: token.label, kind: 'light', level, order: 0,
-      x: center.x, y: center.y, origin: token, cone: lightCone(token.lightConeDegrees, token.facingDegrees), radiusFeet: tokenReachFeet(token, bright || bright + feet(token.lightDimFeet), board),
+      key: `token:${token.id}`, id: token.id, name: token.label, spellId: token.lightPreset, kind: 'light', level, order: 0,
+      x: center.x, y: center.y, origin: token, cone: lightCone(token.lightConeDegrees, token.facingDegrees), radiusFeet: tokenReachFeet(token, bright || feet(token.lightDimFeet), board), fullRadiusFeet: tokenReachFeet(token, bright + feet(token.lightDimFeet), board),
     });
   });
   const beats = (a, b) => {
+    if (effectBeats) return (a.effect || b.effect) && effectBeats(a, b);
     const light = a.kind === 'light' ? a : b;
     const dark = a.kind === 'light' ? b : a;
     const lightWins = light.level >= 3 && dark.level <= 3 ? true : light.level <= 2 && dark.level >= 2 ? false : null;
@@ -305,15 +318,19 @@ export function resolveSpellDispels(board = {}, includeToken = () => true, zones
       : (lightWins ? light : dark);
     return winner === a;
   };
-  const overlaps = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) * feetPerCell < a.radiusFeet + b.radiusFeet;
+  const overlaps = (a, b) => {
+    const useFull = a.effect || b.effect;
+    const reach = (entry) => useFull ? entry.fullRadiusFeet ?? entry.radiusFeet : entry.radiusFeet;
+    return Math.hypot(a.x - b.x, a.y - b.y) * feetPerCell < reach(a) + reach(b);
+  };
   const dispelled = new Map();
   [...entries].sort((a, b) => b.level - a.level || (a.kind === b.kind ? 0 : a.kind === 'light' ? 1 : -1) || b.order - a.order).forEach((spell) => {
     if (dispelled.has(spell.key)) return;
     entries.forEach((other) => {
       if (other.kind === spell.kind || dispelled.has(other.key) || !overlaps(spell, other)
         || !beats(spell, other) || !zonesOverlap(spell, other)) return;
-      const { origin, cone, ...source } = spell;
-      dispelled.set(other.key, source);
+      const { key, id, name, spellId, level } = spell;
+      dispelled.set(other.key, { key, id, name, spellId, level });
     });
   });
   return dispelled;
@@ -343,6 +360,8 @@ function zoneEdges(points) {
     return { a, b, length: Math.hypot(b.x - a.x, b.y - a.y) };
   }).filter(({ length }) => length > 0);
 }
+
+const withZoneEdges = (zone) => ({ ...zone, bounds: zoneBounds(zone.parsed), edges: zoneEdges(zone.parsed) });
 
 function zonesIntersect(a, b, eps) {
   if (!a || !b) return false;
@@ -436,20 +455,7 @@ function buildViewers(board, tile, tokens, sightFeet, casterFor) {
   });
 }
 
-/**
- * Builds everything the renderer and visibility checks need, in board pixels.
- * `viewerTokens` are the party's eyes (defaults to every Party-vision token).
- * A hidden carrier's light (GM-layer or invisible token) only counts, and
- * only takes part in spell dispelling, once the party can see the token (or
- * it is in a DM reveal area), so hidden tokens don't give themselves away.
- * Two stages: the scene is first built without hidden carriers; those it
- * shows are then let in, and the dispels are worked out again if that
- * changes anything.
- */
-export function buildLightingScene({
-  board, tile, walls = lightBlockingWalls(board), viewerTokens, player = '',
-  createCaster = createVisionPolygonCaster, parsePoints = parsePolygon,
-}) {
+function lightingCasts(board, tile, walls, createCaster, parsePoints) {
   const withParsedPoints = (cast) => (token, radius, cone, hitEpsilon) => {
     const points = cast(token, radius, cone, hitEpsilon);
     return points ? { points, parsed: parsePoints(points) } : null;
@@ -482,17 +488,19 @@ export function buildLightingScene({
   const getZone = (spell) => {
     if (!zoneCache.has(spell.key)) {
       const dark = spell.kind === 'darkness';
-      const zone = rangePolygon(spell.key, spell.origin, dark ? darknessCast : cast,
+      const zone = spell.polygon || rangePolygon(spell.key, spell.origin, dark ? darknessCast : cast,
         spell.radiusFeet, {}, dark ? null : spell.cone);
-      zoneCache.set(spell.key, zone && {
-        ...zone, bounds: zoneBounds(zone.parsed), edges: zoneEdges(zone.parsed),
-      });
+      zoneCache.set(spell.key, zone && withZoneEdges(zone));
     }
     return zoneCache.get(spell.key);
   };
   const feetPerCell = boardFeetPerCell(board);
   let overlapContext;
   const overlap = (a, b) => {
+    if (a.effect || b.effect) {
+      const full = (source) => ({ ...source, radiusFeet: source.fullRadiusFeet ?? source.radiusFeet, key: `full:${source.key}` });
+      return zonesIntersect(getZone(full(a)), getZone(full(b)), eps);
+    }
     if (!walls.length && !a.cone && !b.cone) return true;
     const intersect = () => zonesIntersect(getZone(a), getZone(b), eps);
     if (createCaster !== createVisionPolygonCaster) return intersect();
@@ -511,6 +519,29 @@ export function buildLightingScene({
     }
     return result;
   };
+  return { cast, darknessCast, overlap };
+}
+
+export function resolveCatalogSpellDispels(board, tile, effectSources, effectBeats) {
+  const { overlap } = lightingCasts(board, tile, lightBlockingWalls(board), createVisionPolygonCaster, parsePolygon);
+  return resolveSpellDispels(board, () => true, overlap, effectSources, effectBeats);
+}
+
+/**
+ * Builds everything the renderer and visibility checks need, in board pixels.
+ * `viewerTokens` are the party's eyes (defaults to every Party-vision token).
+ * A hidden carrier's light (GM-layer or invisible token) only counts, and
+ * only takes part in spell dispelling, once the party can see the token (or
+ * it is in a DM reveal area), so hidden tokens don't give themselves away.
+ * Two stages: the scene is first built without hidden carriers; those it
+ * shows are then let in, and the dispels are worked out again if that
+ * changes anything.
+ */
+export function buildLightingScene({
+  board, tile, walls = lightBlockingWalls(board), viewerTokens, player = '',
+  createCaster = createVisionPolygonCaster, parsePoints = parsePolygon,
+}) {
+  const { cast, darknessCast, overlap } = lightingCasts(board, tile, walls, createCaster, parsePoints);
   const base = (dispelled) => assembleScene({ board, tile, cast, darknessCast, viewerTokens, player, dispelled });
   let dispelled = resolveSpellDispels(board, (token) => !isHiddenCarrier(token), overlap);
   let stage = base(dispelled);
@@ -549,18 +580,18 @@ function assembleScene({ board, tile, cast, darknessCast, viewerTokens, player, 
   (lighting.lights || []).map(normalizePointLight).filter((light) => light.visible && light.radiusFeet > 0 && !dispelled.has(`light:${light.id}`)).forEach((light) => {
     if (light.kind === 'darkness') {
       // Walls and closed doors block magical darkness from its origin.
-      const zone = rangePolygon(`darkness-${light.id}`, sourceOrigin(light), darknessCast, light.radiusFeet);
+      const zone = rangePolygon(`darkness-${light.id}`, sourceOrigin(light), darknessCast, light.radiusFeet, { edgeEpsilon: originHitEpsilon(tile) });
       if (zone) darknessZones.push(zone);
       return;
     }
     if (light.intensity <= 0) return;
     const cone = lightCone(light.coneDegrees, light.facingDegrees);
-    const outer = rangePolygon(`source-dim-${light.id}`, sourceOrigin(light), cast, light.radiusFeet, { color: light.color, intensity: light.intensity }, cone);
+    const outer = rangePolygon(`source-dim-${light.id}`, sourceOrigin(light), cast, light.radiusFeet, { color: light.color, intensity: light.intensity, center: light }, cone);
     if (outer) {
       dimLights.push(outer);
       tints.push(outer);
     }
-    const bright = rangePolygon(`source-bright-${light.id}`, sourceOrigin(light), cast, light.brightFeet, {}, cone);
+    const bright = rangePolygon(`source-bright-${light.id}`, sourceOrigin(light), cast, light.brightFeet, { center: light }, cone);
     if (bright) brightLights.push(bright);
   });
 
@@ -605,6 +636,7 @@ const UNSEEN = Object.freeze({ level: 'dark', grayscale: false });
  * a test checks the two agree.
  */
 export function viewerPerceptionAt(point, viewer, scene) {
+  if (viewer.darknessSight?.some((sense) => pointInPolygon(point, sense))) return CLEAR;
   if (!pointInPolygon(point, viewer.los)) return UNSEEN;
   // Blindsight and truesight perceive normally; Devil's Sight sees normally
   // in darkness (magical or not) and dim light.
@@ -659,13 +691,17 @@ export function lightingMaskRecipe(scene) {
       ...senses(viewer).map((sense) => op('white', sense)),
     ],
   }));
+  const enhanced = scene.viewers.flatMap((viewer) => (viewer.darknessSight || []).map((sense) => ({
+    id: sense.id, los: sense, dim: [op('white', 'full')], bright: [op('white', 'full')],
+  })));
   const gray = scene.ambient !== 'dark' ? [] : [
     ...scene.viewers.filter((viewer) => viewer.los && viewer.darkvision).map((viewer) => op('white', viewer.darkvision, viewer.los)),
     ...allLights.map((light) => op('black', light)),
     ...magical,
     ...scene.viewers.filter((viewer) => viewer.los).flatMap((viewer) => senses(viewer).map((sense) => op('black', sense, viewer.los))),
+    ...enhanced.map(({ los }) => op('black', los)),
   ];
-  return { viewers, gray };
+  return { viewers: [...viewers, ...enhanced], gray };
 }
 
 /** Evaluates recipe ops at a point (what the SVG mask would paint there). */
@@ -722,7 +758,7 @@ export function tokenSamplePoints(token, board, tile) {
 export function tokenPerception(token, board, tile, scene) {
   const points = tokenSamplePoints(token, board, tile);
   if (token.invisible) {
-    return points.some((point) => scene.viewers.some((viewer) => pointInPolygon(point, viewer.truesight))) ? CLEAR : UNSEEN;
+    return points.some((point) => scene.viewers.some((viewer) => pointInPolygon(point, viewer.darknessTruesight ?? viewer.truesight))) ? CLEAR : UNSEEN;
   }
   return points.reduce((best, point) => (
     better(best, isManuallyRevealed(point, scene, tile) ? CLEAR : partyPerceptionAt(point, scene))
@@ -736,7 +772,7 @@ export function tokenPerception(token, board, tile, scene) {
  */
 export function tokenSensed(token, board, tile, scene) {
   return tokenSamplePoints(token, board, tile).some((point) => scene.viewers.some((viewer) => (
-    pointInPolygon(point, viewer.tremorsense) || (token.invisible && pointInPolygon(point, viewer.blindsight))
+    pointInPolygon(point, viewer.tremorsense) || (token.invisible && pointInPolygon(point, viewer.creatureBlindsight ?? viewer.blindsight))
   )));
 }
 
@@ -762,6 +798,26 @@ export function doorPerception(door, scene, tile) {
     const step = distance ? Math.min(distance, tile * 0.08) / distance : 0;
     return better(best, viewerPerceptionAt({ x: point.x + dx * step, y: point.y + dy * step }, viewer, scene));
   }, UNSEEN);
+}
+
+/** Hide a closed leaf whose entire centerline borders unrevealed darkness.
+ * Probe both faces because the closed door itself clips the darkness cast.
+ * Partially covered leaves are clipped by the TV's darkness mask.
+ */
+export function doorHiddenByDarkness(door, scene, tile) {
+  if (!isDoorClosed(door) || !scene.darknessZones.length || !door.lightingSegment) return false;
+  const [[x, y], [endX, endY]] = door.lightingSegment;
+  const dx = endX - x, dy = endY - y;
+  const length = Math.hypot(dx, dy);
+  if (!length) return false;
+  const nudge = 1e-4 * tile / length;
+  return [0.001, 0.25, 0.5, 0.75, 0.999].every((t) => {
+    const center = { x: (x + dx * t) * tile, y: (y + dy * t) * tile };
+    const darkFaces = [-1, 1].map((side) => ({
+      x: center.x - side * dy * nudge, y: center.y + side * dx * nudge,
+    })).filter((point) => inAny(point, scene.darknessZones));
+    return darkFaces.length > 0 && darkFaces.every((point) => !inAny(point, scene.darknessSight || []));
+  });
 }
 
 export function tokenIllumination(token, board, tile, scene) {
@@ -839,8 +895,37 @@ export function getLightingScene(board = {}, tile = Number(board.tileSize) || 42
 
 const viewerSceneCache = new WeakMap();
 
-// Replace only the viewers' rays. Lights and the occluder paint mask still
-// use the walls-and-doors scene.
+// Offset the perimeter of the viewer's space by the sense range. Each
+// support line is tangent to that rounded outline, including edge ties.
+function edgeSensePolygon(id, token, board, tile, origin, cast, range) {
+  if (!cast || !(range > 0)) return null;
+  const { width, height } = tokenFootprint(token);
+  const left = origin.x - width * tile / 2;
+  const top = origin.y - height * tile / 2;
+  const right = left + width * tile;
+  const bottom = top + height * tile;
+  const footprint = isHexBoard(board) && token.tokenKind === 'hex50'
+    ? parsePolygon(hexPolygonPoints(token, board))
+    : [{ x: left, y: top }, { x: right, y: top }, { x: right, y: bottom }, { x: left, y: bottom }];
+  const feetPerCell = boardFeetPerCell(board);
+  const paddingPixels = Math.max(...footprint.map(({ x, y }) => Math.hypot(x - origin.x, y - origin.y)));
+  const zone = rangePolygon(id, token, cast, range + paddingPixels * feetPerCell / tile);
+  if (!zone) return null;
+  let points = zone.parsed.map(({ x, y }) => [x, y]);
+  const padding = (range + 1e-6) * tile / feetPerCell;
+  for (let i = 0; i < BASE_RAYS && points.length; i++) {
+    const angle = i * 2 * Math.PI / BASE_RAYS;
+    const x = Math.cos(angle);
+    const y = Math.sin(angle);
+    const support = Math.max(...footprint.map((point) => point.x * x + point.y * y)) + padding;
+    points = clipPolygonHalfPlane(points, ([px, py]) => support - px * x - py * y);
+  }
+  return { id, points: points.map((point) => point.join(',')).join(' '), parsed: points.map(([x, y]) => ({ x, y })) };
+}
+
+// Spell outlines limit ordinary vision. Darkness-piercing senses cast past
+// darkness, and creature-only senses also cast past fog. Tiny Hut blocks
+// all of these casts from outside and is transparent from inside.
 export function withVisionBlockers(scene, board, tile, player, blockers) {
   if (!blockers.length) return scene;
   const key = JSON.stringify(blockers.map(({ key }) => key));
@@ -849,21 +934,49 @@ export function withVisionBlockers(scene, board, tile, player, blockers) {
   if (cache.has(key)) return cache.get(key);
   const walls = lightBlockingWalls(board);
   const casters = new Map();
-  const viewers = buildViewers(board, tile, viewerTokensFor(board, player), boardSightFeet(board, boardFeetPerCell(board)), (token) => {
+  const casterFor = (token, applicable) => {
     const center = tokenCenter(token, board);
-    const applicable = [];
-    for (const blocker of blockers) {
-      const inside = blocker.contains(center);
-      if (inside && blocker.blinds) return null;
-      if (!inside || !blocker.oneWay) applicable.push(blocker);
+    const layout = applicable.filter((blocker) => !blocker.oneWay || !blocker.contains(center));
+    if (layout.some((blocker) => blocker.blinds && blocker.contains(center))) return null;
+    const signature = JSON.stringify(layout.map(({ key }) => key));
+    if (!casters.has(signature)) {
+      casters.set(signature, createParsedVisionCaster([...walls, ...layout.flatMap(({ segments }) => segments)], tile, board));
     }
-    const layout = JSON.stringify(applicable.map(({ key }) => key));
-    if (!casters.has(layout)) {
-      casters.set(layout, createParsedVisionCaster([...walls, ...applicable.flatMap(({ segments }) => segments)], tile, board));
-    }
-    return casters.get(layout);
+    return casters.get(signature);
+  };
+  const sightBlockers = blockers.filter((blocker) => !blocker.magical);
+  const cover = sightBlockers.filter((blocker) => !blocker.blinds);
+  const viewers = viewerTokensFor(board, player).map((token) => {
+    const [viewer] = buildViewers(board, tile, [token], boardSightFeet(board, boardFeetPerCell(board)),
+      () => casterFor(token, blockers));
+    const senses = tokenSenses(token);
+    const ranged = (kind, range, cast) => edgeSensePolygon(`${kind}-${token.id}`, token, board, tile, viewer.origin, cast, range);
+    const see = senses.truesightFeet || senses.blindsightFeet || senses.devilsSight ? casterFor(token, sightBlockers) : null;
+    const sense = senses.blindsightFeet || senses.tremorsenseFeet ? casterFor(token, cover) : null;
+    viewer.darknessTruesight = ranged('darkness-truesight', senses.truesightFeet, see);
+    const blindsight = ranged('darkness-blindsight', senses.blindsightFeet, see);
+    viewer.darknessSight = [
+      viewer.darknessTruesight, blindsight,
+      ranged('darkness-devils-sight', senses.devilsSight ? DEVILS_SIGHT_FEET : 0, see),
+    ].filter(Boolean);
+    viewer.creatureBlindsight = see === sense ? blindsight : ranged('creature-blindsight', senses.blindsightFeet, sense);
+    viewer.tremorsense = sense && rangePolygon(`tremorsense-${token.id}`, token, sense, tokenReachFeet(token, senses.tremorsenseFeet, board));
+    return viewer;
   });
-  const result = { ...scene, viewers, key: `${scene.key}-${hashString(key)}` };
+  const darknessZones = blockers.filter((blocker) => blocker.magical).map(({ zone }) => zone);
+  const allowed = ({ center }) => !center || !inAny({ x: center.x * tile, y: center.y * tile }, darknessZones);
+  const darknessSight = viewers.flatMap((viewer) => viewer.darknessSight);
+  const zones = darknessSight.length ? darknessZones.map(withZoneEdges) : [];
+  const hasDarknessReveal = zones.length > 0 && darknessSight.some((sense) => {
+    const extent = withZoneEdges(sense);
+    return zones.some((zone) => zonesIntersect(zone, extent, originHitEpsilon(tile)));
+  });
+  const result = {
+    ...scene, viewers, darknessZones, darknessSight, hasDarknessReveal, key: `${scene.key}-${hashString(key)}`,
+    brightLights: darknessZones.length ? scene.brightLights.filter(allowed) : scene.brightLights,
+    dimLights: darknessZones.length ? scene.dimLights.filter(allowed) : scene.dimLights,
+    tints: darknessZones.length ? scene.tints.filter(allowed) : scene.tints,
+  };
   cache.set(key, result);
   if (cache.size > 8) cache.delete(cache.keys().next().value);
   return result;

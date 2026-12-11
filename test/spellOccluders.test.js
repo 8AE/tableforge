@@ -114,14 +114,14 @@ test('overlapping attached Darkness effects are admitted in board effect order a
   }
 });
 
-test('spell blockers change sight without changing light propagation', () => {
+test('spell Darkness suppresses lights originating inside it only on the TV', () => {
   const board = boardWith([effect('darkness')]);
   board.lighting.ambient = 'dark';
   board.lighting.lights = [{ id: 'torch', x: 7.5, y: 6.5, brightFeet: 20, radiusFeet: 40 }];
   const { baseScene, scene } = getTvSpellVisibility(board, tile);
   assert.ok(baseScene.tints.length > 0);
-  assert.equal(scene.tints, baseScene.tints);
-  assert.equal(scene.brightLights, baseScene.brightLights);
+  assert.equal(scene.tints.length, 0);
+  assert.equal(scene.brightLights.length, 0);
   assert.notEqual(scene.viewers[0].los, baseScene.viewers[0].los);
 });
 

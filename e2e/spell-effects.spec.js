@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { door, expectPrivateTV, fireball, flatArt, nearColor, openGm, pixels, precedes, seed, token, tokenColor, updateBoard, wall } from './spellHelpers.js';
+import { cornerDoor, expectPrivateTV, fireball, flatArt, nearColor, openGm, pixels, precedes, seed, token, tokenColor, updateBoard, wall } from './spellHelpers.js';
 
 
 // Geometry and layer pixel assertions sample the static artwork.
@@ -15,7 +15,7 @@ test('Fireball sits above GM lighting, between the TV dim shade and fog and unde
   const project = await seed(request, 'Effect layer order', (board) => {
     board.effects = [{ ...fireball, wallsBlock: false }];
     board.tokens = [token('Kara', 4, 5, { image: flatArt(tokenColor) })];
-    board.doors = [{ ...door, state: 'open' }];
+    board.doors = [cornerDoor('open')];
     board.lighting = {
       ...board.lighting, enabled: true, ambient: 'bright',
       walls: [wall('los', 7, 0, 7, 14)],
@@ -30,7 +30,7 @@ test('Fireball sits above GM lighting, between the TV dim shade and fog and unde
   await precedes(page, '.light-sconce', '.spell-effects-layer');
   await precedes(page, '.spell-effects-layer', '.lighting-wall');
   await precedes(page, '.spell-effects-layer', '.door-icon');
-  await precedes(tv, '.lighting-player > .lighting-dim', '.spell-effects-layer');
+  await precedes(tv, '.lighting-player .lighting-dim', '.spell-effects-layer');
   await precedes(tv, '.lighting-player > .spell-effects-layer', '.tv-los-layer .lighting-darkness');
 
   for (const view of [page, tv]) {
@@ -73,7 +73,7 @@ test('Lightning Bolt stops at the board edge on the GM and TV views', async ({ p
 test('Fireball stops at a wall or a closed door on both views and reaches through the open door', async ({ page, context, request }) => {
   const project = await seed(request, 'Effect doorway', (board) => {
     board.effects = [fireball];
-    board.doors = [door];
+    board.doors = [cornerDoor()];
     board.lighting.walls = [wall('north', 6, 0, 6, 5), wall('south', 6, 6, 6, 10)];
   });
   await openGm(page, project);
@@ -87,9 +87,11 @@ test('Fireball stops at a wall or a closed door on both views and reaches throug
     nearColor(behindWall, [255, 255, 255]);
     nearColor(throughDoor, open ? [238, 202, 187] : [255, 255, 255]);
   };
+  await expect(page.locator('.board-gm .door-icon.door-closed')).toBeAttached();
+  await expect(tv.locator('.board-player .door-icon.door-closed')).toBeAttached();
   await check(page, false);
   await check(tv, false);
-  await updateBoard(request, project, (board) => { board.doors = [{ ...door, state: 'open' }]; });
+  await updateBoard(request, project, (board) => { board.doors = [cornerDoor('open')]; });
   await openGm(page, project);
   await expect(tv.locator('.board-player .door-icon.door-open')).toBeAttached();
   await check(page, true);
@@ -126,7 +128,7 @@ test('GM labels, detection defaults and the force dome survive save and reload',
 
 test('TV magical darkness stops at the corner and reaches through the doorway after it opens', async ({ page, request }) => {
   const project = await seed(request, 'Darkness doorway', (board) => {
-    board.doors = [door];
+    board.doors = [cornerDoor()];
     board.lighting = {
       ...board.lighting, enabled: true, ambient: 'bright', darkness: 1,
       walls: [wall('north', 6, 0, 6, 5), wall('corner', 6, 5, 9, 5), wall('south', 6, 6, 6, 10)],
@@ -135,7 +137,8 @@ test('TV magical darkness stops at the corner and reaches through the doorway af
     board.tokens = [token('Kara', 2, 5), token('Bram', 8, 3), token('Brom', 8, 7)];
   });
   await page.goto('/?view=player');
-  await expect(page.locator('.board-player .door-icon.door-closed')).toBeAttached();
+  await expect(page.locator('.spell-occluder-layer .tv-point-void')).toBeAttached();
+  await expect(page.locator('.board-player .door-icon.door-closed')).toHaveCount(0);
   const spots = [[5.3, 5.5], [6.8, 4.4], [6.8, 5.5], [7.8, 5.5]];
   const check = async (open) => {
     const [inside, pastWall, pastDoor, outOfRange] = await pixels(page, spots);
@@ -146,13 +149,12 @@ test('TV magical darkness stops at the corner and reaches through the doorway af
     nearColor(outOfRange, [255, 255, 255]);
   };
   await check(false);
-  await updateBoard(request, project, (board) => { board.doors = [{ ...door, state: 'open' }]; });
-  // The TV hides the open door once magical darkness reaches its centre.
+  await updateBoard(request, project, (board) => { board.doors = [cornerDoor('open')]; });
   await expect(() => check(true)).toPass({ timeout: 10000 });
 });
 
-test('TV Fireballs have the same blend strength in bright and dim light and stay hidden in fog', async ({ page, request }) => {
-  const spots = [[4.5, 5.5], [10.5, 5.5], [12.5, 5.5]];
+test('TV Fireballs have the same blend strength in bright and dim light and stay hidden in fog and magical darkness', async ({ page, request }) => {
+  const spots = [[4.5, 5.5], [10.5, 5.5], [12.5, 5.5], [16.5, 5.5]];
   const project = await seed(request, 'Spell shading', (board) => {
     board.effects = spots.map(([x, y], i) => ({ ...fireball, id: `flare-${i}`, x, y, sizeFt: 5 }));
     board.tokens = [token('Viewer', 3, 5)];
@@ -166,10 +168,11 @@ test('TV Fireballs have the same blend strength in bright and dim light and stay
   });
 
   await page.goto('/?view=player');
-  await expect(page.locator('.lighting-player .fx')).toHaveCount(3);
+  await expect(page.locator('.lighting-player .fx')).toHaveCount(4);
   await expect(page.locator('.spell-effects-layer')).toHaveAttribute('data-map-tone', 'light');
-  await precedes(page, '.lighting-player > .lighting-dim', '.spell-effects-layer');
+  await precedes(page, '.lighting-player .lighting-dim', '.spell-effects-layer');
   await precedes(page, '.lighting-player > .spell-effects-layer', '.tv-los-layer .lighting-darkness');
+  await precedes(page, '.tv-los-layer', '.spell-occluder-layer');
   const painted = await pixels(page, spots);
   await updateBoard(request, project, (board) => { board.effects = []; });
   await expect(page.locator('.lighting-player .fx')).toHaveCount(0);
@@ -182,7 +185,11 @@ test('TV Fireballs have the same blend strength in bright and dim light and stay
     expect(Math.abs(bright - 0.28)).toBeLessThan(0.035);
     expect(Math.abs(bright - strength(1)[i])).toBeLessThan(0.035);
   }
+  nearColor(floor[2], [10, 10, 12]);
   expect(painted[2]).toEqual(floor[2]);
+  // TV fog blends the #0D0D0D theme token over white at 80% opacity.
+  nearColor(floor[3], [61, 61, 61]);
+  expect(painted[3]).toEqual(floor[3]);
 });
 
 test('GM labels for nearby Detect Magic and Cone of Cold separate, and TV has no labels', async ({ page, context, request }) => {
@@ -250,7 +257,9 @@ test('TV occluders cover monsters, leave party tokens visible, stop at a wall, a
     await expect(tv.locator('.spell-occluder-layer .fx-fill')).toHaveCount(2);
     await expect(tv.locator('.spell-occluder-layer .fx-edge, :is(.drawing-layer, .lighting-player-layer) .fx')).toHaveCount(0);
     await expect(tv.locator('.map-token img')).toHaveCount(2);
-    await expectPrivateTV(tv, { opaqueCount: 2 });
+    await expect(tv.locator('[data-token-id="In darkness"], [data-token-id="In fog"]')).toHaveCount(0);
+    await expect(tv.getByText(/^(In darkness|In fog)$/)).toHaveCount(0);
+    await expectPrivateTV(tv, { opaqueCount: 2, privateIds: ['secret-occluder-effect'] });
     const [dark, fog, outside, acrossWall, party] = await pixels(tv, spots);
     nearColor(dark, [10, 10, 12]);
     if (lightingEnabled) nearColor(fog, [176, 176, 189], 12);

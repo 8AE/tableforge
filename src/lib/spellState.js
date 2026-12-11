@@ -20,8 +20,9 @@ export const followsCaster = (effect, board, spec) =>
   spec.shape === 'emanation' && board.tokens?.find(({ id }) => id === effect.casterId);
 
 export function spellOccluderKind(spell) {
+  if (spell.magicalDarkness) return 'magical_darkness';
   const kind = spell.blocks_vision;
-  return ['magical_darkness', 'heavily_obscured', 'opaque', 'opaque_one_way'].includes(kind) ? kind : null;
+  return ['heavily_obscured', 'opaque', 'opaque_one_way'].includes(kind) ? kind : null;
 }
 
 export function spellVisibleToTvAudience(effect, spell, board, seenTokenIds) {
@@ -29,7 +30,8 @@ export function spellVisibleToTvAudience(effect, spell, board, seenTokenIds) {
   const spec = effect.variant === 'alt' && spell.area.alt?.shape ? spell.area.alt : spell.area;
   const caster = followsCaster(effect, board, spec);
   return !caster || (caster.layer !== 'dm' && caster.visible !== false && (
-    !seenTokenIds || (caster.layer === 'player' && caster.visionEnabled !== false) || seenTokenIds.has(caster.id)
+    (caster.layer === 'player' && caster.visionEnabled !== false)
+    || (seenTokenIds ? seenTokenIds.has(caster.id) : !caster.invisible)
   ));
 }
 
