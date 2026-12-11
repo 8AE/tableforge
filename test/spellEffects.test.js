@@ -133,6 +133,17 @@ test('walls outside the effect bounds skip the cast even when segment bounds ove
   assert.deepEqual(result.cells, effectGeometry(fireball, makeBoard(), tile).cells);
 });
 
+test('Fog Cloud drift clips at a wall two pixels beyond its outline', () => {
+  const board = makeBoard();
+  const fog = normalizeEffect({ id: 'fog', spellId: 'fog-cloud', x: 5, y: 5 });
+  const { outline } = effectGeometry(fog, board, tile);
+  const wallX = Math.max(...outline.map(([x]) => x)) + 2;
+  board.lighting.walls = [wall(wallX / tile, 0, wallX / tile, 14)];
+  const { clip } = effectGeometry(fog, board, tile);
+  assert.ok(clip?.length >= 3);
+  assert.ok(clip.every(([x]) => x <= wallX + 1e-6));
+});
+
 test('geometry cache ignores token and presentation edits and tracks wall, door, effect, tile and grid changes', () => {
   const board = makeBoard();
   const geometry = effectGeometry(fireball, board, tile);

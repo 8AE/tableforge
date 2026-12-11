@@ -46,6 +46,7 @@ async function watchPhases(page) {
           classes: [...node.classList],
           names: body.getAnimations().map(({ animationName }) => animationName),
           duration: body.getAnimations()[0]?.effect.getTiming().duration,
+          opacity: Number(getComputedStyle(body).opacity),
         });
       }
     };
@@ -120,6 +121,33 @@ test('API additions cast with the right variants and removals dismiss', async ({
   await expect(tv.locator(effects)).toHaveCount(0);
 });
 
+test('removal at 100 ms into a cast fades from the current opacity', async ({ page, context, request }) => {
+  const project = await seed(request, 'Dismiss during cast', () => {});
+  await openGm(page, project);
+  const tv = await openTV(context, 'full');
+  const now = Date.now();
+  await tv.clock.install({ time: now });
+  await tv.clock.pauseAt(now + 1000);
+  await watchPhases(tv);
+  await publish(request, project, page, (board) => {
+    board.effects = [{ ...area('strike'), spellId: 'lightning-bolt' }];
+  });
+  const before = await tv.locator('.fx.is-cast .fx-body').evaluate((body) => {
+    const [cast] = body.getAnimations();
+    cast.pause();
+    cast.currentTime = 100;
+    return Number(getComputedStyle(body).opacity);
+  });
+  expect(before).toBeGreaterThan(0.25);
+  expect(before).toBeLessThan(0.7);
+
+  await publish(request, project, page, (board) => { board.effects = []; });
+  await expectPhase(tv, ['is-dismiss'], 'fx-fade', 320);
+  const after = await tv.evaluate(() => window.spellPhases.find(({ classes }) => classes.includes('is-dismiss')).opacity);
+  expect(after).toBeGreaterThan(0);
+  expect(after).toBeLessThanOrEqual(before + 0.03);
+});
+
 test('instant casts fade on TV and stay spent and labelled on the GM view', async ({ page, context, request }) => {
   await setMotion(request, 'full');
   const project = await seed(request, 'Instant spell motion', (board) => {
@@ -141,6 +169,15 @@ test('instant casts fade on TV and stay spent and labelled on the GM view', asyn
   await expect(tv.locator('.fx:not(.is-spent) .fx-body')).toHaveCSS('opacity', '1');
   await expect(page.locator('.fx.is-spent .fx-body').last()).toHaveCSS('opacity', '0.35');
   await expect(page.locator('.spell-effect-label-name').filter({ hasText: 'Fireball' })).toHaveCount(3);
+  await tv.evaluate(() => { window.spellPhases = []; });
+  await publish(request, project, page, (board) => {
+    board.effects.find(({ id }) => id === 'pinned').pinned = false;
+  });
+  await expectPhase(tv, ['is-fading'], 'fx-fade', 320);
+  const fadingOpacity = await tv.evaluate(() => window.spellPhases.find(({ classes }) => classes.includes('is-fading')).opacity);
+  expect(fadingOpacity).toBeGreaterThan(0);
+  await expect(tv.locator('.fx.is-spent')).toHaveCount(3);
+  await expect(tv.locator('.fx.is-spent .fx-body').last()).toHaveCSS('opacity', '0');
   await expectPrivateTV(tv);
 });
 
@@ -174,7 +211,7 @@ test('low power works through the shared setting and a TV-only URL override', as
   await expectPhase(page, ['is-cast'], 'fx-fade-in', 200);
   await expectPhase(page, ['is-fading'], 'fx-spend', 320);
   await setMotion(request, 'full');
-  const tv = await openTV(context, 'low-power');
+  const tv = await openTV(context, 'Low-Power');
   await expect(tv.locator('.spell-effects-layer.low-power')).toBeAttached();
   expect(await animations(tv)).toEqual([]);
   const full = await openTV(context);

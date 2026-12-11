@@ -3,6 +3,7 @@ import { castFromWallOrigin, clipPolygonHalfPlane, polygonArea } from './originN
 import { lightBlockingWalls } from './lighting5e.js';
 import { areaSpec, cellsCovered, formatAreaSize, outline, toWorld } from './spellGeometry.js';
 import { spellById } from './spellLibrary.js';
+import { MAX_DRIFT_PX, spellLoop } from './spellMotion.js';
 import { wallHash, wallSignature } from './wallSignature.js';
 
 export { wallSignature as spellWallSignature } from './wallSignature.js';
@@ -155,7 +156,8 @@ export function effectGeometry(effect, board, tile, options = {}) {
       bottom = Math.max(bottom, py);
       extent = Math.max(extent, Math.hypot(...local.pts[i]));
     }
-    const padding = 2e-6 * tile;
+    const drift = ['drift', 'void-drift'].includes(spellLoop(spell)) ? MAX_DRIFT_PX * Math.hypot(1, .5) : 0;
+    const padding = 2e-6 * tile + drift;
     // Compensate for the caster's inscribed 112-ray circle.
     const radius = extent / Math.cos(Math.PI / 112) + padding;
     // Leave room for cell centres admitted by the coverage tolerance.

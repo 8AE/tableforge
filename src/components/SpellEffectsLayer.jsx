@@ -3,7 +3,7 @@ import { mapArtToneForSource } from '../lib/mapArtTone.js';
 import { boardPixelSize, normalizeGrid } from '../lib/board.js';
 import { effectGeometry, formatSpellEffectLabel } from '../lib/spellEffects.js';
 import { spellEntries, useSpellFrameMonitor } from '../hooks/useSpellMotion.js';
-import { LOOP_LIMIT, spellMotionFor } from '../lib/spellMotion.js';
+import { LOOP_LIMIT, MAX_DRIFT_PX, spellMotionFor } from '../lib/spellMotion.js';
 import { layoutSpellLabels } from '../lib/spellLabelLayout.js';
 import { toWorld } from '../lib/spellGeometry.js';
 
@@ -51,7 +51,7 @@ function EffectLoop({ loop, local, d, shape, hatchClip }) {
   const styles = {
     shockwave: { strokeWidth: 3 },
     'edge-shimmer': { stroke: '#fff', strokeWidth: 3.5, strokeDasharray: '1.5 9', strokeLinecap: 'round' },
-    drift: { opacity: .28, '--d': `${Math.max(4, Math.min(14, (local.r || 60) * .05)).toFixed(1)}px` },
+    drift: { opacity: .28, '--d': `${Math.max(4, Math.min(MAX_DRIFT_PX, (local.r || 60) * .05)).toFixed(1)}px` },
     'void-drift': { stroke: '#000', strokeWidth: 10, strokeOpacity: .35, '--d': '3px' },
     'edge-breathe': { strokeWidth: 8 },
     orbit: { stroke: '#fff', strokeOpacity: .85, strokeDasharray: '3 11' },
@@ -60,6 +60,29 @@ function EffectLoop({ loop, local, d, shape, hatchClip }) {
   const solid = ['seep', 'phase', 'breathe', 'glow', 'drift'].includes(loop);
   return <path d={d} className={`fx-anim${solid ? ' solid' : ''}${loop === 'slow-pulse' ? ' fx-pulse-fill' : ''}`}
     transform={loop === 'glow' ? 'scale(.72)' : undefined} style={styles[loop]} />;
+}
+
+// Snapshot before React changes the cast or fade class on the enclosing group.
+class EffectBody extends React.Component {
+  node = React.createRef();
+
+  getSnapshotBeforeUpdate(previous) {
+    if (this.props.phase === 'dismiss' && previous.phase !== 'dismiss') {
+      return getComputedStyle(this.node.current).opacity;
+    }
+    return null;
+  }
+
+  componentDidUpdate(previous, state, opacity) {
+    if (opacity !== null) this.node.current.style.setProperty('--fx-fade-from', opacity);
+    else if (previous.phase === 'dismiss' && this.props.phase !== 'dismiss') {
+      this.node.current.style.removeProperty('--fx-fade-from');
+    }
+  }
+
+  render() {
+    return <g ref={this.node} className="fx-body">{this.props.children}</g>;
+  }
 }
 
 export const SpellEffect = memo(function SpellEffect({
@@ -91,7 +114,7 @@ export const SpellEffect = memo(function SpellEffect({
       {clip && <clipPath id={clipId}><polygon points={clip.map((point) => point.join(',')).join(' ')} /></clipPath>}
       <g clipPath={clip ? `url(#${clipId})` : undefined}>
         <g transform={`translate(${effect.x * tile} ${effect.y * tile}) rotate(${effect.angle ?? 0})`}>
-          <g className="fx-body">
+          <EffectBody phase={phase}>
             {spec.ring ? (
               <>
                 {spec.enclosesInterior && <circle className="fx-enclosed" r={local.r} />}
@@ -110,7 +133,7 @@ export const SpellEffect = memo(function SpellEffect({
             )}
             {(['cone', 'line'].includes(spec.shape) || (spec.shape === 'cube' && spec.selfOrigin))
               && <circle className="fx-origin" r="4" />}
-          </g>
+          </EffectBody>
         </g>
       </g>
     </g>

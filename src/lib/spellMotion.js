@@ -3,16 +3,21 @@ import { spellAnimations } from './spellLibrary.js';
 export const DISMISS_MS = 320;
 export const HOLD_MS = 1500;
 export const LOOP_LIMIT = 8;
+export const MAX_DRIFT_PX = 14;
+
+export function spellLoop(spell) {
+  return spell.magicalDarkness ? 'void-drift' : spell.effect.animation || spellAnimations[spell.effect.family];
+}
 
 export function spellMotionFor(effect, spell, spec, radial, phase, mode, opaque = false) {
-  const { family, animation, render_mode: renderMode } = spell.effect;
+  const { family, render_mode: renderMode } = spell.effect;
   const occluder = spec.shape !== 'wall' && renderMode === 'occluder';
   const instant = spell.duration.kind === 'instant' && effect.pinned !== true;
   const variant = spec.shape === 'wall' ? 'cast-wall' : occluder ? 'cast-spread'
     : family === 'lightning' ? 'cast-strike' : ['cone', 'line'].includes(spec.shape) ? 'cast-sweep' : '';
   const castMs = mode === 'reduced' ? 150 : mode === 'low-power' ? 200
     : variant === 'cast-spread' ? 600 : variant === 'cast-strike' ? 300 : 420;
-  let loop = spell.magicalDarkness ? 'void-drift' : animation || spellAnimations[family];
+  let loop = spellLoop(spell);
   if (!radial && ['orbit', 'orbit-slow'].includes(loop)) loop = 'phase';
 
   const active = phase === 'cast' || phase === 'loop';
@@ -40,18 +45,30 @@ export function resolveSpellMotion(choice, { reduced, isGm, cores, downgraded })
 
 export function sampleFrame(previous, timestamp) {
   const gap = timestamp - previous?.timestamp;
-  const slowMs = gap > 24 && gap <= 250 ? previous.slowMs + gap : 0;
-  return { timestamp, slowMs, downgrade: slowMs >= 2000 };
+  if (!(gap > 0 && gap <= 250)) return { timestamp, frames: [timestamp], start: 0, downgrade: false };
+
+  // Keep the shortest full-frame window covering at least two seconds.
+  // Test the mean gap and compact the queue periodically for amortized O(1) work.
+  let { frames, start } = previous;
+  frames.push(timestamp);
+  while (timestamp - frames[start + 1] >= 2000) start++;
+  const elapsed = timestamp - frames[start];
+  const downgrade = elapsed >= 2000 && elapsed / (frames.length - start - 1) > 24;
+  if (start > 128 && start * 2 >= frames.length) {
+    frames = frames.slice(start);
+    start = 0;
+  }
+  return { timestamp, frames, start, downgrade };
 }
 
 export function spellPhaseAt(entry, now) {
   const { effect, geometry: { spell }, castEnd, dismissAt } = entry;
   if (dismissAt !== undefined) return ['dismiss', dismissAt + DISMISS_MS];
   const instant = spell.duration.kind === 'instant' && effect.pinned !== true;
-  if (castEnd === undefined) return [instant ? 'spent' : 'loop'];
   if (now < castEnd) return ['cast', castEnd];
   if (!instant) return ['loop'];
-  const fadeAt = castEnd + HOLD_MS;
+  const fadeAt = entry.fadeAt ?? (castEnd === undefined ? undefined : castEnd + HOLD_MS);
+  if (fadeAt === undefined) return ['spent'];
   if (now < fadeAt) return ['loop', fadeAt];
   if (now < fadeAt + DISMISS_MS) return ['fade', fadeAt + DISMISS_MS];
   return ['spent'];
@@ -68,9 +85,15 @@ export function syncSpellTimeline(previous, boardId, current, known, mode, now) 
   const old = new Map(active.map((entry) => [entry.effect.id, entry]));
   const entries = current.map((entry) => {
     const { effect, geometry: { spell, spec, local } } = entry;
-    const castEnd = previous.known.has(effect.id) ? old.get(effect.id)?.castEnd
+    const prior = old.get(effect.id);
+    const castEnd = previous.known.has(effect.id) ? prior?.castEnd
       : now + spellMotionFor(effect, spell, spec, local.radial, 'cast', mode).castMs;
-    return { ...entry, castEnd };
+    let fadeAt;
+    if (spell.duration.kind === 'instant' && effect.pinned !== true) {
+      fadeAt = prior?.fadeAt;
+      if (prior?.effect.pinned === true && (castEnd === undefined || now >= castEnd + HOLD_MS)) fadeAt = now;
+    }
+    return { ...entry, castEnd, fadeAt };
   });
   for (const entry of previous.entries) {
     // A visibility edit takes effect immediately on the TV.
