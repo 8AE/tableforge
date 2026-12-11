@@ -68,15 +68,20 @@ class EffectBody extends React.Component {
 
   getSnapshotBeforeUpdate(previous) {
     if (this.props.phase === 'dismiss' && previous.phase !== 'dismiss') {
-      return getComputedStyle(this.node.current).opacity;
+      const { opacity, transform } = getComputedStyle(this.node.current);
+      return { opacity, transform };
     }
     return null;
   }
 
-  componentDidUpdate(previous, state, opacity) {
-    if (opacity !== null) this.node.current.style.setProperty('--fx-fade-from', opacity);
-    else if (previous.phase === 'dismiss' && this.props.phase !== 'dismiss') {
-      this.node.current.style.removeProperty('--fx-fade-from');
+  componentDidUpdate(previous, state, snapshot) {
+    const { style } = this.node.current;
+    if (snapshot) {
+      style.setProperty('--fx-fade-from', snapshot.opacity);
+      style.setProperty('--fx-fade-from-transform', snapshot.transform);
+    } else if (previous.phase === 'dismiss' && this.props.phase !== 'dismiss') {
+      style.removeProperty('--fx-fade-from');
+      style.removeProperty('--fx-fade-from-transform');
     }
   }
 

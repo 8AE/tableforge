@@ -60,7 +60,7 @@ test('directional placement aims from the caster or the locked drag start', () =
   board.tokens = [{ id: 'm', x: 4, y: 5, size: 1 }];
   for (const [id, angle] of [['cone-of-cold', 45], ['lightning-bolt', 45], ['thunderwave', 90]]) {
     const { effect } = placementGeometryInput(settings(id, { casterId: 'm' }), board, point(8.5, 9.5));
-    assert.deepEqual([effect.x, effect.y, effect.angle], [5, 6, angle]);
+    assert.deepEqual([effect.x, effect.y, effect.angle], [id === 'thunderwave' ? 4.5 : 5, 6, angle]);
   }
   const start = { pointer: point(4.1, 5.2), origin: point(4, 5) };
   for (const spellId of ['lightning-bolt', 'wall-of-fire']) {
@@ -71,7 +71,7 @@ test('directional placement aims from the caster or the locked drag start', () =
   }
 });
 
-test('snap modifiers and keyboard rotation follow the selected mode', () => {
+test('pointer snap modifiers follow the selected mode', () => {
   const cone = spec('cone-of-cold');
   assert.equal(snapSpellAngle(32, cone, { snap: '15' }), 30);
   assert.equal(snapSpellAngle(32, cone, { snap: '15', altKey: true }), 32);
@@ -79,9 +79,6 @@ test('snap modifiers and keyboard rotation follow the selected mode', () => {
   assert.equal(snapSpellAngle(32, cone, { snap: 'free', shiftKey: true }), 30);
   assert.equal(snapSpellAngle(62, spec('thunderwave'), { snap: '15' }), 90);
   assert.equal(snapSpellAngle(62, spec('thunderwave'), { snap: '15', hex: true }), 60);
-  assert.equal(rotateSpellAngle(345, false, '15'), 30);
-  assert.equal(rotateSpellAngle(0, true, 'free'), 315);
-  assert.equal(rotateSpellAngle(0, true, '15'), 45);
 });
 
 test('a persisted midpoint hint matches ghost clipping and yields to a caster', () => {
@@ -166,4 +163,61 @@ test('independent size and width overrides survive effect normalization', () => 
   const { spec: area } = effectGeometry(saved, board, 42);
   assert.deepEqual([area.length_ft, area.width_ft], [35, 10]);
   assert.equal(normalizeSpellEffect({ ...saved, widthFt: -2 }).widthFt, undefined);
+});
+
+test('caster edge agrees with snapped facing throughout a full pointer sweep', () => {
+  const board = makeBoard();
+  board.tokens = [{ id: 'm', x: 8, y: 8, size: 1 }];
+  const thunderwave = settings('thunderwave', { casterId: 'm' });
+  const cone = settings('cone-of-cold', { casterId: 'm' });
+  const midpoints = [[9, 8.5], [8.5, 9], [8, 8.5], [8.5, 8]];
+  const coneOrigins = new Map();
+  for (let degrees = 0; degrees < 360; degrees++) {
+    const radians = degrees * Math.PI / 180;
+    const pointer = point(8.5 + 4 * Math.cos(radians), 8.5 + 4 * Math.sin(radians));
+    const { effect: cube } = placementGeometryInput(thunderwave, board, pointer);
+    assert.deepEqual([cube.x, cube.y], midpoints[cube.angle / 90], `Thunderwave at ${degrees}°`);
+    assert.equal(effectGeometry(cube, board, 42).cells.length, 9, `Thunderwave at ${degrees}°`);
+    const { effect } = placementGeometryInput(cone, board, pointer);
+    const origin = [effect.x, effect.y];
+    if (!coneOrigins.has(effect.angle)) coneOrigins.set(effect.angle, origin);
+    assert.deepEqual(origin, coneOrigins.get(effect.angle), `Cone of Cold at ${degrees}°`);
+  }
+  assert.equal(coneOrigins.size, 24);
+});
+
+test('keyboard rotation steps by grid and shape and reverses with Shift', () => {
+  const cone = spec('cone-of-cold');
+  const cube = spec('thunderwave');
+  assert.equal(rotateSpellAngle(345, false, cone, false), 30);
+  assert.equal(rotateSpellAngle(0, true, cone, false), 315);
+  assert.equal(rotateSpellAngle(0, false, cube, false), 90);
+  assert.equal(rotateSpellAngle(0, true, cube, false), 270);
+  assert.equal(rotateSpellAngle(0, false, cube, true), 45);
+  assert.equal(rotateSpellAngle(0, true, cube, true), 315);
+});
+
+test('explicit angles snap for square cubes and respect snap modes for other areas', () => {
+  const board = makeBoard();
+  board.tokens = [{ id: 'm', x: 8, y: 8, size: 1 }];
+  const pointer = point(9, 9);
+  for (const snap of ['15', 'free']) {
+    const placement = settings('thunderwave', { casterId: 'm', snap });
+    for (const [angle, expected] of [[44, 0], [46, 90], [-91, 270], [360, 0]]) {
+      const { effect } = placementGeometryInput(placement, board, pointer, { angle, altKey: true, shiftKey: true });
+      assert.equal(effect.angle, expected);
+      assert.equal(effectGeometry(effect, board, 42).cells.length, 9);
+    }
+    const cube = spec('thunderwave');
+    for (const [backwards, expected] of [[false, 90], [true, 270]]) {
+      const angle = rotateSpellAngle(0, backwards, cube, false);
+      const { effect } = placementGeometryInput(placement, board, pointer, { angle });
+      assert.equal(effect.angle, expected);
+      assert.equal(effectGeometry(effect, board, 42).cells.length, 9);
+    }
+    const cone = settings('cone-of-cold', { casterId: 'm', snap });
+    assert.equal(placementGeometryInput(cone, board, pointer, { angle: 32 }).effect.angle, snap === '15' ? 30 : 32);
+  }
+  const hex = makeBoard('Hex', GRID_HEX_50FT);
+  assert.equal(placementGeometryInput(settings('thunderwave'), hex, pointer, { angle: 46 }).effect.angle, 45);
 });

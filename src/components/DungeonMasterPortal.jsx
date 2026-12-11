@@ -927,8 +927,9 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
     }
   }, [selectedToken?.id, vehicleImageAdjustTokenId]);
 
-  useEffect(() => {
-    const onKeyDown = (event) => {
+  const keyboardHandler = useRef(null);
+  useLayoutEffect(() => {
+    keyboardHandler.current = (event) => {
       const mod = event.metaKey || event.ctrlKey;
       if (event.defaultPrevented) return;
       if (event.key === 'Escape') {
@@ -1030,6 +1031,9 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
         redo();
       }
     };
+  });
+
+  useEffect(() => {
     const updateModifiers = (event) => {
       if (!event || ['Alt', 'Shift'].includes(event.key)) {
         spellController.current?.modifiers(event || { altKey: false, shiftKey: false });
@@ -1037,7 +1041,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
     };
     const onPress = (event) => {
       if (isSpellShortcutTarget(event.target)) updateModifiers(event);
-      onKeyDown(event);
+      keyboardHandler.current(event);
     };
     const onBlur = () => updateModifiers();
     window.addEventListener('keydown', onPress);
@@ -1048,7 +1052,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
       window.removeEventListener('keyup', updateModifiers);
       window.removeEventListener('blur', onBlur);
     };
-  });
+  }, []);
 
   const assetDrop = useFileDrop(uploadProjectAssets, isUploadingAsset);
 

@@ -206,3 +206,11 @@ test('unpinning an instant after its hold fades it on the existing timeline', ()
   const unpinnedLoaded = syncSpellTimeline(loaded, 'other', [unpinned], known, 'full', 3000);
   assert.deepEqual(spellPhaseAt(unpinnedLoaded.entries[0], 3000), ['fade', 3320]);
 });
+
+test('brief clusters of slow frames do not cause a session downgrade', () => {
+  const fast = Array(150).fill(1000 / 60);
+  for (const [count, gap] of [[3, 240], [10, 100], [20, 50], [30, 40]]) {
+    assert.ok(frameSamples([...fast, ...Array(count).fill(gap), ...fast]).every((value) => !value),
+      `${count} frames at ${gap} ms`);
+  }
+});

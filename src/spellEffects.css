@@ -228,7 +228,10 @@ path.fx-anim, .fx-anim path, .fx-anim line, .fx-origin { vector-effect: non-scal
   to { opacity: 0; }
 }
 
-.fx.is-dismiss .fx-body { animation: fx-fade var(--fx-dismiss) var(--fx-ease-out) both; }
+.fx.is-dismiss .fx-body {
+  transform: var(--fx-fade-from-transform, none);
+  animation: fx-fade var(--fx-dismiss) var(--fx-ease-out) both;
+}
 .fx.is-fading .fx-body { animation: fx-fade var(--fx-dismiss) var(--fx-ease-in) both; }
 .fx.is-spent .fx-body { opacity: .35; }
 .fx.is-spent[aria-hidden="true"] .fx-body { opacity: 0; }
@@ -426,6 +429,14 @@ path.fx-anim, .fx-anim path, .fx-anim line, .fx-origin { vector-effect: non-scal
 
 .spell-square-count { padding: 6px 10px; font-size: 12px; white-space: nowrap; }
 .spell-square-count:empty { display: none; }
+.spell-square-count-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .spell-placement-instruction { color: var(--ink3); margin-inline-start: 8px; font-size: 12px; }
 
 .spell-placement-heading { display: flex; gap: 12px; align-items: center; }

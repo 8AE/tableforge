@@ -45,20 +45,25 @@ export function resolveSpellMotion(choice, { reduced, isGm, cores, downgraded })
 
 export function sampleFrame(previous, timestamp) {
   const gap = timestamp - previous?.timestamp;
-  if (!(gap > 0 && gap <= 250)) return { timestamp, frames: [timestamp], start: 0, downgrade: false };
+  if (!(gap > 0 && gap <= 250)) return { timestamp, frames: [timestamp], start: 0, slowGaps: 0, downgrade: false };
 
   // Keep the shortest full-frame window covering at least two seconds.
-  // Test the mean gap and compact the queue periodically for amortized O(1) work.
-  let { frames, start } = previous;
+  // Track the mean and the number of slow gaps in amortized O(1) time.
+  let { frames, start, slowGaps } = previous;
   frames.push(timestamp);
-  while (timestamp - frames[start + 1] >= 2000) start++;
+  if (gap > 24) slowGaps++;
+  while (timestamp - frames[start + 1] >= 2000) {
+    if (frames[start + 1] - frames[start] > 24) slowGaps--;
+    start++;
+  }
   const elapsed = timestamp - frames[start];
-  const downgrade = elapsed >= 2000 && elapsed / (frames.length - start - 1) > 24;
+  const gaps = frames.length - start - 1;
+  const downgrade = elapsed >= 2000 && elapsed / gaps > 24 && slowGaps > gaps / 2;
   if (start > 128 && start * 2 >= frames.length) {
     frames = frames.slice(start);
     start = 0;
   }
-  return { timestamp, frames, start, downgrade };
+  return { timestamp, frames, start, slowGaps, downgrade };
 }
 
 export function spellPhaseAt(entry, now) {

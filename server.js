@@ -13,6 +13,7 @@ import { makeProject, normalizeBoard, normalizeLibraryToken } from './src/lib/bo
 import { makeFiveEToolsMapBoard, normalizeFiveEToolsBaseUrl } from './src/lib/fiveETools.js';
 import { ImportError } from './src/lib/importErrors.js';
 import { mergeSettings, normalizeSettings } from './src/lib/settings.js';
+import { normalizeProjectSpells } from './server/projectSpells.js';
 import { createPlayerPresence, playerLocationsHeader } from './server/playerPresence.js';
 import { detectImageFormat, fetchRemoteJson, fetchRemoteImage, remoteErrorBody } from './server/remoteContent.js';
 
@@ -384,6 +385,7 @@ async function writeProjectUnqueued(project) {
   const existing = hasAssets && lastProjectWriteMs.has(project.id) ? null : await readProject(project.id);
   const nextProject = {
     ...project,
+    state: normalizeProjectSpells(project.state),
     updatedAt: nextProjectUpdatedAt(project.id),
     assets: hasAssets ? project.assets : existing?.assets || [],
   };
@@ -501,7 +503,7 @@ async function projectExists(projectId) {
 }
 
 function validateProjectSchema(project) {
-  return Boolean(
+  const valid = Boolean(
     project
     && typeof project === 'object'
     && isProjectId(project.id)
@@ -511,6 +513,8 @@ function validateProjectSchema(project) {
     && typeof project.state === 'object'
     && Array.isArray(project.state.boards)
   );
+  if (valid) project.state = normalizeProjectSpells(project.state);
+  return valid;
 }
 
 function validateArchiveEntryPath(entryName, targetDirectory) {

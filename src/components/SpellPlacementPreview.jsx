@@ -1,5 +1,6 @@
 import React, { useCallback, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { isHexBoard } from '../lib/board.js';
 import { areaSpec } from '../lib/spellGeometry.js';
 import { effectGeometry, formatSpellEffectLabel, spellSideHint } from '../lib/spellEffects.js';
 import { spellById } from '../lib/spellLibrary.js';
@@ -54,7 +55,7 @@ export function SpellPlacementPreview({
     setPreview((previous) => ({
       effect: previous?.geometry === geometry ? previous.effect : effect, geometry, pointer: labelPoint,
     }));
-    onReadout(geometry.cells.length, effect.angle);
+    onReadout(geometry.cells.length, effect.angle, labelPoint);
   }, [board, draft, getPointer, onReadout, tile]);
   const schedule = () => {
     if (frame.current) return;
@@ -138,7 +139,7 @@ export function SpellPlacementPreview({
         };
       } else if (action === 'rotate') {
         const angle = draft()?.effect.angle ?? 0;
-        keyboardAngle.current = rotateSpellAngle(angle, event.shiftKey, placement.snap);
+        keyboardAngle.current = rotateSpellAngle(angle, event.shiftKey, spec, isHexBoard(board));
       } else if (action === 'place') {
         place();
         return;

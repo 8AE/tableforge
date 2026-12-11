@@ -121,11 +121,12 @@ test('caster-edge aim, momentary snap overrides and Thunderwave', async ({ page,
 
   await pick(page, 'Thunderwave', 'Thunderwave 15 ft cube');
   await page.mouse.move(...await boardPoint(page, 9.5, 9.7));
-  await expect(preview(page)).toHaveAttribute('data-x', '5');
+  await expect(preview(page)).toHaveAttribute('data-x', '4.5');
   await expect(preview(page)).toHaveAttribute('data-y', '5');
   await expect(preview(page)).toHaveAttribute('data-angle', '90');
+  await expect(count(page)).toHaveText('9 squares');
   await page.mouse.click(...await boardPoint(page, 9.5, 9.7));
-  await expect.poll(() => storedEffects(request, project)).toMatchObject([{ spellId: 'thunderwave', x: 5, y: 5, angle: 90, casterId: 'Brom' }]);
+  await expect.poll(() => storedEffects(request, project)).toMatchObject([{ spellId: 'thunderwave', x: 4.5, y: 5, angle: 90, casterId: 'Brom' }]);
 });
 
 test('drag a casterless Lightning Bolt and a straight Wall of Fire', async ({ page, request }) => {

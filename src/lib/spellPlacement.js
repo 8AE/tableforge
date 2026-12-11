@@ -34,14 +34,17 @@ export function casterEdge(center, { width, height }, angle) {
 
 export const wrapAngle = (angle) => ((angle % 360) + 360) % 360;
 
+const cubeSnapsToRightAngles = (spec, hex) => spec.shape === 'cube' && !hex;
+
 export function snapSpellAngle(angle, spec, { snap, altKey, shiftKey, hex }) {
   const step = snap === 'free' ? (shiftKey ? 15 : 0)
-    : (altKey ? 0 : spec.shape === 'cube' && !hex ? 90 : 15);
+    : (altKey ? 0 : cubeSnapsToRightAngles(spec, hex) ? 90 : 15);
   return wrapAngle(step ? Math.round(angle / step) * step : angle);
 }
 
-export function rotateSpellAngle(angle, backwards, snap) {
-  return wrapAngle(angle + (backwards && snap === 'free' ? -45 : 45));
+export function rotateSpellAngle(angle, backwards, spec, hex) {
+  const step = cubeSnapsToRightAngles(spec, hex) ? 90 : 45;
+  return wrapAngle(angle + (backwards ? -step : step));
 }
 
 export function snapSpellOrigin(spec, point, { caster, board, angle = 0 } = {}) {
@@ -68,8 +71,9 @@ export function placementGeometryInput(placement, board, pointer, { start, angle
   const canAim = origin && (moved.x !== pointer.x || moved.y !== pointer.y)
     && (origin.x !== pointer.x || origin.y !== pointer.y);
   const aim = canAim ? Math.atan2(pointer.y - origin.y, pointer.x - origin.x) * 180 / Math.PI : 0;
-  const facing = angle ?? snapSpellAngle(aim, spec, { snap, altKey, shiftKey, hex });
-  const snapped = start?.origin ?? snapSpellOrigin(spec, pointer, { caster, board, angle: angle ?? aim });
+  const facing = snapSpellAngle(angle ?? aim, spec, angle != null && cubeSnapsToRightAngles(spec, hex)
+    ? { snap: '15', hex } : { snap, altKey, shiftKey, hex });
+  const snapped = start?.origin ?? snapSpellOrigin(spec, pointer, { caster, board, angle: facing });
   if (!snapped) return null;
   return {
     effect: {

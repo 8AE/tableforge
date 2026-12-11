@@ -102,22 +102,32 @@ export function createSpellReadout() {
   const listeners = new Set();
   return {
     getSnapshot: () => snapshot,
+    getAngle: () => snapshot.angle,
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    update(count, angle) {
-      if (snapshot.count === count && snapshot.angle === angle) return;
-      snapshot = { count, angle };
+    update(count, angle, pointer) {
+      if (snapshot.count === count && snapshot.angle === angle
+        && snapshot.pointer?.x === pointer?.x && snapshot.pointer?.y === pointer?.y) return;
+      snapshot = { count, angle, pointer };
       for (const listener of listeners) listener();
     },
   };
 }
 
+const squareCountText = (count) => count === null ? '' : `${count} ${count === 1 ? 'square' : 'squares'}`;
+
 export function SpellPlacementTray({ placement, hex, readout, onCancel }) {
   const { spell, label, colors } = details(placement);
   const Icon = familyIcons[spell.effect.family] ?? WandSparkles;
-  const { count } = useSyncExternalStore(readout.subscribe, readout.getSnapshot);
+  const { count, angle, pointer } = useSyncExternalStore(readout.subscribe, readout.getSnapshot);
+  const [announcedCount, setAnnouncedCount] = useState(null);
+  useEffect(() => {
+    if (hex) return;
+    const timer = setTimeout(() => setAnnouncedCount(count), 250);
+    return () => clearTimeout(timer);
+  }, [hex, count, angle, pointer?.x, pointer?.y]);
   return (
     <div className="spell-placement-tray">
       <div className="spell-placement-pill" style={colors}>
@@ -126,9 +136,10 @@ export function SpellPlacementTray({ placement, hex, readout, onCancel }) {
         <span className="spell-placement-instruction">Click to place · drag to rotate · Esc</span>
         <button type="button" className="btn btn-icon btn-sm" aria-label="Cancel spell placement" onClick={onCancel}><X size={15} /></button>
       </div>
-      {!hex && <span className="spell-square-count" aria-live="polite" aria-atomic="true">
-        {count !== null && `${count} ${count === 1 ? 'square' : 'squares'}`}
-      </span>}
+      {!hex && <>
+        <span className="spell-square-count" aria-hidden="true">{squareCountText(count)}</span>
+        <span className="spell-square-count-announcement" role="status">{squareCountText(announcedCount)}</span>
+      </>}
     </div>
   );
 }
@@ -152,7 +163,7 @@ function Measurement({ label, value, unit, onChange }) {
 }
 
 function AimAngle({ readout, onChange }) {
-  const { angle } = useSyncExternalStore(readout.subscribe, readout.getSnapshot);
+  const angle = useSyncExternalStore(readout.subscribe, readout.getAngle);
   return <Measurement label="Angle" value={Number(angle.toFixed(1))} unit="°" onChange={onChange} />;
 }
 
