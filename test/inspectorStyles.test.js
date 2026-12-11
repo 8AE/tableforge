@@ -15,3 +15,23 @@ test('inspector, list and tag styles use the shared theme tokens', () => {
     assert.match(value.trim(), /^(?:var\(--[\w-]+\)|transparent|currentColor)$/);
   }
 });
+
+test('the spell list has no scroll container and its footer is outside the inspector scroll area', () => {
+  const spells = read('../src/spellEffects.css');
+  const portal = read('../src/components/DungeonMasterPortal.jsx');
+  assert.match(css, /\.inspector-scroll\s*\{[^}]*overflow-y:\s*auto/);
+  for (const [, rules] of spells.matchAll(/[^{}]*\.spell-inspector-list[^{}]*\{([^}]*)\}/g)) {
+    assert.doesNotMatch(rules, /(?:overflow|overflow-y):\s*(?:auto|scroll)|max-height:/);
+  }
+  assert.match(portal, /<div className="inspector-scroll">[\s\S]+<\/div>\s*\{activeSidebarTab[^\n]+\(\s*<SpellInspectorFooter/);
+});
+
+test('ended spell notices use a persistent live region and share the update card styling', () => {
+  const notices = read('../src/components/EndedSpellNotices.jsx');
+  const styles = read('../src/styles.css');
+  assert.doesNotMatch(notices, /return null|role="status"/);
+  assert.match(notices, /className="spell-notice-region" aria-live="polite"/);
+  assert.match(notices, /className="spell-notice-card"/);
+  assert.doesNotMatch(notices, /\bupdate-(?:region|stack|toast|notice)\b/);
+  assert.match(styles, /\.spell-notice-card,\s*\.update-notice\s*\{[^}]*pointer-events:\s*auto/);
+});

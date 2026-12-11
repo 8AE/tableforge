@@ -46,10 +46,10 @@ function packageName(specifier) {
   return specifier.startsWith('@') ? parts.slice(0, 2).join('/') : parts[0];
 }
 
-function runtimeImports() {
+function runtimeImports(entries = entryPoints) {
   const files = new Set();
   const packages = new Map();
-  const queue = entryPoints.map((file) => path.join(root, file));
+  const queue = entries.map((file) => path.join(root, file));
   while (queue.length) {
     const file = queue.pop();
     if (files.has(file)) continue;
@@ -79,4 +79,15 @@ test('every package the desktop app and its server import ships in the packaged 
     return [];
   });
   assert.deepEqual(problems, []);
+});
+
+test('the server import graph is compatible with Electron 28’s Node loader', () => {
+  const { files } = runtimeImports(['server.js']);
+  assert.ok(files.includes('server/projectSpells.js'));
+  assert.ok(files.includes('server/spellCatalog.js'));
+  for (const file of files) {
+    assert.notEqual(file, 'src/lib/spellLibrary.js');
+    assert.doesNotMatch(fs.readFileSync(path.join(root, file), 'utf8'), /\bwith\s*\{\s*type\s*:\s*['"]json['"]/, file);
+  }
+  assert.ok(isPackaged('src/data/spells.json', packagedFilePatterns()), 'The server reads the spell catalog through fs');
 });

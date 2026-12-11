@@ -22,7 +22,7 @@ export async function seed(request, name, configure) {
     grid: { ...board.grid, visibleToDm: false, visibleToPlayers: false },
     background: { ...board.background, src: flatArt('#FFFFFF'), opacity: 1, fitToBoard: true },
   });
-  configure(board);
+  configure(board, project);
   expect((await request.post('/api/projects', { data: project })).status()).toBe(201);
   expect((await request.post(`/api/projects/${project.id}/open`)).ok()).toBe(true);
   return project;

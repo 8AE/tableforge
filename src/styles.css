@@ -1744,6 +1744,23 @@ details:not([open]) > .project-sidebar-menu { display: none; }
   pointer-events: none;       /* the empty region never blocks clicks */
 }
 
+.spell-notice-region {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  width: min(380px, 100%);
+  display: grid;
+  gap: 8px;
+}
+.spell-notice-region .update-content {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.spell-notice-region .update-actions { margin-top: 0; flex-shrink: 0; }
+
+.spell-notice-card,
 .update-notice {
   pointer-events: auto;
   display: flex;
@@ -1780,7 +1797,7 @@ details:not([open]) > .project-sidebar-menu { display: none; }
 .update-content .update-meta { color: var(--ink); font-variant-numeric: tabular-nums; }
 .update-content .update-note { color: var(--ink3); }
 .update-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.update-notice .update-close { flex: none; margin: -4px -4px 0 0; color: var(--ink3); }
+:is(.update-notice, .spell-notice-card) .update-close { flex: none; margin: -4px -4px 0 0; color: var(--ink3); }
 
 .update-progress { height: 8px; margin: 8px 0; overflow: hidden; border-radius: var(--r-pill); background: var(--sunken); }
 .update-progress span { display: block; height: 100%; border-radius: inherit; background: var(--focus); transition: width 0.2s ease; }
@@ -1797,6 +1814,7 @@ details:not([open]) > .project-sidebar-menu { display: none; }
   .update-chip { left: 12px; bottom: 12px; }
 }
 @media (prefers-reduced-motion: reduce) {
+  .spell-notice-card,
   .update-notice { animation: none; }
   .update-spin { animation: none; }
 }

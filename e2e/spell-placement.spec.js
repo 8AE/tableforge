@@ -91,6 +91,58 @@ test('search, preview, cancel, place, sync and undo a Fireball', async ({ page, 
   await expect(searchBox(page)).toBeFocused();
 });
 
+test('square count is announced after pointer idle and only when the text changes', async ({ page, request }) => {
+  const project = await seed(request, 'Settle spell square count', () => {});
+  await openGm(page, project);
+  const now = Date.now();
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(now + 1000);
+  await page.keyboard.press('Shift+e');
+  await searchBox(page).fill('Fireball');
+  await searchBox(page).press('Enter');
+  const status = page.locator('.spell-placement-tray').getByRole('status');
+  await expect(status).toHaveText('');
+
+  const move = async (x, y = 6) => {
+    await page.mouse.move(...await boardPoint(page, x, y));
+    await page.clock.runFor(32); // Flush the preview's pointer animation frame.
+    await expect(preview(page)).toHaveAttribute('data-x', String(x));
+  };
+  for (const x of [8, 9, 10]) {
+    await move(x);
+    await expect(count(page)).toHaveText('52 squares');
+    await page.clock.runFor(200);
+    await expect(status).toHaveText('');
+  }
+  await page.clock.runFor(50);
+  await expect(status).toHaveText('52 squares');
+
+  await status.evaluate((node) => {
+    window.squareCountMutations = [];
+    new MutationObserver((records) => {
+      window.squareCountMutations.push(...records.map(() => node.textContent));
+    }).observe(node, { subtree: true, childList: true, characterData: true });
+  });
+  const mutations = () => page.evaluate(() => window.squareCountMutations);
+  for (const x of [9, 8]) {
+    await move(x);
+    await page.clock.runFor(300);
+    await expect(status).toHaveText('52 squares');
+  }
+  expect(await mutations()).toEqual([]);
+
+  await move(2, 2);
+  const nextText = await count(page).textContent();
+  expect(nextText).toMatch(/^\d+ squares$/);
+  expect(nextText).not.toBe('52 squares');
+  await page.clock.runFor(200);
+  await expect(status).toHaveText('52 squares');
+  expect(await mutations()).toEqual([]);
+  await page.clock.runFor(50);
+  await expect(status).toHaveText(nextText);
+  expect(await mutations()).toEqual([nextText]);
+});
+
 test('caster-edge aim, momentary snap overrides and Thunderwave', async ({ page, request }) => {
   const project = await seed(request, 'Aim from a caster', (board) => {
     board.tokens = [token('Brom', 4, 4)];

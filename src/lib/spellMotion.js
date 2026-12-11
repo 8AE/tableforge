@@ -1,3 +1,4 @@
+import { spellEnded } from './spellState.js';
 import { spellAnimations } from './spellLibrary.js';
 
 export const DISMISS_MS = 320;
@@ -27,7 +28,7 @@ export function spellMotionFor(effect, spell, spec, radial, phase, mode, opaque 
     phase === 'preview' && 'is-preview',
     !opaque && phase === 'cast' && 'is-cast',
     !opaque && phase === 'cast' && variant,
-    !opaque && phase === 'dismiss' && 'is-dismiss',
+    phase === 'dismiss' && 'is-dismiss',
     !opaque && phase === 'fade' && 'is-fading',
     !opaque && phase === 'spent' && 'is-spent',
     instant && !opaque && 'is-instant',
@@ -70,6 +71,7 @@ export function spellPhaseAt(entry, now) {
   const { effect, geometry: { spell }, castEnd, dismissAt } = entry;
   if (dismissAt !== undefined) return ['dismiss', dismissAt + DISMISS_MS];
   const instant = spell.duration.kind === 'instant' && effect.pinned !== true;
+  if (spellEnded(effect, spell)) return ['spent'];
   if (now < castEnd) return ['cast', castEnd];
   if (!instant) return ['loop'];
   const fadeAt = entry.fadeAt ?? (castEnd === undefined ? undefined : castEnd + HOLD_MS);
@@ -79,13 +81,17 @@ export function spellPhaseAt(entry, now) {
   return ['spent'];
 }
 
-export function syncSpellTimeline(previous, boardId, current, known, mode, now) {
+export function syncSpellTimeline(previous, boardId, current, known, mode, now, ending = new Set()) {
   if (boardId !== previous.boardId) return { boardId, entries: current, known, now };
   const active = previous.entries.filter(({ dismissAt }) => dismissAt === undefined);
-  if (active.length === current.length && known.size === previous.known.size
+  if (active.length === current.length
+    && previous.entries.every(({ effect, dismissAt }) => dismissAt === undefined || !known.has(effect.id) || ending.has(effect.id))
+    && known.size === previous.known.size
     && [...known].every((id) => previous.known.has(id))
     && current.every(({ effect, geometry }, i) => geometry === active[i].geometry
-      && effect.id === active[i].effect.id && effect.pinned === active[i].effect.pinned)) return previous;
+      && effect.id === active[i].effect.id && effect.pinned === active[i].effect.pinned
+      && effect.family === active[i].effect.family && effect.roundsLeft === active[i].effect.roundsLeft
+      && effect.visibleToPlayers === active[i].effect.visibleToPlayers)) return previous;
 
   const old = new Map(active.map((entry) => [entry.effect.id, entry]));
   const entries = current.map((entry) => {
@@ -100,9 +106,12 @@ export function syncSpellTimeline(previous, boardId, current, known, mode, now) 
     }
     return { ...entry, castEnd, fadeAt };
   });
+  const activeIds = new Set(entries.map(({ effect }) => effect.id));
   for (const entry of previous.entries) {
-    // A visibility edit takes effect immediately on the TV.
-    if (known.has(entry.effect.id) || (entry.dismissAt !== undefined && entry.dismissAt + DISMISS_MS <= now)) continue;
+    const { id } = entry.effect;
+    // Visibility edits drop the snapshot, while ended effects can finish their exit.
+    if (activeIds.has(id) || (known.has(id) && !ending.has(id))
+      || (entry.dismissAt !== undefined && entry.dismissAt + DISMISS_MS <= now)) continue;
     const wasSpent = entry.wasSpent ?? (spellPhaseAt(entry, now)[0] === 'spent');
     entries.push({ ...entry, wasSpent, dismissAt: entry.dismissAt ?? now });
   }

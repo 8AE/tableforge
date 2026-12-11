@@ -533,6 +533,8 @@ test('create, map imports, and board delete return project lists with the saved 
     form.append('board', JSON.stringify({
       name: `Imported ${source}`, rows: 8, columns: 8, importMetadata: { source },
       lighting: { walls: [], lights: [] }, doors: [],
+      spellTemplates: { metric: 'bogus', rule: 7 },
+      effects: [{ id: 'fireball', spellId: 'fireball', x: 2, y: 2, sideHint: { x: 2 } }],
     }));
     const imported = await fetch(`${host}/api/${source}/import`, { method: 'POST', body: form });
     const body = await imported.json();
@@ -547,6 +549,10 @@ test('create, map imports, and board delete return project lists with the saved 
     const board = updated.state.boards.find(({ id }) => id === body.importedBoardId);
     assert.equal(board.importMetadata.source, source);
     assert.ok(body.assets.some((asset) => asset.path === board.background.src));
+    const storedBoard = (await projects()).find(({ id }) => id === project.id).state.boards.find(({ id }) => id === board.id);
+    assert.deepEqual(storedBoard.spellTemplates, { metric: 'euclid', rule: 'center' });
+    assert.equal(storedBoard.effects.length, 1);
+    assert.equal(Object.hasOwn(storedBoard.effects[0], 'sideHint'), false);
 
     const deleted = await request(`${route}/boards/${board.id}`, 'DELETE');
     assert.equal(deleted.status, 200);

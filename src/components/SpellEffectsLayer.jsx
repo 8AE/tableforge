@@ -1,9 +1,11 @@
+import { EyeOff } from 'lucide-react';
+import { spellFamily } from '../lib/spellState.js';
 import React, { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { mapArtToneForSource } from '../lib/mapArtTone.js';
 import { boardPixelSize, normalizeGrid } from '../lib/board.js';
 import { effectGeometry, formatSpellEffectLabel } from '../lib/spellEffects.js';
 import { spellEntries, useSpellFrameMonitor } from '../hooks/useSpellMotion.js';
-import { LOOP_LIMIT, MAX_DRIFT_PX, spellMotionFor } from '../lib/spellMotion.js';
+import { LOOP_LIMIT, MAX_DRIFT_PX, spellMotionFor, spellPhaseAt } from '../lib/spellMotion.js';
 import { layoutSpellLabels } from '../lib/spellLabelLayout.js';
 import { toWorld } from '../lib/spellGeometry.js';
 
@@ -63,7 +65,7 @@ function EffectLoop({ loop, local, d, shape, hatchClip }) {
 }
 
 // Snapshot before React changes the cast or fade class on the enclosing group.
-class EffectBody extends React.Component {
+export class EffectBody extends React.Component {
   node = React.createRef();
 
   getSnapshotBeforeUpdate(previous) {
@@ -109,13 +111,13 @@ export const SpellEffect = memo(function SpellEffect({
     ...classes, wasSpent && 'is-spent', frozen && 'is-frozen', paused && 'is-paused',
   ].filter(Boolean).join(' ');
   const accessible = isGm && !preview ? {
-    role: 'img', 'aria-label': formatSpellEffectLabel(spell, spec).ariaLabel,
+    role: 'img', 'aria-label': formatSpellEffectLabel(spell, spec, effect).ariaLabel,
   } : { 'aria-hidden': true };
   const showLoop = loop && !frozen;
   const pulse = showLoop && loop === 'slow-pulse';
 
   return (
-    <g className={className} style={opaque ? undefined : familyColors(family)} {...accessible}>
+    <g className={className} style={opaque ? undefined : familyColors(spellFamily(effect, spell))} {...accessible}>
       {clip && <clipPath id={clipId}><polygon points={clip.map((point) => point.join(',')).join(' ')} /></clipPath>}
       <g clipPath={clip ? `url(#${clipId})` : undefined}>
         <g transform={`translate(${geometry.origin.x} ${geometry.origin.y}) rotate(${effect.angle ?? 0})`}>
@@ -235,7 +237,7 @@ export const SpellEffectsLayer = memo(function SpellEffectsLayer({
   const entries = useMemo(() => {
     const list = snapshots.map((entry) => {
       const { effect, geometry: { spell, spec, local } } = entry;
-      const phase = entry.phase ?? (spell.duration.kind === 'instant' && !effect.pinned ? 'spent' : 'loop');
+      const phase = entry.phase ?? spellPhaseAt(entry, 0)[0];
       return { ...entry, phase, motion: spellMotionFor(effect, spell, spec, local.radial, phase, mode, opaque) };
     });
     const enabled = new Set(list.filter(({ motion }) => motion.loop).slice(-LOOP_LIMIT));
@@ -280,14 +282,15 @@ export const SpellEffectLabels = memo(function SpellEffectLabels({ board, tile, 
     const geometry = effectGeometry(effect, board, tile);
     if (!geometry) return [];
     const { spell, spec, outline } = geometry;
-    const { name, size } = formatSpellEffectLabel(spell, spec);
+    const label = formatSpellEffectLabel(spell, spec, effect);
     const { x, y } = geometry.origin;
     const directional = ['line', 'cone'].includes(spec.shape) || spec.selfOrigin || (spec.shape === 'wall' && !spec.ring);
-    const radians = (effect.angle % 360) * Math.PI / 180;
+    const angle = effect.angle ?? 0;
+    const radians = (angle % 360) * Math.PI / 180;
     const reach = Math.max(...outline.map(([px, py]) => (px - x) * Math.cos(radians) + (py - y) * Math.sin(radians)));
     const offset = directional ? Math.min(reach / 2, tile * 3) : 0;
-    const [[left, top]] = toWorld([[offset, 0]], x, y, effect.angle);
-    return [{ id: `${effect.id}:${index}`, left, top, name, size, family: spell.effect.family }];
+    const [[left, top]] = toWorld([[offset, 0]], x, y, angle);
+    return [{ id: `${effect.id}:${index}`, left, top, ...label }];
   }), [board, tile]);
 
   useLayoutEffect(() => {
@@ -311,7 +314,7 @@ export const SpellEffectLabels = memo(function SpellEffectLabels({ board, tile, 
             x2={position.x2 / scale} y2={position.y2 / scale} />;
         })}
       </svg>
-      {labels.map(({ id, left, top, name, size, family }) => {
+      {labels.map(({ id, left, top, name, size, family, hidden, ended }) => {
         const position = layout?.get(id);
         return (
           <div className="spell-effect-label" key={id} style={{
@@ -322,6 +325,8 @@ export const SpellEffectLabels = memo(function SpellEffectLabels({ board, tile, 
           }}>
             <span className="spell-effect-label-name">{name}</span>
             <span className="spell-effect-label-size">{size}</span>
+            {ended && <span className="spell-inspector-chip">Ended</span>}
+            {hidden && <EyeOff size={13} />}
           </div>
         );
       })}

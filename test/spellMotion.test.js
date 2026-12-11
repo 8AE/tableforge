@@ -38,7 +38,7 @@ test('cast classes and timings follow shape and family precedence', () => {
   }
 });
 
-test('phase and mode suppress loops and keep opaque occluders static', () => {
+test('phase and mode suppress loops and allow opaque occluders to dismiss', () => {
   const circle = { shape: 'sphere' };
   const fireball = (phase, mode, effect = {}) => spellMotionFor(effect, spellById('fireball'), circle, true, phase, mode);
   assert.deepEqual(fireball('preview', 'full').classes, ['is-preview', 'is-instant']);
@@ -55,7 +55,7 @@ test('phase and mode suppress loops and keep opaque occluders static', () => {
   assert.equal(fog('loop', 'reduced', false).loop, null);
   assert.equal(fog('cast', 'full', false).loop, 'drift');
   for (const phase of ['cast', 'loop', 'dismiss', 'fade', 'spent']) {
-    assert.deepEqual(fog(phase, 'full', true).classes, []);
+    assert.deepEqual(fog(phase, 'full', true).classes, phase === 'dismiss' ? ['is-dismiss'] : []);
   }
 });
 
@@ -213,4 +213,38 @@ test('brief clusters of slow frames do not cause a session downgrade', () => {
     assert.ok(frameSamples([...fast, ...Array(count).fill(gap), ...fast]).every((value) => !value),
       `${count} frames at ${gap} ms`);
   }
+});
+
+test('timeline refreshes inspector display fields while retaining geometry and cast timing', () => {
+  const spell = spellById('magic-circle');
+  const geometry = { spell, spec: spell.area, local: { radial: true } };
+  const effect = { id: 'circle', spellId: spell.id, visibleToPlayers: true };
+  const known = new Set([effect.id]);
+  const previous = { boardId: 'board', entries: [{ effect, geometry, castEnd: 500 }], known, now: 0 };
+  for (const patch of [{ family: 'cold' }, { visibleToPlayers: false }, { roundsLeft: 0 }]) {
+    const changed = { ...effect, ...patch };
+    const next = syncSpellTimeline(previous, 'board', [{ effect: changed, geometry }], known, 'full', 30);
+    assert.equal(next.entries[0].effect, changed);
+    assert.equal(next.entries[0].geometry, geometry);
+    assert.equal(next.entries[0].castEnd, 500);
+  }
+});
+
+test('TV expiration dismisses its last active snapshot once and reactivating cancels the fade', () => {
+  const effect = { id: 'darkness', roundsLeft: 1 };
+  const geometry = { spell: spellById('darkness'), spec: { shape: 'sphere' }, local: { radial: true } };
+  const entry = { effect, geometry };
+  const known = new Set([effect.id]);
+  const initial = { boardId: 'board', entries: [entry], known, now: 0 };
+  const ended = syncSpellTimeline(initial, 'board', [], known, 'full', 50, known);
+  assert.equal(ended.entries.length, 1);
+  assert.equal(ended.entries[0].effect.roundsLeft, 1);
+  assert.deepEqual(spellPhaseAt(ended.entries[0], 50), ['dismiss', 370]);
+  const stillEnding = syncSpellTimeline(ended, 'board', [], known, 'full', 100, known);
+  assert.deepEqual(spellPhaseAt(stillEnding.entries[0], 100), ['dismiss', 370]);
+  assert.deepEqual(spellPhaseAt(stillEnding.entries[0], 370), ['dismiss', 370]);
+  const restored = syncSpellTimeline(ended, 'board', [entry], known, 'full', 100);
+  assert.equal(restored.entries.length, 1);
+  assert.deepEqual(spellPhaseAt(restored.entries[0], 100), ['loop']);
+  assert.equal(syncSpellTimeline(ended, 'board', [], known, 'full', 100).entries.length, 0);
 });

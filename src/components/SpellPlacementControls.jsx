@@ -5,7 +5,7 @@ import { formatSpellEffectLabel } from '../lib/spellEffects.js';
 import { isDirectionalSpell, isSpellShortcutTarget, placementCaster, wrapAngle } from '../lib/spellPlacement.js';
 import { spellById, spells } from '../lib/spellLibrary.js';
 import { familyColors } from './SpellEffectsLayer.jsx';
-const familyIcons = { fire: Flame, cold: Snowflake, lightning: Zap };
+export const familyIcons = { fire: Flame, cold: Snowflake, lightning: Zap };
 
 function details({ spellId, variant, sizeFt, widthFt }) {
   const spell = spellById(spellId);
@@ -121,13 +121,14 @@ const squareCountText = (count) => count === null ? '' : `${count} ${count === 1
 export function SpellPlacementTray({ placement, hex, readout, onCancel }) {
   const { spell, label, colors } = details(placement);
   const Icon = familyIcons[spell.effect.family] ?? WandSparkles;
-  const { count, angle, pointer } = useSyncExternalStore(readout.subscribe, readout.getSnapshot);
-  const [announcedCount, setAnnouncedCount] = useState(null);
+  const { count, pointer } = useSyncExternalStore(readout.subscribe, readout.getSnapshot);
+  const text = squareCountText(count);
+  const [announcedText, setAnnouncedText] = useState('');
   useEffect(() => {
-    if (hex) return;
-    const timer = setTimeout(() => setAnnouncedCount(count), 250);
+    if (hex || text === announcedText) return;
+    const timer = setTimeout(() => setAnnouncedText(text), 250);
     return () => clearTimeout(timer);
-  }, [hex, count, angle, pointer?.x, pointer?.y]);
+  }, [hex, text, announcedText, pointer?.x, pointer?.y]);
   return (
     <div className="spell-placement-tray">
       <div className="spell-placement-pill" style={colors}>
@@ -137,8 +138,8 @@ export function SpellPlacementTray({ placement, hex, readout, onCancel }) {
         <button type="button" className="btn btn-icon btn-sm" aria-label="Cancel spell placement" onClick={onCancel}><X size={15} /></button>
       </div>
       {!hex && <>
-        <span className="spell-square-count" aria-hidden="true">{squareCountText(count)}</span>
-        <span className="spell-square-count-announcement" role="status">{squareCountText(announcedCount)}</span>
+        <span className="spell-square-count" aria-hidden="true">{text}</span>
+        <span className="spell-square-count-announcement" role="status">{announcedText}</span>
       </>}
     </div>
   );

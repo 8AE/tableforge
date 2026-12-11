@@ -11,6 +11,8 @@ files:
   - server.js
   - server/**/*
   - src/lib/board.js
+  - src/lib/spellState.js
+  - src/data/spells.json
   - src/lib/fiveETools.js
   - src/lib/importErrors.js
   - src/lib/settings.js

@@ -70,6 +70,49 @@ const expectPhase = (page, classes, name, duration) => expect.poll(() => page.ev
 
 test.afterEach(async ({ request }) => setMotion(request, 'auto'));
 
+test('dismissing mid-cast preserves the visible scale and opacity', async ({ page, request }) => {
+  await setMotion(request, 'full');
+  const project = await seed(request, 'Dismiss during Fireball cast', () => {});
+  await openGm(page, project);
+  const now = Date.now();
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(now + 1000);
+
+  await publish(request, project, page, (board) => { board.effects = [fireball]; });
+  const cast = page.locator('.spell-effects-layer.full .fx.is-cast .fx-body');
+  const before = await cast.evaluate((body) => {
+    const animation = document.getAnimations().find((item) => item.effect.target === body && item.animationName === 'fx-cast');
+    animation.pause();
+    animation.currentTime = 100;
+    const { opacity, transform } = getComputedStyle(body);
+    body.dataset.snapshotTest = 'original';
+    return { opacity, transform, scaled: transform !== 'none' && !new DOMMatrix(transform).isIdentity };
+  });
+  expect(before.scaled).toBe(true);
+  expect(Number(before.opacity)).toBeGreaterThan(0);
+  expect(Number(before.opacity)).toBeLessThan(1);
+
+  await publish(request, project, page, (board) => { board.effects = []; });
+  const dismiss = page.locator('.spell-effects-layer .fx.is-dismiss .fx-body');
+  await expect(dismiss).toHaveAttribute('data-snapshot-test', 'original');
+  const start = await dismiss.evaluate((body) => {
+    const animation = body.getAnimations().find((item) => item.animationName === 'fx-fade');
+    animation.pause();
+    animation.currentTime = 0;
+    const { opacity, transform } = getComputedStyle(body);
+    return { opacity, transform, snapshot: body.style.getPropertyValue('--fx-fade-from-transform') };
+  });
+  expect(start.transform).toBe(before.transform);
+  expect(Number(start.opacity)).toBeCloseTo(Number(before.opacity), 5);
+  expect(start.snapshot).toBe(before.transform);
+
+  // Restore the same effect before the dismissal deadline so React reuses its body.
+  await publish(request, project, page, (board) => { board.effects = [fireball]; });
+  const restored = page.locator('.spell-effects-layer .fx:not(.is-dismiss) .fx-body');
+  await expect(restored).toHaveAttribute('data-snapshot-test', 'original');
+  expect(await restored.evaluate((body) => body.style.getPropertyValue('--fx-fade-from-transform'))).toBe('');
+});
+
 test('loaded effects loop on GM and TV without replaying their cast', async ({ page, context, request }) => {
   await setMotion(request, 'full');
   const project = await seed(request, 'Loaded spell motion', (board) => {

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { effectGeometry } from '../lib/spellEffects.js';
+import { spellEnded, spellVisible, spellVisibleOnTv } from '../lib/spellState.js';
 import { spellById } from '../lib/spellLibrary.js';
 import { DISMISS_MS, resolveSpellMotion, sampleFrame, spellPhaseAt, syncSpellTimeline } from '../lib/spellMotion.js';
 
@@ -40,27 +41,35 @@ export function useSpellFrameMonitor(active, setDowngraded) {
 }
 
 export function spellEntries(board, tile, isGm, opaque = false) {
+  if (isGm && opaque) return [];
   return (board.effects || []).flatMap((effect) => {
     const spell = spellById(effect.spellId);
     if (!spell) return [];
     const occluder = Boolean(spell.magicalDarkness) || spell.blocks_vision === 'heavily_obscured';
-    if (!isGm && (!(effect.visibleToPlayers ?? spell.effect.visible_to_players_default) || occluder !== opaque)) return [];
+    if (!isGm && (!spellVisibleOnTv(effect, spell) || occluder !== opaque)) return [];
     return [{ effect, geometry: effectGeometry(effect, board, tile), tile }];
   });
 }
 
 // Keep the timeline above the SVG layers so changing the lighting stack does
 // not turn previously observed spells into new casts or lose dismissal snapshots.
-export function useSpellTimeline(board, tile, isGm, mode) {
-  const current = useMemo(() => spellEntries(board, tile, isGm), [board, tile, isGm]);
+export function useSpellTimeline(board, tile, isGm, mode, opaque = false) {
+  const current = useMemo(() => spellEntries(board, tile, isGm, opaque), [board, tile, isGm, opaque]);
   const [timeline, setTimeline] = useState(() => ({
     boardId: board.id, entries: current, known: new Set((board.effects || []).map(({ id }) => id)), now: 0,
   }));
   useLayoutEffect(() => {
     const now = performance.now();
     const known = new Set((board.effects || []).map(({ id }) => id));
-    setTimeline((previous) => syncSpellTimeline(previous, board.id, current, known, mode, now));
-  }, [board.id, board.effects, current, mode]);
+    const ending = new Set();
+    if (!isGm) {
+      for (const effect of board.effects || []) {
+        const spell = spellById(effect.spellId);
+        if (spellEnded(effect, spell) && spellVisible(effect, spell)) ending.add(effect.id);
+      }
+    }
+    setTimeline((previous) => syncSpellTimeline(previous, board.id, current, known, mode, now, ending));
+  }, [board.id, board.effects, current, isGm, mode]);
 
   const { now } = timeline;
   const snapshots = timeline.boardId === board.id ? timeline.entries : current;
