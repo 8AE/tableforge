@@ -64,7 +64,8 @@ test('GM overlays follow theme changes and the player view uses its TV mapping',
     expect(await document.evaluate((body) => body === window.document.body)).toBe(true);
 
     const toolbar = page.getByRole('group', { name: 'Map quick access tools' });
-    await expect(toolbar.getByRole('button')).toHaveCount(9);
+    await expect(toolbar.getByRole('button')).toHaveCount(10);
+    await expect(toolbar.getByRole('button', { name: 'Spell effects', exact: true })).toBeVisible();
     await expect(toolbar.getByRole('button', { name: 'Select', exact: true })).toHaveAttribute('aria-pressed', 'true');
     const ruler = toolbar.getByRole('button', { name: 'Ruler / Measurement' });
     await ruler.hover();

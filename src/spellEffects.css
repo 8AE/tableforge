@@ -169,7 +169,8 @@
 }
 
 .fx.is-preview .fx-fill { fill-opacity: .08; }
-.fx.is-preview .fx-edge { stroke-dasharray: 7 5; }
+.fx.is-preview :is(.fx-edge, .fx-halo) { stroke-dasharray: calc(7px / var(--zoom, 1)) calc(5px / var(--zoom, 1)); }
+.fx.is-preview .fx-ring { stroke-opacity: .08; }
 .fx.is-preview .fx-halo { opacity: .55; }
 
 .fx-anim {
@@ -338,3 +339,140 @@ path.fx-anim, .fx-anim path, .fx-anim line, .fx-origin { vector-effect: non-scal
   0%, 100% { opacity: var(--fx-pulse-opacity); }
   50% { opacity: calc(var(--fx-pulse-opacity) * .7); }
 }
+
+/* Spell placement controls in the GM composer and inspector. */
+.spell-picker {
+  position: absolute;
+  z-index: 2;
+  bottom: calc(100% + 16px);
+  left: 0;
+  box-sizing: border-box;
+  width: min(290px, 65vw);
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-ctl);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  pointer-events: auto;
+}
+
+.map-tool:has(.spell-picker) .map-tool-tooltip { display: none; }
+
+.spell-picker-heading {
+  display: flex;
+  justify-content: space-between;
+  padding: 6px 10px;
+  color: var(--ink3);
+  font-size: 12px;
+}
+
+.spell-picker-list {
+  max-height: min(320px, 45vh);
+  overflow: auto;
+}
+
+.spell-row {
+  width: 100%;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: transparent;
+  color: var(--ink);
+  text-align: start;
+  font-size: 13px;
+}
+
+.spell-row:is(:hover, :focus-visible) { background: var(--hover); }
+.spell-row:focus-visible { outline-offset: -2px; }
+.spell-row-name { flex: 1; }
+.spell-row-size { color: var(--ink3); font-size: 12px; }
+.spell-family-dot, .spell-family-icon { color: var(--fx-deep); flex: none; }
+.dark :is(.spell-family-dot, .spell-family-icon) { color: var(--fx-tint); }
+.spell-family-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+
+.spell-picker-footer {
+  margin-top: 6px;
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 var(--r-ctl) var(--r-ctl);
+}
+
+.spell-picker-footer kbd { margin-inline-start: auto; color: var(--ink3); }
+
+.spell-search { position: relative; display: block; margin-bottom: 4px; }
+.spell-search > svg { position: absolute; inset: 50% auto auto 10px; transform: translateY(-50%); color: var(--ink3); }
+.spell-search > input { width: 100%; padding-inline-start: 34px; }
+
+.spell-placement-tray, .spell-placement-pill {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.spell-placement-pill, .spell-square-count {
+  padding: 4px 8px 4px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-md);
+  font-size: 13px;
+}
+
+.spell-square-count { padding: 6px 10px; font-size: 12px; white-space: nowrap; }
+.spell-square-count:empty { display: none; }
+.spell-placement-instruction { color: var(--ink3); margin-inline-start: 8px; font-size: 12px; }
+
+.spell-placement-heading { display: flex; gap: 12px; align-items: center; }
+.spell-placement-heading h2 { margin: 0; font-size: 14px; }
+.spell-placement-heading small, .spell-placement-toggle small { display: block; color: var(--ink3); }
+.spell-placement-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--sunken);
+}
+
+.spell-measurement { position: relative; display: block; }
+.spell-measurement input { width: 100%; padding-inline-end: 32px; appearance: textfield; }
+.spell-measurement input::-webkit-inner-spin-button { appearance: none; }
+.spell-measurement > span { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: var(--ink3); pointer-events: none; }
+
+.spell-snap-field { display: grid; align-content: start; gap: 6px; font-size: 13px; }
+.spell-snap-field .segmented { display: flex; }
+.spell-snap-field .segment { flex: 1; justify-content: center; }
+.spell-placement-toggles, .spell-placement-recents { border-top: 1px solid var(--border); padding-top: 8px; }
+.inspector-section-body .spell-placement-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-block: 6px;
+}
+
+.spell-placement-help { margin: 0; color: var(--ink3); font-size: 12px; }
+.spell-placement-recents .spell-row-size { background: var(--sunken); border-radius: var(--r-pill); padding: 2px 7px; }
+
+.board-gm[data-tool="spell"] { cursor: crosshair; touch-action: none; }
+.board-gm[data-tool="spell"] :is(.map-token, .drawing-layer) { cursor: inherit; }
+.spell-placement-label { z-index: 1; }
+.spell-aim-modifier { margin-inline-start: 4px; color: var(--ink3); }
+
+.spell-preview-cells {
+  fill: none;
+  stroke: var(--fx-tint);
+  stroke-width: 1.5px;
+  stroke-dasharray: 4 3;
+  stroke-opacity: .85;
+  vector-effect: non-scaling-stroke;
+}
+
+.spell-effects-layer[data-map-tone="light"] .spell-preview-cells,
+.light .board-gm .spell-effects-layer:not([data-map-tone]) .spell-preview-cells { stroke: var(--fx-deep); }

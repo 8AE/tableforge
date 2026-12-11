@@ -7,7 +7,7 @@ import { LOOP_LIMIT, MAX_DRIFT_PX, spellMotionFor } from '../lib/spellMotion.js'
 import { layoutSpellLabels } from '../lib/spellLabelLayout.js';
 import { toWorld } from '../lib/spellGeometry.js';
 
-function useMapArtTone(src) {
+export function useMapArtTone(src) {
   const [sample, setSample] = useState(null);
   useEffect(() => {
     if (!src) return;
@@ -20,7 +20,7 @@ function useMapArtTone(src) {
   return sample?.src === src ? sample?.tone : undefined;
 }
 
-function familyColors(family) {
+export function familyColors(family) {
   return { '--fx-deep': `var(--fx-${family}-deep)`, '--fx-tint': `var(--fx-${family}-tint)` };
 }
 
@@ -86,7 +86,7 @@ class EffectBody extends React.Component {
 }
 
 export const SpellEffect = memo(function SpellEffect({
-  effect, geometry, tile, isGm, hatchId, opaque, phase = 'loop', preview = false, mode = 'full',
+  effect, geometry, isGm, hatchId, opaque, phase = 'loop', preview = false, mode = 'full',
   frozen = false, paused = false, wasSpent = false, motion,
 }) {
   const clipId = useId();
@@ -103,7 +103,7 @@ export const SpellEffect = memo(function SpellEffect({
     spell.blocks_vision === 'lightly_obscured' && 'fx-light-obscure',
     ...classes, wasSpent && 'is-spent', frozen && 'is-frozen', paused && 'is-paused',
   ].filter(Boolean).join(' ');
-  const accessible = isGm ? {
+  const accessible = isGm && !preview ? {
     role: 'img', 'aria-label': formatSpellEffectLabel(spell, spec).ariaLabel,
   } : { 'aria-hidden': true };
   const showLoop = loop && !frozen;
@@ -113,7 +113,7 @@ export const SpellEffect = memo(function SpellEffect({
     <g className={className} style={opaque ? undefined : familyColors(family)} {...accessible}>
       {clip && <clipPath id={clipId}><polygon points={clip.map((point) => point.join(',')).join(' ')} /></clipPath>}
       <g clipPath={clip ? `url(#${clipId})` : undefined}>
-        <g transform={`translate(${effect.x * tile} ${effect.y * tile}) rotate(${effect.angle ?? 0})`}>
+        <g transform={`translate(${geometry.origin.x} ${geometry.origin.y}) rotate(${effect.angle ?? 0})`}>
           <EffectBody phase={phase}>
             {spec.ring ? (
               <>
@@ -147,6 +147,8 @@ function sameEffects(a, b) {
 function sameGeometryInputs(a, b) {
   return a.tile === b.tile && a.board.columns === b.board.columns && a.board.rows === b.board.rows
     && normalizeGrid(a.board.grid || { mode: a.board.gridMode }).mode === normalizeGrid(b.board.grid || { mode: b.board.gridMode }).mode
+    && a.board.tokens === b.board.tokens && a.board.spellTemplates === b.board.spellTemplates
+    && a.board.lighting?.walls === b.board.lighting?.walls && a.board.doors === b.board.doors
     && sameEffects(a.board.effects, b.board.effects);
 }
 
@@ -253,10 +255,10 @@ export const SpellEffectsLayer = memo(function SpellEffectsLayer({
           <path d="M0 0V12" stroke="var(--ink)" strokeOpacity="0.22" strokeWidth="2" />
         </pattern>
       )}
-      {entries.map(({ effect, geometry, phase, motion, frozen, tile, wasSpent }, index) => (
+      {entries.map(({ effect, geometry, phase, motion, frozen, wasSpent }, index) => (
         <React.Fragment key={effect.id}>
           {motion.loop && !frozen && <LoopProbe outline={geometry.outline} index={index} />}
-          <SpellEffect effect={effect} geometry={geometry} tile={tile} isGm={isGm} hatchId={hatchId}
+          <SpellEffect effect={effect} geometry={geometry} isGm={isGm} hatchId={hatchId}
             opaque={opaque} phase={phase} mode={mode} motion={motion} wasSpent={wasSpent} frozen={frozen} paused={paused.has(effect.id)} />
         </React.Fragment>
       ))}
@@ -274,8 +276,7 @@ export const SpellEffectLabels = memo(function SpellEffectLabels({ board, tile, 
     if (!geometry) return [];
     const { spell, spec, outline } = geometry;
     const { name, size } = formatSpellEffectLabel(spell, spec);
-    const x = effect.x * tile;
-    const y = effect.y * tile;
+    const { x, y } = geometry.origin;
     const directional = ['line', 'cone'].includes(spec.shape) || spec.selfOrigin || (spec.shape === 'wall' && !spec.ring);
     const radians = (effect.angle % 360) * Math.PI / 180;
     const reach = Math.max(...outline.map(([px, py]) => (px - x) * Math.cos(radians) + (py - y) * Math.sin(radians)));

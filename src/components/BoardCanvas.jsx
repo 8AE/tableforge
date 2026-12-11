@@ -1,6 +1,7 @@
 import { useSpellMotion, useSpellTimeline } from '../hooks/useSpellMotion.js';
 import React, { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { SpellPlacementPreview } from './SpellPlacementPreview.jsx';
 import { SpellEffectsLayer, SpellEffectLabels } from './SpellEffectsLayer.jsx';
 import { Minus, Plus, Scan } from 'lucide-react';
 import { shouldKeepStrokePoint, simplifyStroke, STROKE_SIMPLIFICATION_EPSILON } from '../lib/strokes';
@@ -80,6 +81,8 @@ export function BoardCanvas({
   // per-player vision ('' = the whole party).
   player = '',
   spellMotion = 'auto',
+  spellPlacement,
+  spellTray,
 }) {
   const [drag, setDrag] = useState(null);
   const [contextMenu, setContextMenu] = useState(null);
@@ -730,7 +733,16 @@ export function BoardCanvas({
     applyPointerMove(finalPosition || latest, rect, renderPreview);
   };
 
+  const spellPointer = (event) => {
+    const point = pointFromEvent(event, boardRef.current.getBoundingClientRect());
+    return { x: point.px / tile, y: point.py / tile };
+  };
+
   const onPointerMove = (event) => {
+    if (spellPlacement) {
+      spellPlacement.controller.current?.move(() => spellPointer(event), event);
+      return;
+    }
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     const frame = pointerFrameRef.current;
@@ -740,6 +752,7 @@ export function BoardCanvas({
   };
 
   const onPointerCancel = (event) => {
+    spellPlacement?.controller.current?.cancel(event.pointerId);
     if (dragRef.current?.pointerId !== event.pointerId && panGestureRef.current?.pointerId !== event.pointerId) return;
     cancelInteraction();
   };
@@ -806,6 +819,15 @@ export function BoardCanvas({
     setContextMenu(null);
     setTokenPrompt(null);
     if (view === 'player') return;
+    if (spellPlacement || tool === 'spell') {
+      if (event.button !== 0 || !event.isPrimary) return;
+      event.preventDefault();
+      shellRef.current?.focus({ preventScroll: true });
+      if (spellPlacement?.controller.current?.down(spellPointer(event), event)) {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }
+      return;
+    }
     onPointerDown(event);
   };
 
@@ -829,6 +851,10 @@ export function BoardCanvas({
   };
 
   const onPointerUp = (event) => {
+    if (spellPlacement) {
+      spellPlacement.controller.current?.up(spellPointer(event), event);
+      return;
+    }
     if (dragRef.current?.pointerId !== event.pointerId) return;
     flushPointerMove(event, false);
     const drag = dragRef.current;
@@ -991,6 +1017,7 @@ export function BoardCanvas({
           </ul>
           {navigation}
         </div>
+        {spellTray}
         {toolbar}
       </div>
     ) : navigation}
@@ -1011,6 +1038,7 @@ export function BoardCanvas({
       <div className="board-stage" style={{ width: stageWidth, height: stageHeight }}>
         <div
           ref={boardRef}
+          data-tool={isGm ? tool : undefined}
           className={`board ${isGm ? 'board-gm' : 'board-player'} active-layer-${activeLayer} ${hexBoard ? 'board-hex-grid' : ''} ${gridVisible ? '' : 'board-grid-hidden'} ${fitToViewport ? 'board-fit' : ''} ${background.src ? 'board-has-art' : ''}`}
           style={{
             width,
@@ -1106,6 +1134,10 @@ export function BoardCanvas({
             {isGm && <React.Fragment key={lightingKey}>{lightingOverlay}</React.Fragment>}
             {lightMarkers}
             {(isGm || !lighting.enabled) && spellEffects}
+            {isGm && spellPlacement && (
+              <SpellPlacementPreview key={spellPlacement.placement.armId} {...spellPlacement} boardRef={boardRef}
+                board={board} tile={tile} scale={scale} width={width} height={height} backgroundSrc={spellBackgroundSrc} />
+            )}
             {view === 'dm' && displayWalls.filter((wall) => !importedWallSources.includes(wall.source) || activeLayer === 'walls' || isSelected('wall', wall.id)).map((wall) => renderDraggedGroupItem('wall', wall, renderLightingWall(wall, tile, selected, false, isSelected('wall', wall.id), Boolean(background.src))))}
             {isGm && renderedDoors}
           </svg>

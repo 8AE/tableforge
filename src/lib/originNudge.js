@@ -26,7 +26,7 @@ export function clipPolygonHalfPlane(points, side, epsilon = 0) {
   return result;
 }
 
-export function castFromWallOrigin(segments, origin, tile, preferredPoints, cast, score) {
+function wallsAtOrigin(segments, origin, tile) {
   const eps = originHitEpsilon(tile);
   const touching = [];
   for (const { x1, y1, x2, y2 } of segments) {
@@ -47,6 +47,16 @@ export function castFromWallOrigin(segments, origin, tile, preferredPoints, cast
       touching.push({ nx, ny, side, x1, y1, interior: along > eps && along < length - eps });
     }
   }
+  return touching;
+}
+
+export function isWallInterior(segments, origin, tile) {
+  return wallsAtOrigin(segments, origin, tile).some(({ interior }) => interior);
+}
+
+export function castFromWallOrigin(segments, origin, tile, preferredPoints, cast, score) {
+  const eps = originHitEpsilon(tile);
+  const touching = wallsAtOrigin(segments, origin, tile);
   const wall = touching.find((segment) => segment.interior);
   if (!wall) return cast(origin);
 

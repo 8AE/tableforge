@@ -60,6 +60,7 @@ export function makeBoard(name = 'Blackstone Crossing', gridMode = GRID_SQUARE_5
     lighting: { ...defaultLighting },
     doors: [],
     effects: [],
+    spellTemplates: normalizeSpellTemplates(),
     tokens: [
       { id: 'hero-1', x: 5, y: 7, label: 'Kara', color: '#3ea7ff', layer: 'player', size: 1, visible: true, visionEnabled: true },
       { id: 'hero-2', x: 7, y: 8, label: 'Brom', color: '#f2c94c', layer: 'player', size: 1, visible: true, visionEnabled: true },
@@ -138,6 +139,7 @@ export function migrateState(raw) {
       lighting: { ...defaultLighting },
       doors: [],
       effects: normalizeEffects(raw.board.effects),
+      spellTemplates: normalizeSpellTemplates(raw.board.spellTemplates),
       tokens: (raw.tokens || []).map((token) => normalizeBoardToken(token)),
       drawings: (raw.drawings || []).map((drawing) => normalizeDrawing(drawing)),
     };
@@ -388,9 +390,16 @@ export function normalizeGrid(grid = {}) {
   };
 }
 
-function normalizeSpellEffect(input) {
+export function normalizeSpellTemplates(input) {
+  return {
+    metric: ['555', '5105'].includes(input?.metric) ? input.metric : 'euclid',
+    rule: input?.rule === 'touch' ? 'touch' : 'center',
+  };
+}
+
+export function normalizeSpellEffect(input) {
   if (!input || typeof input !== 'object') return null;
-  const { id, spellId, x, y, angle, sizeFt, visibleToPlayers, casterId, pinned } = input;
+  const { id, spellId, x, y, angle, sizeFt, visibleToPlayers, casterId, pinned, widthFt, sideHint } = input;
   if (typeof id !== 'string' || !id.trim() || typeof spellId !== 'string' || !spellId.trim()
     || !Number.isFinite(x) || !Number.isFinite(y)) return null;
 
@@ -399,6 +408,8 @@ function normalizeSpellEffect(input) {
     variant: input.variant === 'alt' ? 'alt' : 'main',
     angle: Number.isFinite(angle) ? angle : 0,
     ...(Number.isFinite(sizeFt) && sizeFt > 0 ? { sizeFt } : {}),
+    ...(Number.isFinite(widthFt) && widthFt > 0 ? { widthFt } : {}),
+    ...(Number.isFinite(sideHint?.x) && Number.isFinite(sideHint?.y) ? { sideHint: { x: sideHint.x, y: sideHint.y } } : {}),
     ...(typeof pinned === 'boolean' ? { pinned } : {}),
     ...(visibleToPlayers === undefined ? {} : { visibleToPlayers: Boolean(visibleToPlayers) }),
     ...(typeof casterId === 'string' && casterId.trim() ? { casterId } : {}),
@@ -417,6 +428,7 @@ export function normalizeBoard(board = {}) {
     background: normalizeBackground(board.background),
     lighting: normalizeLighting(board.lighting),
     effects: normalizeEffects(board.effects),
+    spellTemplates: normalizeSpellTemplates(board.spellTemplates),
     tokens: (board.tokens || []).map((token) => normalizeBoardToken(token)),
     drawings: (board.drawings || []).map((drawing) => normalizeDrawing(drawing)),
     doors: normalizeDoors(board.doors || board.dungeonMetadata?.doors || []),
