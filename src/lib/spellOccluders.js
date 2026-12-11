@@ -91,16 +91,12 @@ export function getTvSpellVisibility(board, tile, player = '') {
   };
 
   let visibility = evaluate(active);
-  const admitted = [];
-  // An attached blocker must leave its own caster and other admitted casters
-  // visible. This gives self-hiding emanations a stable result on each sync.
+  // In board effect order, admit each blocker if its caster is visible
+  // before it takes effect. Earlier blockers can hide later casters.
   for (const { blocker, caster } of attached) {
     if (!visibility.seenTokenIds.has(caster.id)) continue;
-    const next = evaluate([...active, blocker]);
-    if (!next.seenTokenIds.has(caster.id) || admitted.some((id) => !next.seenTokenIds.has(id))) continue;
     active.push(blocker);
-    admitted.push(caster.id);
-    visibility = next;
+    visibility = evaluate(active);
   }
   return { ...visibility, baseScene, partyIds, occluderIds: new Set(active.map(({ id }) => id)) };
 }

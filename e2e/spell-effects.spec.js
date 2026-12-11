@@ -246,14 +246,15 @@ test('TV occluders cover monsters, leave party tokens visible, stop at a wall, a
   await openGm(page, project);
   const spots = [[4.5, 5.5], [10.5, 5.5], [12.5, 5.5], [13.5, 5.5], [5.5, 5.5]];
   const blue = [62, 167, 255];
-  const check = async () => {
+  const check = async (lightingEnabled = false) => {
     await expect(tv.locator('.spell-occluder-layer .fx-fill')).toHaveCount(2);
     await expect(tv.locator('.spell-occluder-layer .fx-edge, :is(.drawing-layer, .lighting-player-layer) .fx')).toHaveCount(0);
     await expect(tv.locator('.map-token img')).toHaveCount(2);
     await expectPrivateTV(tv, { opaqueCount: 2 });
     const [dark, fog, outside, acrossWall, party] = await pixels(tv, spots);
     nearColor(dark, [10, 10, 12]);
-    nearColor(fog, [189, 189, 201]);
+    if (lightingEnabled) nearColor(fog, [176, 176, 189], 12);
+    else nearColor(fog, [189, 189, 201]);
     nearColor(outside, blue);
     nearColor(acrossWall, [255, 255, 255]);
     nearColor(party, blue);
@@ -261,13 +262,7 @@ test('TV occluders cover monsters, leave party tokens visible, stop at a wall, a
   await check();
   await updateBoard(request, project, (board) => { board.lighting.enabled = true; });
   await expect(tv.locator('.spell-occluder-layer .spell-effects-layer')).toHaveAttribute('mask', /^url\(#occluder-los-/);
-  await expect(tv.locator('.map-token img')).toHaveCount(2);
-  const [dark, fog, outside, acrossWall, party] = await pixels(tv, spots);
-  nearColor(dark, [10, 10, 12]);
-  nearColor(fog, [176, 176, 189], 12);
-  nearColor(outside, blue);
-  nearColor(acrossWall, [255, 255, 255]);
-  nearColor(party, blue);
+  await check(true);
   await openGm(page, project);
   await expect(page.locator('.map-token img')).toHaveCount(4);
   const [gmDark, gmFog] = await pixels(page, spots.slice(0, 2));

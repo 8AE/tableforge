@@ -79,6 +79,41 @@ for (const [spellId, patch] of [
   });
 }
 
+for (const [spellId, variant] of [['darkness', 'alt'], ['tiny-hut', undefined]]) {
+  test(`visible non-party caster admits attached ${spellId} and hides creatures inside and beyond it`, () => {
+    const cast = effect(spellId, { casterId: 'Cultist', variant });
+    const board = boardWith([]);
+    board.tokens.push(token('Cultist', 8.5, 6.5), token('Goblin', 9.5, 6.5));
+    assert.deepEqual([...getTvSpellVisibility(board, tile).seenTokenIds], ['Kara', 'Orc', 'Cultist', 'Goblin']);
+
+    board.effects = [cast];
+    const visibility = getTvSpellVisibility(board, tile);
+    assert.deepEqual([...visibility.occluderIds], [cast.id]);
+    assert.deepEqual([...visibility.seenTokenIds], ['Kara']);
+    assert.ok(!pointInPolygon(at(15.5, 6.5), visibility.scene.viewers[0].los));
+
+    board.lighting.walls = [wall(5, 0, 5, 14)];
+    const behindWall = getTvSpellVisibility(board, tile);
+    assert.equal(behindWall.occluderIds.size, 0);
+    assert.ok(!behindWall.seenTokenIds.has('Cultist'));
+  });
+}
+
+test('overlapping attached Darkness effects are admitted in board effect order across syncs', () => {
+  const first = effect('darkness', { id: 'first', casterId: 'Cultist', variant: 'alt' });
+  const second = effect('darkness', { id: 'second', casterId: 'Goblin', variant: 'alt' });
+  const board = boardWith([first, second]);
+  board.tokens.push(token('Cultist', 8.5, 6.5), token('Goblin', 9.5, 6.5));
+
+  for (const effects of [[first, second], [second, first]]) {
+    for (let sync = 0; sync < 2; sync++) {
+      const visibility = getTvSpellVisibility({ ...board, effects: effects.map((entry) => ({ ...entry })) }, tile);
+      assert.deepEqual([...visibility.occluderIds], [effects[0].id]);
+      assert.deepEqual([...visibility.seenTokenIds], ['Kara']);
+    }
+  }
+});
+
 test('spell blockers change sight without changing light propagation', () => {
   const board = boardWith([effect('darkness')]);
   board.lighting.ambient = 'dark';

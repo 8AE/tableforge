@@ -9,12 +9,26 @@ const openTv = (page, player = '') => page.goto(`/?view=player&motion=reduced${p
 const tvToken = (page, id) => page.locator(`[data-token-id="${id}"]`);
 const occluder = (page) => page.locator('.spell-occluder-layer .fx');
 
+const testWithMediumTvText = test.extend({
+  mediumTvText: async ({ request }, use) => {
+    const settings = await request.get('/api/settings');
+    expect(settings.ok()).toBe(true);
+    const { tvTextSize } = await settings.json();
+    expect((await request.put('/api/settings', { data: { tvTextSize: 'medium' } })).ok()).toBe(true);
+    try {
+      await use();
+    } finally {
+      expect((await request.put('/api/settings', { data: { tvTextSize } })).ok()).toBe(true);
+    }
+  },
+});
+
 for (const [name, spellId, placement] of [
   ['Fog Cloud', 'fog-cloud', { x: 8.5, y: 6.5 }],
   ['Wall of Stone', 'wall-of-stone', { x: 8.5, y: 1, angle: 90, sizeFt: 60 }],
   ['Darkness', 'darkness', { x: 8.5, y: 6.5 }],
 ]) {
-  test(`${name} masks the map and blocks LOS to an Orc until ended or hidden`, async ({ page, request }) => {
+  testWithMediumTvText(`${name} masks the map and blocks LOS to an Orc until ended or hidden`, async ({ page, request, mediumTvText }) => {
     const project = await seed(request, `PR7 ${name} live TV LOS`, (board) => {
       enableLighting(board, [wall('short-wall', 1, 1, 4, 1)]);
       board.tokens = [token('Kara', 2, 6), monster('Orc', 14, 6)];
@@ -29,7 +43,9 @@ for (const [name, spellId, placement] of [
 
     const shade = page.locator('.tv-los-layer .lighting-darkness');
     const blockedMask = await shade.getAttribute('mask');
-    const sample = () => pixels(page, [[14.5, 7.5], [2.5, 8.5]]);
+    // The ray from Kara to the floor sample crosses each blocker near (8.5, 5.5).
+    // The sample is two rows above the Orc's centre, clear of its name pill.
+    const sample = () => pixels(page, [[14.5, 4.5], [2.5, 8.5]]);
     const [behind, clear] = await sample();
     expect(behind[0]).toBeLessThan(clear[0] - 50);
 
@@ -46,6 +62,41 @@ for (const [name, spellId, placement] of [
     await updateBoard(request, project, (board) => { board.effects[0].visibleToPlayers = false; });
     await expect(occluder(page)).toHaveCount(0);
     await expect(tvToken(page, 'Orc')).toBeVisible();
+  });
+}
+
+for (const [name, spellId, placement] of [
+  ['Darkness', 'darkness', { variant: 'alt' }],
+  ['Tiny Hut', 'tiny-hut', {}],
+]) {
+  test(`attached ${name} from a visible non-party caster hides creatures inside and behind it on TV`, async ({ page, context, request }) => {
+    const project = await seed(request, `PR7 attached ${name} non-party caster LOS`, (board) => {
+      enableLighting(board);
+      board.tokens = [token('Kara', 2, 6), monster('Cultist', 8, 6), monster('Goblin', 9, 6), monster('Orc', 14, 6)];
+    });
+    await openGm(page, project);
+    const tv = await context.newPage();
+    await openTv(tv);
+    for (const id of ['Cultist', 'Goblin', 'Orc']) await expect(tvToken(tv, id)).toBeVisible();
+
+    await updateBoard(request, project, (board) => {
+      board.effects = [{ id: 'attached-blocker', spellId, casterId: 'Cultist', x: 8.5, y: 6.5, ...placement }];
+    });
+    await expect(occluder(tv)).toHaveCount(1);
+    await expect(tvToken(tv, 'Kara')).toBeVisible();
+    for (const id of ['Cultist', 'Goblin', 'Orc']) {
+      await expect(tvToken(tv, id)).toHaveCount(0);
+      await expect(tv.getByText(id, { exact: true })).toHaveCount(0);
+    }
+    for (const name of ['Cultist', 'Goblin']) {
+      await expect(page.locator('.board-gm').getByRole('button', { name, exact: true })).toBeVisible();
+    }
+
+    await updateBoard(request, project, (board) => {
+      board.lighting.walls = [wall('caster-divider', 5, 0, 5, 14)];
+    });
+    await expect(occluder(tv)).toHaveCount(0);
+    await expect(tvToken(tv, 'Cultist')).toHaveCount(0);
   });
 }
 

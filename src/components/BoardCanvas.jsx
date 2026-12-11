@@ -216,7 +216,8 @@ export function BoardCanvas({
   const spellBackgroundSrc = background.type === 'image' ? background.src : '';
   const { mode, motionOk, monitor, setDowngraded } = useSpellMotion(spellMotion, isGm);
   const timeline = useSpellTimeline(board, tile, isGm, mode, false, seenTokenIds);
-  const occluderTimeline = useSpellTimeline(board, tile, isGm, mode, true, seenTokenIds, tvVisibility?.occluderIds);
+  // Occluder admission uses caster visibility before each blocker takes effect.
+  const occluderTimeline = useSpellTimeline(board, tile, isGm, mode, true, undefined, tvVisibility?.occluderIds);
   const spellEffects = useMemo(() => (
     <SpellEffectsLayer board={board} tile={tile} isGm={isGm} timeline={timeline}
       backgroundSrc={spellBackgroundSrc} mask={seenMask} seenTokenIds={seenTokenIds} mode={mode} motionOk={motionOk}
@@ -1352,7 +1353,7 @@ export function BoardCanvas({
           {!isGm && tvVisibility.occluderIds.size > 0 && (
             <svg className="spell-occluder-layer" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
               <SpellEffectsLayer board={board} tile={tile} isGm={false} opaque timeline={occluderTimeline} mask={occluderMask}
-                seenTokenIds={seenTokenIds} occluderIds={tvVisibility.occluderIds} openHuts={tvVisibility.openHuts} mode={mode} motionOk={motionOk} />
+                occluderIds={tvVisibility.occluderIds} openHuts={tvVisibility.openHuts} mode={mode} motionOk={motionOk} />
             </svg>
           )}
           {!isGm && (displayDoors.length > 0 || boardObjectMotion.exiting.doors.length > 0 || board.liveMeasurement) && (
