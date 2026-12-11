@@ -188,7 +188,7 @@ test('TV Fireballs have the same blend strength in bright and dim light and stay
 test('GM labels for nearby Detect Magic and Cone of Cold separate, and TV has no labels', async ({ page, context, request }) => {
   const project = await seed(request, 'Nearby spell labels', (board) => {
     board.effects = [
-      { id: 'cone', spellId: 'cone-of-cold', x: 7.5, y: 7 },
+      { id: 'cone', spellId: 'cone-of-cold', x: 7.5, y: 7, pinned: true },
       { id: 'detect', spellId: 'detect-magic', x: 7.25, y: 6.75 },
     ];
   });

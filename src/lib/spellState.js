@@ -16,7 +16,20 @@ export const roundsRemaining = (effect, spell) => {
 };
 
 export const spellEnded = (effect, spell) => roundsRemaining(effect, spell) === 0;
-export const spellVisibleOnTv = (effect, spell) => spellVisible(effect, spell) && !spellEnded(effect, spell);
+export const followsCaster = (effect, board, spec) =>
+  spec.shape === 'emanation' && board.tokens?.find(({ id }) => id === effect.casterId);
+
+export function spellVisibleToTvAudience(effect, spell, board) {
+  if (!spellVisible(effect, spell)) return false;
+  const spec = effect.variant === 'alt' && spell.area.alt?.shape ? spell.area.alt : spell.area;
+  const caster = followsCaster(effect, board, spec);
+  return caster?.layer !== 'dm' && caster?.visible !== false;
+}
+
+export function spellVisibleOnTv(effect, spell, board, phase = 'spent') {
+  if (spellEnded(effect, spell) || !spellVisibleToTvAudience(effect, spell, board)) return false;
+  return phase !== 'spent' || spell.duration.kind !== 'instant' || effect.pinned === true;
+}
 
 export function normalizeSpellRound(round) {
   return Number.isSafeInteger(round) && round >= 1 ? round : 1;

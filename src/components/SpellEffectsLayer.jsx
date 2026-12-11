@@ -1,5 +1,5 @@
 import { EyeOff } from 'lucide-react';
-import { spellFamily } from '../lib/spellState.js';
+import { spellFamily, spellVisibleOnTv } from '../lib/spellState.js';
 import React, { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { mapArtToneForSource } from '../lib/mapArtTone.js';
 import { boardPixelSize, normalizeGrid } from '../lib/board.js';
@@ -104,6 +104,7 @@ export const SpellEffect = memo(function SpellEffect({
   const d = pathFor(local.pts);
   const { classes, loop } = preview || !motion
     ? spellMotionFor(effect, spell, spec, local.radial, preview ? 'preview' : phase, mode, opaque) : motion;
+  const spent = wasSpent || (!opaque && phase === 'spent');
   const className = [
     'fx', spec.shape === 'emanation' && 'fx-emanation', isWall && 'fx-barrier',
     occluder && (spell.magicalDarkness ? 'fx-void' : 'fx-fog'),
@@ -117,7 +118,7 @@ export const SpellEffect = memo(function SpellEffect({
   const pulse = showLoop && loop === 'slow-pulse';
 
   return (
-    <g className={className} style={opaque ? undefined : familyColors(spellFamily(effect, spell))} {...accessible}>
+    <g className={className} style={opaque || spent ? undefined : familyColors(spellFamily(effect, spell))} {...accessible}>
       {clip && <clipPath id={clipId}><polygon points={clip.map((point) => point.join(',')).join(' ')} /></clipPath>}
       <g clipPath={clip ? `url(#${clipId})` : undefined}>
         <g transform={`translate(${geometry.origin.x} ${geometry.origin.y}) rotate(${effect.angle ?? 0})`}>
@@ -235,14 +236,15 @@ export const SpellEffectsLayer = memo(function SpellEffectsLayer({
   const layer = useRef(null);
   const snapshots = useMemo(() => timeline ?? spellEntries(board, tile, isGm, opaque), [timeline, board, tile, isGm, opaque]);
   const entries = useMemo(() => {
-    const list = snapshots.map((entry) => {
+    const list = snapshots.flatMap((entry) => {
       const { effect, geometry: { spell, spec, local } } = entry;
       const phase = entry.phase ?? spellPhaseAt(entry, 0)[0];
-      return { ...entry, phase, motion: spellMotionFor(effect, spell, spec, local.radial, phase, mode, opaque) };
+      if (!isGm && !spellVisibleOnTv(effect, spell, board, entry.wasSpent ? 'spent' : phase)) return [];
+      return [{ ...entry, phase, motion: spellMotionFor(effect, spell, spec, local.radial, phase, mode, opaque) }];
     });
     const enabled = new Set(list.filter(({ motion }) => motion.loop).slice(-LOOP_LIMIT));
     return list.map((entry) => ({ ...entry, frozen: Boolean(entry.motion.loop && !enabled.has(entry)) }));
-  }, [snapshots, opaque, mode]);
+  }, [snapshots, board, isGm, opaque, mode]);
   const paused = useOffscreenLoops(layer, entries);
   const running = useRunningMotion(layer, monitor, entries, paused);
   useSpellFrameMonitor(running, setDowngraded);

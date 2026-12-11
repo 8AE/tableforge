@@ -3,7 +3,7 @@ import { effectGeometry, spellSideHint } from './spellEffects.js';
 import { areaSpec, pointInPolygon } from './spellGeometry.js';
 import { spellById } from './spellLibrary.js';
 import { isDirectionalSpell, placementCaster, rotateSpellAngle, snapSpellAngle, snapSpellOrigin, spellTokenCenter } from './spellPlacement.js';
-import { fixedSpellFamily, normalizeSpellRound, roundsRemaining, spellDuration, spellEnded, spellFamilies, spellVisible } from './spellState.js';
+import { fixedSpellFamily, followsCaster as attachedCaster, normalizeSpellRound, roundsRemaining, spellDuration, spellEnded, spellFamilies, spellVisible } from './spellState.js';
 
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
@@ -13,7 +13,7 @@ export function placedSpellSpec(effect, spell = spellById(effect.spellId)) {
 
 export const canRotateEffect = (spec) => isDirectionalSpell(spec) || spec.shape === 'cube';
 export const followsCaster = (effect, board, spec = placedSpellSpec(effect)) =>
-  spec.shape === 'emanation' && placementCaster(board, effect.casterId);
+  attachedCaster(effect, board, spec);
 
 export function spellDefaults(spell) {
   return {

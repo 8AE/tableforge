@@ -94,7 +94,7 @@ test('click selection, overlap cycling, token priority and keyboard-reachable ro
   await expect(panel).toHaveCount(0);
   expect(await storedEffects(request, project)).toEqual(initial);
 
-  await page.keyboard.press('Shift+e');
+  await page.keyboard.press('e');
   await expect(page.getByRole('searchbox', { name: 'Search spells' })).toBeFocused();
 });
 

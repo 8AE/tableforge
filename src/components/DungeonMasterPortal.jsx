@@ -31,6 +31,7 @@ import {
   RotateCw,
 } from 'lucide-react';
 import { BoardCanvas } from './BoardCanvas';
+import { SpellLibraryDialog } from './SpellLibraryDialog.jsx';
 import { createSpellReadout, SpellPicker, SpellPlacementInspector, SpellPlacementTray } from './SpellPlacementControls.jsx';
 import { EndedSpellNotices } from './EndedSpellNotices.jsx';
 import { SpellEffectInspector, SpellInspectorFooter } from './SpellEffectInspector.jsx';
@@ -130,11 +131,13 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
   const board = getBoard(state, state.activeBoardId);
   const [armedSpell, setArmedSpell] = useState(null);
   const [spellPicker, setSpellPicker] = useState(null);
+  const [spellLibrary, setSpellLibrary] = useState(null);
   const spellController = useRef(null);
   const spellArmId = useRef(0);
   const [spellReadout] = useState(createSpellReadout);
   const recentSpellKey = `tableforge-recent-spells:${JSON.stringify([openProjectId, board.id])}`;
   const placement = tool === 'spell' && armedSpell?.key === recentSpellKey ? armedSpell : null;
+  const isSpellLibraryOpen = spellLibrary?.key === recentSpellKey;
   const pickerMode = spellPicker?.key === recentSpellKey ? spellPicker.mode : null;
   const [storedRecents, setStoredRecents] = useState(null);
   const recentSpells = useMemo(() => {
@@ -150,6 +153,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
   useEffect(() => {
     setArmedSpell((current) => current?.key === recentSpellKey ? current : null);
     setSpellPicker((current) => current?.key === recentSpellKey ? current : null);
+    setSpellLibrary((current) => current?.key === recentSpellKey ? current : null);
   }, [recentSpellKey]);
   const boardNavigationFocus = useRef(false);
   const shellRef = useRef(null);
@@ -340,7 +344,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
   };
   const activateTool = (nextTool) => {
     if (nextTool === 'spell') {
-      toggleSpellPicker(false);
+      toggleSpellPicker();
       return;
     }
     setArmedSpell(null);
@@ -950,16 +954,20 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
     else shellRef.current?.querySelector('[aria-label="Spell effects"]')?.focus();
   };
   const openSpellSearch = () => setSpellPicker({ key: recentSpellKey, mode: 'search' });
-  const toggleSpellPicker = (search) => {
-    if (search) openSpellSearch();
-    else if (pickerMode) closeSpellPicker();
+  const openSpellLibrary = (opener = document.activeElement) => {
+    const returnTo = opener?.closest('.spell-picker')
+      ? shellRef.current?.querySelector('[aria-label="Spell effects"]') : opener;
+    dismissSpellPicker();
+    setSpellLibrary({ key: recentSpellKey, opener: returnTo });
+  };
+  const toggleSpellPicker = () => {
+    if (pickerMode) closeSpellPicker();
     else setSpellPicker({ key: recentSpellKey, mode: 'recent' });
   };
-  const armSpell = ({ spellId, variant }) => {
-    const spell = spellById(spellId);
+  const armSpell = ({ spellId, variant, visibleToPlayers = Boolean(spellById(spellId).effect.visible_to_players_default), pinned = false }) => {
     setArmedSpell({
       key: recentSpellKey, armId: ++spellArmId.current, spellId, variant, snap: '15',
-      casterId: selectedToken?.id, visibleToPlayers: Boolean(spell.effect.visible_to_players_default), pinned: false,
+      casterId: selectedToken?.id, visibleToPlayers, pinned,
     });
     dismissSpellPicker();
     if (selected?.type === 'effect') selectTarget(null);
@@ -996,7 +1004,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
   useLayoutEffect(() => {
     keyboardHandler.current = (event) => {
       const mod = event.metaKey || event.ctrlKey;
-      if (event.defaultPrevented) return;
+      if (event.defaultPrevented || isSpellLibraryOpen) return;
       if (event.key === 'Escape') {
         const openMenus = shellRef.current?.querySelectorAll('.project-sidebar details[open]');
         if (openMenus?.length && event.target?.closest?.('.project-sidebar')) {
@@ -1027,7 +1035,10 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
       if (isShortcutsOpen || isCreateTokenOpen || libraryMode || mapImportKind || isFiveEToolsMapImportOpen || boardDeleteTarget || event.target?.closest?.('[role=dialog], dialog, [role=menu]')) return;
       if (!mod && !event.altKey && event.key.toLowerCase() === 'e') {
         event.preventDefault();
-        if (!event.repeat) toggleSpellPicker(event.shiftKey);
+        if (!event.repeat) {
+          if (event.shiftKey) openSpellLibrary();
+          else toggleSpellPicker();
+        }
         return;
       }
       const spellAction = placement && !pickerMode && placementKey(event);
@@ -1157,6 +1168,8 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
           onToggle={toggleSidebar}
           onHome={leaveProject}
           onLibrary={openTokenLibrary}
+          spellLibraryOpen={isSpellLibraryOpen}
+          onSpellLibrary={(event) => openSpellLibrary(event.currentTarget)}
           onShortcuts={() => setIsShortcutsOpen(true)}
           onOpenSettings={(event) => {
             settingsOpenerRef.current = event.currentTarget;
@@ -1211,7 +1224,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
             toolbar={<ToolGrid value={placement ? 'spell' : tool === 'spell' ? 'select' : tool} onChange={activateTool}
               onShortcuts={() => setIsShortcutsOpen(true)}
               spellPicker={pickerMode && <SpellPicker key={recentSpellKey} mode={pickerMode} recent={recentSpells}
-                onPick={armSpell} onOpenSearch={openSpellSearch} onDismiss={dismissSpellPicker} onClose={closeSpellPicker} />} />}
+                onPick={armSpell} onOpenSearch={openSpellSearch} onOpenLibrary={openSpellLibrary} onDismiss={dismissSpellPicker} onClose={closeSpellPicker} />} />}
             spellPlacement={placement && {
               controller: spellController, placement, onReadout: spellReadout.update, onCommit: commitPlacement,
             }}
@@ -1817,6 +1830,15 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
           onClose={() => setIsSettingsOpen(false)} returnFocusTo={settingsOpenerRef.current} updates={desktopUpdates} />
       )}
       {isShortcutsOpen && <KeyboardShortcutsDialog onClose={() => setIsShortcutsOpen(false)} />}
+
+      {isSpellLibraryOpen && <SpellLibraryDialog effects={board.effects} motion={settings.spellMotion}
+        opener={spellLibrary.opener} onClose={() => setSpellLibrary(null)}
+        onPick={(item) => {
+          setSpellLibrary(null);
+          armSpell(item);
+          // The shared dialog restores opener focus on unmount.
+          requestAnimationFrame(focusSpellBoard);
+        }} />}
 
       {libraryMode && (
         <TokenLibraryModal

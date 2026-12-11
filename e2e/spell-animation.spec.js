@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { CHANNEL_KEY } from '../src/lib/board.js';
-import { expectPrivateTV, fireball, nearColor, openGm, pixels, seed, updateBoard, wall } from './spellHelpers.js';
+import { expectPrivateTV, fireball, nearColor, openGm, pixels, seed, token, updateBoard, wall } from './spellHelpers.js';
 
 const effects = '.spell-effects-layer .fx';
 const area = (id, x = 5, y = 6) => ({ ...fireball, id, x, y, sizeFt: 10 });
@@ -45,6 +45,8 @@ async function watchPhases(page) {
         window.spellPhases.push({
           classes: [...node.classList],
           names: body.getAnimations().map(({ animationName }) => animationName),
+          running: node.getAnimations({ subtree: true })
+            .filter(({ playState }) => playState === 'running').map(({ animationName }) => animationName),
           duration: body.getAnimations()[0]?.effect.getTiming().duration,
           opacity: Number(getComputedStyle(body).opacity),
         });
@@ -194,12 +196,30 @@ test('removal at 100 ms into a cast fades from the current opacity', async ({ pa
 test('instant casts fade on TV and stay spent and labelled on the GM view', async ({ page, context, request }) => {
   await setMotion(request, 'full');
   const project = await seed(request, 'Instant spell motion', (board) => {
-    board.effects = [{ ...area('loaded', 3), pinned: false }];
+    board.effects = [
+      { ...area('loaded', 3), pinned: false },
+      { id: 'ended-ward', spellId: 'magic-circle', x: 15, y: 6, roundsLeft: 0 },
+    ];
   });
   await openGm(page, project);
   const tv = await openTV(context, 'full');
-  await expect(page.locator('.is-spent .fx-body')).toHaveCSS('opacity', '0.35');
-  await expect(tv.locator('.is-spent .fx-body')).toHaveCSS('opacity', '0');
+  const spent = page.locator('.fx.is-spent');
+  await expect(spent).toHaveCount(2);
+  await expect(page.getByRole('img', { name: /Magic Circle.*ended/ })).toBeAttached();
+  for (const mode of ['reduced', 'low-power', 'full']) {
+    await setMotion(request, mode);
+    await openGm(page, project);
+    await expect(page.locator(`.spell-effects-layer.${mode}`)).toBeAttached();
+    await expect(spent).toHaveCount(2);
+    await expect(page.locator('.spell-effects-layer')).toHaveAttribute('data-map-tone', 'light');
+    for (const fx of await spent.all()) {
+      await expect(fx.locator('.fx-body')).toHaveCSS('opacity', '0.35');
+      await expect(fx.locator('.fx-fill')).toHaveCSS('fill', 'rgb(93, 93, 93)');
+      await expect(fx.locator('.fx-edge')).toHaveCSS('stroke-dasharray', '7px, 5px');
+      await expect(fx.locator('.fx-edge')).toHaveCSS('vector-effect', 'non-scaling-stroke');
+    }
+  }
+  await expect(tv.locator(effects)).toHaveCount(0);
   await Promise.all([watchPhases(page), watchPhases(tv)]);
   await publish(request, project, page, (board) => {
     board.effects.push({ ...area('fresh', 7), pinned: false }, area('pinned', 11));
@@ -207,21 +227,24 @@ test('instant casts fade on TV and stay spent and labelled on the GM view', asyn
   await expectPhase(tv, ['is-cast', 'is-instant'], 'fx-cast', 420);
   await expectPhase(tv, ['is-fading'], 'fx-fade', 320);
   await expectPhase(page, ['is-fading'], 'fx-spend', 320);
-  await expect(tv.locator('.fx.is-spent')).toHaveCount(2);
-  await expect(tv.locator('.fx.is-spent .fx-body').last()).toHaveCSS('opacity', '0');
-  await expect(tv.locator('.fx:not(.is-spent) .fx-body')).toHaveCSS('opacity', '1');
-  await expect(page.locator('.fx.is-spent .fx-body').last()).toHaveCSS('opacity', '0.35');
+  await expect(tv.locator(effects)).toHaveCount(1);
+  await expect(tv.locator('.fx.is-spent')).toHaveCount(0);
+  await expect(tv.locator('.fx-body')).toHaveCSS('opacity', '1');
+  await expect(spent).toHaveCount(3);
+  await tv.reload();
+  await expect(tv.locator('.board-player')).toBeVisible();
+  await expect(tv.locator(effects)).toHaveCount(1);
+  await expectPrivateTV(tv);
+  await watchPhases(tv);
   await expect(page.locator('.spell-effect-label-name').filter({ hasText: 'Fireball' })).toHaveCount(3);
-  await tv.evaluate(() => { window.spellPhases = []; });
   await publish(request, project, page, (board) => {
     board.effects.find(({ id }) => id === 'pinned').pinned = false;
   });
   await expectPhase(tv, ['is-fading'], 'fx-fade', 320);
   const fadingOpacity = await tv.evaluate(() => window.spellPhases.find(({ classes }) => classes.includes('is-fading')).opacity);
   expect(fadingOpacity).toBeGreaterThan(0);
-  await expect(tv.locator('.fx.is-spent')).toHaveCount(3);
-  await expect(tv.locator('.fx.is-spent .fx-body').last()).toHaveCSS('opacity', '0');
-  await expectPrivateTV(tv);
+  await expect(tv.locator(effects)).toHaveCount(0);
+  await expect(spent).toHaveCount(4);
 });
 
 test('reduced motion uses a short cast fade and only opacity pulses on sustained fills', async ({ page, request }) => {
@@ -437,4 +460,68 @@ test('cast and ripple frames stay clipped at the wall on GM and TV', async ({ pa
     }
   }
   await expectPrivateTV(tv);
+});
+
+
+test('Full keeps running cast motion under OS reduced motion and shows the live Settings hint', async ({ page, request }) => {
+  await setMotion(request, 'auto');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const project = await seed(request, 'Explicit Full spell motion under OS reduction', () => {});
+  await openGm(page, project);
+  const settings = page.getByRole('navigation', { name: 'App settings' }).getByRole('button', { name: 'Settings' });
+  const dialog = page.getByRole('dialog', { name: 'Settings' });
+  const modes = dialog.getByRole('group', { name: 'Spell animations' });
+  const hint = dialog.getByText('Your system prefers reduced motion', { exact: true });
+  await settings.click();
+  await expect(modes.getByRole('button', { name: 'Auto' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(hint).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Close settings' }).click();
+
+  await watchPhases(page);
+  await publish(request, project, page, (board) => { board.effects.push({ ...area('auto-cast'), pinned: false }); });
+  await expectPhase(page, ['is-cast'], 'fx-fade-in', 150);
+  expect(await page.evaluate(() => window.spellPhases.flatMap(({ running }) => running))).not.toContain('fx-cast');
+
+  await settings.click();
+  await modes.getByRole('button', { name: 'Full' }).click();
+  await expect(hint).toBeVisible();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(hint).toHaveCount(0);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(hint).toBeVisible();
+  await modes.getByRole('button', { name: 'Reduced' }).click();
+  await expect(hint).toHaveCount(0);
+  await modes.getByRole('button', { name: 'Full' }).click();
+  await expect(hint).toBeVisible();
+  await dialog.getByRole('button', { name: 'Close settings' }).click();
+
+  await watchPhases(page);
+  await publish(request, project, page, (board) => { board.effects.push({ ...area('full-cast', 11), pinned: false }); });
+  await expect(page.locator('.spell-effects-layer')).toHaveClass(/\bfull motion-ok\b/);
+  await expectPhase(page, ['is-cast'], 'fx-cast', 420);
+  await expect.poll(() => page.evaluate(() => window.spellPhases.flatMap(({ running }) => running))).toContain('fx-cast');
+});
+
+test('caster-attached emanations follow token visibility live on the TV', async ({ page, context, request }) => {
+  const project = await seed(request, 'Spirit Guardians follows TV token visibility', (board) => {
+    board.tokens = [token('Cleric', 6, 6, { layer: 'dm' })];
+    board.effects = [
+      { id: 'guardians', spellId: 'spirit-guardians', casterId: 'Cleric', x: 6.5, y: 6.5, visibleToPlayers: true },
+      area('public-sentinel', 13),
+    ];
+  });
+  await openGm(page, project);
+  const tv = await openTV(context, 'full');
+  const gmGuardians = page.getByRole('img', { name: /Spirit Guardians/ });
+  const tvGuardians = tv.locator('.spell-effects-layer .fx-emanation');
+  await expect(gmGuardians).toBeAttached();
+  await expect(tv.locator(effects)).toHaveCount(1);
+  await expect(tvGuardians).toHaveCount(0);
+  await publish(request, project, page, (board) => { board.tokens[0].layer = 'player'; });
+  await expect(tvGuardians).toHaveCount(1);
+  await expect(gmGuardians).toBeAttached();
+  await publish(request, project, page, (board) => { board.tokens[0].visible = false; });
+  await expect(tvGuardians).toHaveCount(0);
+  await expect(tv.locator(effects)).toHaveCount(1);
+  await expect(gmGuardians).toBeAttached();
 });
