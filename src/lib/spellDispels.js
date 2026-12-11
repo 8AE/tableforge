@@ -54,6 +54,13 @@ export function resolveBoardSpellDispels(board, previous) {
 
 export function applyBoardSpellDispels(board, previous) {
   const dispelled = resolveBoardSpellDispels(board, previous);
+  if (previous && dispelled.size) {
+    const existing = resolveBoardSpellDispels(previous, previous);
+    for (const [target, source] of dispelled) {
+      const before = existing.get(target);
+      if (before?.key === source.key && before.spellId === source.spellId) dispelled.delete(target);
+    }
+  }
   if (!dispelled.size) return { board, notices: [] };
   const notices = [];
   const record = (key, target) => {
@@ -72,4 +79,19 @@ export function applyBoardSpellDispels(board, previous) {
     ? { ...token, lightBrightFeet: 0, lightDimFeet: 0, lightPreset: '', lightSpellLevel: null } : token);
   const lights = (board.lighting?.lights || []).filter((light) => !record(`light:${light.id}`, light.name || 'light spell'));
   return { board: { ...board, effects, tokens, lighting: { ...board.lighting, lights } }, notices };
+}
+
+// The notice survives history playback, but only shows on the dispelled side
+// of the edit. Effects are retained, point lights removed, and carriers cleared.
+export function isSpellDispelNoticeActive(board, key) {
+  const separator = key.indexOf(':');
+  const type = key.slice(0, separator);
+  const id = key.slice(separator + 1);
+  if (type === 'light') return !board.lighting?.lights?.some((light) => light.id === id);
+  if (type === 'token') {
+    const token = board.tokens?.find((item) => item.id === id);
+    return Boolean(token && !token.lightBrightFeet && !token.lightDimFeet);
+  }
+  const effect = board.effects?.find((item) => item.id === id);
+  return type === 'effect' && Boolean(effect && spellEnded(effect, spellById(effect.spellId)));
 }

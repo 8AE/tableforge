@@ -117,3 +117,48 @@ export function syncSpellTimeline(previous, boardId, current, known, mode, now, 
   }
   return { boardId, entries, known, now };
 }
+
+export function applyLoopBudget(entries) {
+  const enabled = new Set(entries.filter(({ motion }) => motion.loop).slice(-LOOP_LIMIT));
+  return entries.map((entry) => ({ ...entry, frozen: Boolean(entry.motion.loop && !enabled.has(entry)) }));
+}
+
+export function observeSpellLoops(probes, setPaused, Observer = globalThis.IntersectionObserver) {
+  if (!Observer) return undefined;
+  const ids = new Set(probes.values());
+  setPaused((previous) => {
+    const next = new Set([...previous].filter((id) => ids.has(id)));
+    return next.size === previous.size ? previous : next;
+  });
+  if (!probes.size) return undefined;
+
+  let current = true;
+  const observer = new Observer((changes) => {
+    if (!current) return;
+    setPaused((previous) => {
+      const next = new Set(previous);
+      for (const { target, isIntersecting } of changes) {
+        const id = probes.get(target);
+        if (isIntersecting) next.delete(id);
+        else next.add(id);
+      }
+      return next.size === previous.size && [...next].every((id) => previous.has(id)) ? previous : next;
+    });
+  });
+  probes.forEach((id, node) => observer.observe(node));
+  return () => {
+    current = false;
+    observer.disconnect();
+  };
+}
+
+export function monitorSpellFrames(onDowngrade, requestFrame, cancelFrame) {
+  let sample;
+  const tick = (timestamp) => {
+    sample = sampleFrame(sample, timestamp);
+    if (sample.downgrade) onDowngrade();
+    else frame = requestFrame(tick);
+  };
+  let frame = requestFrame(tick);
+  return () => cancelFrame(frame);
+}

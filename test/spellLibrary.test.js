@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import test from 'node:test';
 import { areaSpec, cellsCovered, outline, snapOrigin } from '../src/lib/spellGeometry.js';
@@ -116,4 +117,40 @@ test('coverage stays within budget for all main spell areas', (t) => {
   t.diagnostic(`All ${templates.length} areas: ${totalMs.toFixed(2)} ms (best of 3)`);
   t.diagnostic(`Largest area, ${largest.id} (${count} cells): ${largestMs.toFixed(2)} ms`);
   assert.ok(totalMs < 200, `Coverage took ${totalMs.toFixed(2)} ms`);
+});
+
+test('the app catalog matches the source library with only the approved app additions', (t) => {
+  let source;
+  try {
+    source = JSON.parse(readFileSync('/workspace/tableforge-spell-library/spells.json', 'utf8'));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    t.skip('The source spell library checkout is absent');
+    return;
+  }
+  const app = JSON.parse(readFileSync(new URL('../src/data/spells.json', import.meta.url), 'utf8'));
+  const topic = 'Ward and detection spells shown to players';
+  assert.equal(source.meta.decisions.some((entry) => entry.topic === topic), false);
+  const [appRuling] = app.meta.decisions.filter((entry) => entry.topic === topic);
+  assert.deepEqual(appRuling, {
+    topic,
+    decision: 'Detection and ward spells are hidden from players by default. Exceptions: Magic Circle is visible. Antimagic Field and Zone of Truth stay hidden. A per-effect toggle overrides both ways.',
+    by: 'Ahmad / figma bro',
+    date: '2026-12-10',
+  });
+  assert.equal(app.meta.decisions.filter((entry) => entry.topic === topic).length, 1);
+  app.meta.decisions = app.meta.decisions.filter((entry) => entry.topic !== topic);
+  const enclosed = new Set(['prismatic-wall', 'wall-of-force', 'wall-of-ice']);
+  const note = 'Non-SRD: verify against the 2024 PHB';
+  for (const entry of source.spells) {
+    if (enclosed.has(entry.id)) {
+      assert.equal(Object.hasOwn(entry.area.alt, 'enclosesInterior'), false, entry.id);
+      entry.area.alt.enclosesInterior = true;
+    }
+    if (entry.srd === false) {
+      assert.ok(!entry.unsure.includes(note), entry.id);
+      entry.unsure.push(note);
+    }
+  }
+  assert.deepEqual(app, source);
 });

@@ -435,27 +435,60 @@ const isHiddenCarrier = (token) => !isPartyViewer(token) && (token.layer === 'dm
 
 const boardSightFeet = (board, feetPerCell) => Math.hypot(Number(board.columns) || 0, Number(board.rows) || 0) * feetPerCell + feetPerCell * 2;
 
-function buildViewers(board, tile, tokens, sightFeet, casterFor) {
-  return tokens.filter(isPartyViewer).map((token) => {
-    const cast = casterFor(token);
-    const senses = tokenSenses(token);
-    const ranged = (kind, range) => cast && rangePolygon(`${kind}-${token.id}`, token, cast, tokenReachFeet(token, range, board));
-    const center = tokenCenter(token, board);
-    return {
-      id: token.id,
-      origin: { x: center.x * tile, y: center.y * tile },
-      los: cast && rangePolygon(`los-${token.id}`, token, cast, sightFeet),
-      darkvision: ranged('darkvision', senses.darkvisionFeet),
-      blindsight: ranged('blindsight', senses.blindsightFeet),
-      // Walls and closed doors are total cover for tremorsense too.
-      tremorsense: ranged('tremorsense', senses.tremorsenseFeet),
-      truesight: ranged('truesight', senses.truesightFeet),
-      devilsSight: senses.devilsSight ? ranged('devils-sight', DEVILS_SIGHT_FEET) : null,
-    };
-  });
+// Keep geometry separate from scene assembly, which also depends on lights
+// and token awareness. Both the wall-only and spell-blocked layouts use this.
+function rememberGeometry(cache, key, build, limit) {
+  if (!cache) return build();
+  if (cache.has(key)) {
+    const value = cache.get(key);
+    cache.delete(key);
+    cache.set(key, value);
+    return value;
+  }
+  const value = build();
+  cache.set(key, value);
+  if (cache.size > limit) cache.delete(cache.keys().next().value);
+  return value;
 }
 
-function lightingCasts(board, tile, walls, createCaster, parsePoints) {
+export function createViewerGeometryCache() {
+  return { layouts: new Map(), stats: { baseRecasts: 0, blockedRecasts: 0 } };
+}
+
+function viewerLayout(cache, board, tile, walls, blockerKey = '') {
+  if (!cache) return {};
+  const grid = normalizeGrid(board.grid || { mode: board.gridMode });
+  const key = JSON.stringify([board.id, board.columns, board.rows, tile, grid.mode, grid.feetPerCell,
+    wallSignature(walls), blockerKey]);
+  return rememberGeometry(cache.layouts, key, () => ({
+    viewers: new Map(), casters: new Map(), pointDarkness: new Map(),
+  }), 8);
+}
+
+function cachedViewer(layout, token, build) {
+  if (!layout.viewers) return build();
+  const key = JSON.stringify([token.id, token.x, token.y, token.tokenKind, tokenFootprint(token), tokenSenses(token)]);
+  return rememberGeometry(layout.viewers, key, build, 64);
+}
+
+function buildViewer(board, tile, token, sightFeet, cast) {
+  const senses = tokenSenses(token);
+  const ranged = (kind, range) => cast && rangePolygon(`${kind}-${token.id}`, token, cast, tokenReachFeet(token, range, board));
+  const center = tokenCenter(token, board);
+  return {
+    id: token.id,
+    origin: { x: center.x * tile, y: center.y * tile },
+    los: cast && rangePolygon(`los-${token.id}`, token, cast, sightFeet),
+    darkvision: ranged('darkvision', senses.darkvisionFeet),
+    blindsight: ranged('blindsight', senses.blindsightFeet),
+    // Walls and closed doors are total cover for tremorsense too.
+    tremorsense: ranged('tremorsense', senses.tremorsenseFeet),
+    truesight: ranged('truesight', senses.truesightFeet),
+    devilsSight: senses.devilsSight ? ranged('devils-sight', DEVILS_SIGHT_FEET) : null,
+  };
+}
+
+function lightingCasts(board, tile, walls, createCaster, parsePoints, darkZones = new Map()) {
   const withParsedPoints = (cast) => (token, radius, cone, hitEpsilon) => {
     const points = cast(token, radius, cone, hitEpsilon);
     return points ? { points, parsed: parsePoints(points) } : null;
@@ -463,10 +496,9 @@ function lightingCasts(board, tile, walls, createCaster, parsePoints) {
   const cast = withParsedPoints(createCaster(walls, tile, board));
   const segments = walls.map((wall) => wallEndpoints(wall, tile));
   const eps = originHitEpsilon(tile);
-  const darkZones = new Map();
   const darknessCast = (token, radius) => {
     const key = `${token.x},${token.y},${radius}`;
-    if (!darkZones.has(key)) {
+    return rememberGeometry(darkZones, key, () => {
       const origin = tokenCenter(token, board);
       const zone = castFromWallOrigin(segments, { x: origin.x * tile, y: origin.y * tile }, tile, [],
         (point, trim) => {
@@ -480,9 +512,8 @@ function lightingCasts(board, tile, walls, createCaster, parsePoints) {
           };
         },
         (polygon) => polygon ? polygonArea(polygon.parsed.map(({ x, y }) => [x, y])) : 0);
-      darkZones.set(key, zone);
-    }
-    return darkZones.get(key);
+      return zone;
+    }, 64);
   };
   const zoneCache = new Map();
   const getZone = (spell) => {
@@ -539,10 +570,17 @@ export function resolveCatalogSpellDispels(board, tile, effectSources, effectBea
  */
 export function buildLightingScene({
   board, tile, walls = lightBlockingWalls(board), viewerTokens, player = '',
-  createCaster = createVisionPolygonCaster, parsePoints = parsePolygon,
+  createCaster = createVisionPolygonCaster, parsePoints = parsePolygon, viewerCache,
 }) {
-  const { cast, darknessCast, overlap } = lightingCasts(board, tile, walls, createCaster, parsePoints);
-  const base = (dispelled) => assembleScene({ board, tile, cast, darknessCast, viewerTokens, player, dispelled });
+  const layout = viewerLayout(viewerCache, board, tile, walls);
+  const { cast, darknessCast, overlap } = lightingCasts(board, tile, walls, createCaster, parsePoints, layout.pointDarkness);
+  const sightFeet = boardSightFeet(board, boardFeetPerCell(board));
+  const viewers = (viewerTokens || viewerTokensFor(board, player)).filter(isPartyViewer).map((token) =>
+    cachedViewer(layout, token, () => {
+      if (viewerCache) viewerCache.stats.baseRecasts++;
+      return buildViewer(board, tile, token, sightFeet, cast);
+    }));
+  const base = (dispelled) => assembleScene({ board, tile, cast, darknessCast, viewers, dispelled });
   let dispelled = resolveSpellDispels(board, (token) => !isHiddenCarrier(token), overlap);
   let stage = base(dispelled);
   const shownIds = new Set(stage.shownHidden.map((token) => token.id));
@@ -561,7 +599,7 @@ export function buildLightingScene({
   };
 }
 
-function assembleScene({ board, tile, cast, darknessCast, viewerTokens, player, dispelled }) {
+function assembleScene({ board, tile, cast, darknessCast, viewers, dispelled }) {
   const lighting = board.lighting || {};
   const ambient = normalizeAmbient(lighting.ambient);
   const feetPerCell = boardFeetPerCell(board);
@@ -594,8 +632,6 @@ function assembleScene({ board, tile, cast, darknessCast, viewerTokens, player, 
     const bright = rangePolygon(`source-bright-${light.id}`, sourceOrigin(light), cast, light.brightFeet, { center: light }, cone);
     if (bright) brightLights.push(bright);
   });
-
-  const viewers = buildViewers(board, tile, viewerTokens || viewerTokensFor(board, player), boardSightFeet(board, feetPerCell), () => cast);
 
   const scene = {
     ambient,
@@ -863,19 +899,28 @@ const SCENE_CACHE_SIZE = 8;
 let sceneBoardId;
 let previousParsed = new Map();
 
+const lightingViewerCache = createViewerGeometryCache();
+const lightingSceneKey = (board, tile, player) => {
+  const viewer = normalizePartyVision(board.lighting?.partyVision) === 'per-player' && typeof player === 'string' ? nameKey(player) : '';
+  return `${lightingSignature(board, tile, player)}|${viewer}`;
+};
+
 /**
  * The one lighting scene for a board, shared by the canvas and the sidebar.
  * Cached by the lighting signature and applicable player. The canvas uses
  * a hash of that cache key for its SVG mask ids.
  */
-export function getLightingScene(board = {}, tile = Number(board.tileSize) || 42, player = '') {
+export function getLightingScene(board = {}, tile = Number(board.tileSize) || 42, player = '', viewerCache = lightingViewerCache) {
+  const signature = lightingSceneKey(board, tile, player);
+  if (viewerCache !== lightingViewerCache) {
+    return { ...buildLightingScene({ board, tile, player, viewerCache }), key: hashString(signature) };
+  }
   if (sceneBoardId !== board.id) {
     sceneCache.clear();
     previousParsed.clear();
+    lightingViewerCache.layouts.clear();
     sceneBoardId = board.id;
   }
-  const viewerKey = normalizePartyVision(board.lighting?.partyVision) === 'per-player' && typeof player === 'string' ? nameKey(player) : '';
-  const signature = `${lightingSignature(board, tile, player)}|${viewerKey}`;
   const cached = sceneCache.get(signature);
   if (cached) return cached;
   // During a drag most polygons are unchanged. Share their parsed coordinates
@@ -886,7 +931,7 @@ export function getLightingScene(board = {}, tile = Number(board.tileSize) || 42
     parsed.set(points, coordinates);
     return coordinates;
   };
-  const scene = { ...buildLightingScene({ board, tile, player, parsePoints }), key: hashString(signature) };
+  const scene = { ...buildLightingScene({ board, tile, player, parsePoints, viewerCache }), key: hashString(signature) };
   previousParsed = parsed;
   sceneCache.set(signature, scene);
   if (sceneCache.size > SCENE_CACHE_SIZE) sceneCache.delete(sceneCache.keys().next().value);
@@ -926,29 +971,30 @@ function edgeSensePolygon(id, token, board, tile, origin, cast, range) {
 // Spell outlines limit ordinary vision. Darkness-piercing senses cast past
 // darkness, and creature-only senses also cast past fog. Tiny Hut blocks
 // all of these casts from outside and is transparent from inside.
-export function withVisionBlockers(scene, board, tile, player, blockers) {
+export function withVisionBlockers(scene, board, tile, player, blockers, viewerCache = lightingViewerCache) {
   if (!blockers.length) return scene;
   const key = JSON.stringify(blockers.map(({ key }) => key));
   let cache = viewerSceneCache.get(scene);
   if (!cache) viewerSceneCache.set(scene, cache = new Map());
   if (cache.has(key)) return cache.get(key);
   const walls = lightBlockingWalls(board);
-  const casters = new Map();
+  const layout = viewerLayout(viewerCache, board, tile, walls, key);
+  const casters = layout.casters || new Map();
   const casterFor = (token, applicable) => {
     const center = tokenCenter(token, board);
-    const layout = applicable.filter((blocker) => !blocker.oneWay || !blocker.contains(center));
-    if (layout.some((blocker) => blocker.blinds && blocker.contains(center))) return null;
-    const signature = JSON.stringify(layout.map(({ key }) => key));
-    if (!casters.has(signature)) {
-      casters.set(signature, createParsedVisionCaster([...walls, ...layout.flatMap(({ segments }) => segments)], tile, board));
-    }
-    return casters.get(signature);
+    const subset = applicable.filter((blocker) => !blocker.oneWay || !blocker.contains(center));
+    if (subset.some((blocker) => blocker.blinds && blocker.contains(center))) return null;
+    const signature = JSON.stringify(subset.map(({ key }) => key));
+    return rememberGeometry(casters, signature, () =>
+      createParsedVisionCaster([...walls, ...subset.flatMap(({ segments }) => segments)], tile, board), 32);
   };
   const sightBlockers = blockers.filter((blocker) => !blocker.magical);
   const cover = sightBlockers.filter((blocker) => !blocker.blinds);
-  const viewers = viewerTokensFor(board, player).map((token) => {
-    const [viewer] = buildViewers(board, tile, [token], boardSightFeet(board, boardFeetPerCell(board)),
-      () => casterFor(token, blockers));
+  const darknessZones = blockers.filter((blocker) => blocker.magical).map(({ zone }) => zone);
+  const sightFeet = boardSightFeet(board, boardFeetPerCell(board));
+  const viewers = viewerTokensFor(board, player).map((token) => cachedViewer(layout, token, () => {
+    if (viewerCache) viewerCache.stats.blockedRecasts++;
+    const viewer = buildViewer(board, tile, token, sightFeet, casterFor(token, blockers));
     const senses = tokenSenses(token);
     const ranged = (kind, range, cast) => edgeSensePolygon(`${kind}-${token.id}`, token, board, tile, viewer.origin, cast, range);
     const see = senses.truesightFeet || senses.blindsightFeet || senses.devilsSight ? casterFor(token, sightBlockers) : null;
@@ -961,16 +1007,18 @@ export function withVisionBlockers(scene, board, tile, player, blockers) {
     ].filter(Boolean);
     viewer.creatureBlindsight = see === sense ? blindsight : ranged('creature-blindsight', senses.blindsightFeet, sense);
     viewer.tremorsense = sense && rangePolygon(`tremorsense-${token.id}`, token, sense, tokenReachFeet(token, senses.tremorsenseFeet, board));
+    if (viewer.darknessSight.length && darknessZones.length) {
+      const zones = layout.zoneEdges ??= darknessZones.map(withZoneEdges);
+      viewer.hasDarknessReveal = viewer.darknessSight.some((polygon) => {
+        const extent = withZoneEdges(polygon);
+        return zones.some((zone) => zonesIntersect(zone, extent, originHitEpsilon(tile)));
+      });
+    }
     return viewer;
-  });
-  const darknessZones = blockers.filter((blocker) => blocker.magical).map(({ zone }) => zone);
+  }));
   const allowed = ({ center }) => !center || !inAny({ x: center.x * tile, y: center.y * tile }, darknessZones);
   const darknessSight = viewers.flatMap((viewer) => viewer.darknessSight);
-  const zones = darknessSight.length ? darknessZones.map(withZoneEdges) : [];
-  const hasDarknessReveal = zones.length > 0 && darknessSight.some((sense) => {
-    const extent = withZoneEdges(sense);
-    return zones.some((zone) => zonesIntersect(zone, extent, originHitEpsilon(tile)));
-  });
+  const hasDarknessReveal = viewers.some((viewer) => viewer.hasDarknessReveal);
   const result = {
     ...scene, viewers, darknessZones, darknessSight, hasDarknessReveal, key: `${scene.key}-${hashString(key)}`,
     brightLights: darknessZones.length ? scene.brightLights.filter(allowed) : scene.brightLights,
