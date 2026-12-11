@@ -472,7 +472,7 @@ path.fx-anim, .fx-anim path, .fx-anim line, .fx-origin { vector-effect: non-scal
 .spell-snap-field .segmented { display: flex; }
 .spell-snap-field .segment { flex: 1; justify-content: center; }
 .spell-placement-toggles, .spell-placement-recents { border-top: 1px solid var(--border); padding-top: 8px; }
-.inspector-section-body .spell-placement-toggle {
+:is(.inspector-section-body, .spell-library-detail-body) .spell-placement-toggle {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -659,3 +659,186 @@ path.fx-anim, .fx-anim path, .fx-anim line, .fx-origin { vector-effect: non-scal
   font-weight: 600;
 }
 .spell-round-popover .btn { justify-content: flex-start; white-space: nowrap; }
+
+/* Spell Library */
+.project-nav-row[aria-haspopup="dialog"][aria-expanded="true"] { background: var(--selected); }
+.spell-library-dialog {
+  width: min(1360px, 100%);
+  height: min(840px, calc(100dvh - 48px));
+}
+
+.spell-library-dialog .dialog-header { padding-bottom: 16px; }
+.spell-library-tabs { display: flex; flex-wrap: wrap; gap: 2px; }
+.spell-library-tabs .tab span { margin-inline-start: 3px; color: var(--ink3); font-size: 12px; }
+
+.spell-library-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  border-top: 1px solid var(--border);
+}
+.spell-library-browser {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  min-height: 0;
+  padding: 20px 24px 0;
+}
+.spell-library-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.spell-library-count { margin-inline-start: auto; color: var(--ink3); font-size: 13px; }
+.spell-library-filter { position: relative; }
+.spell-library-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 10px 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-pill);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+}
+.spell-library-chip svg { color: var(--ink3); }
+.spell-library-chip:hover { background: var(--hover); }
+.spell-library-chip[data-active="true"] {
+  background: var(--tint);
+  border-color: transparent;
+  box-shadow: 0 0 0 1.5px var(--ink);
+  font-weight: 600;
+}
+.spell-library-filter-popover {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + 6px);
+  left: 0;
+  width: max-content;
+  min-width: 132px;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-lg);
+  background: var(--surface);
+}
+.spell-library-filter-popover [role="listbox"] { max-height: min(230px, 32dvh); overflow: auto; }
+.spell-library-filter-popover [role="option"] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  text-align: start;
+}
+.spell-library-filter-popover [role="option"]:is(:hover, :focus) { background: var(--hover); }
+.spell-library-filter-popover [role="option"]:focus-visible { outline-offset: -2px; }
+.spell-library-filter-popover [role="option"] span { width: 14px; }
+.spell-library-filter-popover > .btn { margin-top: 4px; width: 100%; }
+
+.spell-library-grid {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  padding: 3px 3px 20px;
+  margin-inline: -3px;
+}
+.spell-library-grid-row {
+  display: grid;
+  grid-template-columns: repeat(var(--spell-library-columns), minmax(0, 1fr));
+  gap: 12px;
+}
+.spell-library-card {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+  cursor: pointer;
+}
+.spell-library-card:hover { border-color: var(--border-control); }
+.spell-library-card[aria-selected="true"] { border-color: transparent; box-shadow: 0 0 0 1.5px var(--ink); }
+.spell-library-card:focus-visible { outline: 2px solid var(--focus); outline-offset: -3px; }
+.spell-library-card-meta { display: grid; gap: 3px; padding: 10px 12px 12px; }
+.spell-library-card-meta strong { font-size: 13.5px; font-weight: 600; }
+.spell-library-card-meta small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--ink3); }
+.spell-library-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.spell-library-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: var(--r-pill);
+  background: var(--sunken);
+  color: var(--ink2);
+  padding: 2px 7px;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* Use a stone corridor crop from the design board in both themes. */
+.spell-library-preview {
+  height: 112px;
+  background: #423e36 url('./assets/spell-preview-map.jpg') center 45% / 190% auto no-repeat;
+}
+.spell-library-preview svg { display: block; width: 100%; height: 100%; }
+.spell-library-preview.is-detail { height: 170px; border-radius: 14px; overflow: hidden; }
+@media (prefers-reduced-motion: reduce) {
+  .spell-library-preview .fx-anim { animation: none; }
+}
+
+.spell-library-detail {
+  display: flex;
+  flex-direction: column;
+  width: min(360px, 37%);
+  border-inline-start: 1px solid var(--border);
+  background: var(--bg);
+}
+.spell-library-detail-body {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 20px 24px 16px;
+}
+.spell-library-caption { color: var(--ink3); font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
+.spell-library-detail .spell-placement-toggle { font-size: 13px; }
+.spell-library-detail .spell-placement-toggle small { font-size: 12px; }
+.spell-library-detail h3 { margin: 0; font-size: 16px; }
+.spell-library-detail header p, .spell-library-attribution { margin: 3px 0 0; font-size: 12px; color: var(--ink3); }
+.spell-library-attribution summary { cursor: pointer; }
+.spell-library-attribution p { margin-bottom: 0; }
+.spell-library-variants { display: flex; width: fit-content; }
+.spell-library-variants button { text-transform: capitalize; }
+.spell-library-facts { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; font-size: 13px; margin: 0; }
+.spell-library-facts dt { color: var(--ink3); }
+.spell-library-facts dd { margin: 0; font-weight: 500; }
+.spell-library-warning { color: var(--warning); background: var(--warning-soft); }
+.spell-library-notes { border-radius: 10px; padding: 8px 10px; font-size: 12px; }
+.spell-library-notes strong { display: flex; align-items: center; gap: 5px; }
+.spell-library-notes ul { margin: 4px 0 0; padding-inline-start: 18px; }
+.spell-library-footer { border-top: 1px solid var(--border); }
+.spell-library-footer > .btn { flex: 1 1 auto; }
+.spell-library-empty { text-align: center; padding: 24px; color: var(--ink2); }
+
+@media (max-width: 720px) {
+  .spell-library-dialog .dialog-header { gap: 8px; padding: 12px; }
+  .spell-library-dialog .dialog-title { flex-basis: 130px; }
+  .spell-library-body { flex-direction: column; }
+  .spell-library-browser { padding: 12px 12px 0; gap: 8px; }
+  .spell-library-detail { width: 100%; height: 44%; border-inline-start: 0; border-top: 1px solid var(--border); }
+  .spell-library-detail-body, .spell-library-footer { padding: 12px; }
+  .spell-library-preview.is-detail { height: 112px; }
+}

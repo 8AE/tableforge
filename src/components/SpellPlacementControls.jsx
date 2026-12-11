@@ -25,11 +25,12 @@ function SpellRow({ item, onPick, menu }) {
   );
 }
 
-export function SpellPicker({ mode, recent, onPick, onOpenSearch, onDismiss, onClose }) {
+export function SpellPicker({ mode, recent, onPick, onOpenSearch, onOpenLibrary, onDismiss, onClose }) {
   const root = useRef(null);
   const search = useRef(null);
   const [query, setQuery] = useState('');
   const searching = mode === 'search' || !recent.length;
+  const searchResults = useRef(null);
   const items = searching ? spells.filter((spell) => spell.name.toLowerCase().includes(query.trim().toLowerCase()))
     .flatMap((spell) => (spell.area.alt ? ['main', 'alt'] : ['main']).map((variant) => ({ spellId: spell.id, variant }))) : recent;
 
@@ -54,7 +55,7 @@ export function SpellPicker({ mode, recent, onPick, onOpenSearch, onDismiss, onC
     if (!event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === 'e' && isSpellShortcutTarget(event.target)) {
       event.preventDefault();
       if (event.repeat) return;
-      if (event.shiftKey && !searching) onOpenSearch();
+      if (event.shiftKey) onOpenLibrary(event.target);
       else onClose();
       return;
     }
@@ -63,7 +64,7 @@ export function SpellPicker({ mode, recent, onPick, onOpenSearch, onDismiss, onC
     const index = buttons.indexOf(event.target);
     if (event.key === 'Enter' && event.target === search.current) {
       event.preventDefault();
-      buttons[0].click();
+      searchResults.current.querySelector('[role=menuitem]')?.click();
       return;
     }
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
@@ -86,13 +87,18 @@ export function SpellPicker({ mode, recent, onPick, onOpenSearch, onDismiss, onC
             onChange={(event) => setQuery(event.target.value)} />
         </label>
       ) : <div className="spell-picker-heading">Recent spells</div>}
-      <div className="spell-picker-list" role="menu" aria-label={searching ? 'Spell search results' : 'Recent spells'}>
+      <div ref={searchResults} className="spell-picker-list" role="menu" aria-label={searching ? 'Spell search results' : 'Recent spells'}>
         {items.map((item) => <SpellRow key={`${item.spellId}:${item.variant}`} item={item} onPick={onPick} menu />)}
-        {!searching && <button className="spell-row spell-picker-footer" type="button" role="menuitem" tabIndex={-1} onClick={onOpenSearch}>
-          <BookOpen size={16} aria-hidden="true" /> Open spell library <kbd>Shift E</kbd>
-        </button>}
       </div>
       {!items.length && <p className="empty-note" role="status">No spells found.</p>}
+      <div role="menu" aria-label="Spell browsing">
+        {!searching && <button className="spell-row spell-picker-footer" type="button" role="menuitem" onClick={onOpenSearch}>
+          <Search size={16} aria-hidden="true" /> Search spells
+        </button>}
+        <button className="spell-row spell-picker-footer" type="button" role="menuitem" onClick={(event) => onOpenLibrary(event.currentTarget)}>
+          <BookOpen size={16} aria-hidden="true" /> Open spell library <kbd>Shift E</kbd>
+        </button>
+      </div>
     </div>
   );
 }

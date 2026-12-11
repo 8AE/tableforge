@@ -28,7 +28,9 @@ async function drag(page, from, to) {
 }
 
 async function pick(page, name, row) {
-  await page.keyboard.press('Shift+e');
+  await page.keyboard.press('e');
+  const quickSearch = spellRow(page, 'Search spells');
+  if (await quickSearch.isVisible()) await quickSearch.click();
   const search = searchBox(page);
   await expect(search).toBeFocused();
   await search.fill(name);
@@ -90,8 +92,10 @@ test('search, preview, cancel, place, sync and undo a Fireball', async ({ page, 
   await expect.poll(() => storedEffects(request, project)).toEqual([]);
   await page.keyboard.press('e');
   await expect(spellRow(page.getByRole('menu', { name: 'Recent spells' }), fireballRow)).toBeFocused();
-  await spellRow(page, 'Open spell library Shift E').click();
+  await spellRow(page, 'Search spells').click();
   await expect(searchBox(page)).toBeFocused();
+  await searchBox(page).fill('Wall of Fire');
+  await expect(page.getByRole('menu', { name: 'Spell search results' }).getByRole('menuitem')).toHaveCount(2);
 });
 
 test('square count is announced after pointer idle and only when the text changes', async ({ page, request }) => {
@@ -100,7 +104,7 @@ test('square count is announced after pointer idle and only when the text change
   const now = Date.now();
   await page.clock.install({ time: now });
   await page.clock.pauseAt(now + 1000);
-  await page.keyboard.press('Shift+e');
+  await page.keyboard.press('e');
   await searchBox(page).fill('Fireball');
   await searchBox(page).press('Enter');
   const status = page.locator('.spell-placement-tray').getByRole('status');

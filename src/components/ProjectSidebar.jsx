@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { Ellipsis, Home, Keyboard, Library, PanelLeftClose, PanelLeftOpen, Plus, Settings, Users } from 'lucide-react';
+import { Ellipsis, Home, Keyboard, Library, PanelLeftClose, PanelLeftOpen, Plus, Settings, Users, WandSparkles } from 'lucide-react';
 import { LogoMark } from './LogoMark';
 import { startPlayerDrag } from './Topbar';
 
@@ -31,7 +31,7 @@ function SidebarMenu({ label, icon, children, className }) {
 }
 
 export function ProjectSidebar({
-  name, boards, boardId, startingBoardId, confirmedBoardId, collapsed, onToggle, onHome, onLibrary, onShortcuts, onOpenSettings,
+  name, boards, boardId, startingBoardId, confirmedBoardId, collapsed, onToggle, onHome, onLibrary, spellLibraryOpen, onSpellLibrary, onShortcuts, onOpenSettings,
   addOptions, onSelect, onSettings, onDuplicate, onDelete, onPublish, canPublish,
 }) {
   const sidebarRef = useRef(null);
@@ -59,6 +59,7 @@ export function ProjectSidebar({
           {addOptions.map(([label, run]) => <button type="button" key={label} onClick={run}>{label}</button>)}
         </SidebarMenu>
         <button type="button" className="project-nav-row" onClick={onLibrary}><Library size={16} /><span>Token library</span></button>
+        <button type="button" className="project-nav-row" aria-haspopup="dialog" aria-expanded={spellLibraryOpen} onClick={onSpellLibrary}><WandSparkles size={16} /><span>Spell library</span></button>
         <button type="button" className="project-nav-row" onClick={onShortcuts}><Keyboard size={16} /><span>Keyboard shortcuts</span></button>
       </nav>
       <div className="project-sidebar-section"><span title={name}>{name}</span><span>{boards.length} {boards.length === 1 ? 'board' : 'boards'}</span></div>

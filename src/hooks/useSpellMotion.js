@@ -23,7 +23,7 @@ export function useSpellMotion(choice, isGm) {
   const reduced = useSystemReducedMotion();
   const [downgraded, setDowngraded] = useState(() => sessionDowngraded);
   const mode = resolveSpellMotion(choice, { reduced, isGm, cores: navigator.hardwareConcurrency, downgraded });
-  return { mode, motionOk: choice === 'full', monitor: choice === 'auto' && mode === 'full', setDowngraded };
+  return { mode, reduced, motionOk: choice === 'full', monitor: choice === 'auto' && mode === 'full', setDowngraded };
 }
 
 export function useSpellFrameMonitor(active, setDowngraded) {
