@@ -1,3 +1,5 @@
+import { normalizeSpellInspectorFields, normalizeSpellRound } from './spellState.js';
+
 export const STORAGE_KEY = 'tableforge-board-state';
 export const CHANNEL_KEY = 'tableforge-board-sync';
 export const tileFeet = 5;
@@ -60,6 +62,7 @@ export function makeBoard(name = 'Blackstone Crossing', gridMode = GRID_SQUARE_5
     lighting: { ...defaultLighting },
     doors: [],
     effects: [],
+    round: 1,
     spellTemplates: normalizeSpellTemplates(),
     tokens: [
       { id: 'hero-1', x: 5, y: 7, label: 'Kara', color: '#3ea7ff', layer: 'player', size: 1, visible: true, visionEnabled: true },
@@ -139,6 +142,7 @@ export function migrateState(raw) {
       lighting: { ...defaultLighting },
       doors: [],
       effects: normalizeEffects(raw.board.effects),
+      round: normalizeSpellRound(raw.board.round),
       spellTemplates: normalizeSpellTemplates(raw.board.spellTemplates),
       tokens: (raw.tokens || []).map((token) => normalizeBoardToken(token)),
       drawings: (raw.drawings || []).map((drawing) => normalizeDrawing(drawing)),
@@ -404,6 +408,7 @@ export function normalizeSpellEffect(input) {
     || !Number.isFinite(x) || !Number.isFinite(y)) return null;
 
   return {
+    ...normalizeSpellInspectorFields(input),
     id, spellId, x, y,
     variant: input.variant === 'alt' ? 'alt' : 'main',
     angle: Number.isFinite(angle) ? angle : 0,
@@ -428,6 +433,7 @@ export function normalizeBoard(board = {}) {
     background: normalizeBackground(board.background),
     lighting: normalizeLighting(board.lighting),
     effects: normalizeEffects(board.effects),
+    round: normalizeSpellRound(board.round),
     spellTemplates: normalizeSpellTemplates(board.spellTemplates),
     tokens: (board.tokens || []).map((token) => normalizeBoardToken(token)),
     drawings: (board.drawings || []).map((drawing) => normalizeDrawing(drawing)),
@@ -767,6 +773,7 @@ export function offsetEntity(item, type, dx, dy) {
 
 export function getBoardEntity(board, target) {
   if (!board || !target) return null;
+  if (target.type === 'effect') return board.effects?.find((effect) => effect.id === target.id) || null;
   if (target.type === 'token') return board.tokens.find((token) => token.id === target.id) || null;
   if (target.type === 'drawing') return board.drawings.find((drawing) => drawing.id === target.id) || null;
   if (target.type === 'wall') return board.lighting?.walls?.find((wall) => wall.id === target.id) || null;

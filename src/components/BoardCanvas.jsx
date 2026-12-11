@@ -1,3 +1,7 @@
+import { aimPlacedEffect, hitSpellEffects, moveSpellEffect, nextHitEffect } from '../lib/spellInspector.js';
+import { SpellBoardStatus } from './SpellEffectInspector.jsx';
+import { effectGeometry } from '../lib/spellEffects.js';
+import { SpellEffectFloatBar, SpellSelectionOutline } from './SpellEffectSelection.jsx';
 import { useSpellMotion, useSpellTimeline } from '../hooks/useSpellMotion.js';
 import React, { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -83,6 +87,10 @@ export function BoardCanvas({
   spellMotion = 'auto',
   spellPlacement,
   spellTray,
+  selectedEffect,
+  onPatchEffect,
+  onRotateEffect,
+  onPinEffect,
 }) {
   const [drag, setDrag] = useState(null);
   const [contextMenu, setContextMenu] = useState(null);
@@ -95,6 +103,7 @@ export function BoardCanvas({
   const panGestureRef = useRef(null);
   const suppressContextMenuRef = useRef(false);
   const dragRef = useRef(null);
+  const effectClickRef = useRef(null);
   const pointerFrameRef = useRef({ id: null, latest: null, strokeSamples: [] });
   const liveStrokeRef = useRef(null);
   const renderedZoomRef = useRef(1);
@@ -360,7 +369,7 @@ export function BoardCanvas({
 
   const onViewportKeyDown = (event) => {
     if (isEditableTarget(event.target) || event.target.closest('[role="menu"], [role="dialog"]') || document.querySelector('[aria-modal="true"], dialog[open]')) return;
-    if (event.code === 'Space' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    if (event.code === 'Space' && !event.target.closest('button') && !event.ctrlKey && !event.metaKey && !event.altKey) {
       event.preventDefault();
       setSpaceHeld(true);
       return;
@@ -501,8 +510,8 @@ export function BoardCanvas({
   const crossLayerTokenAt = (point) => ['token', 'gm'].includes(activeLayer) ? tokenHitTest(dmTokens, point) : null;
   const drawingAt = (point) => [...activeCanvasDrawings].reverse().find((drawing) => isPointInDrawing(point, drawing));
   const crossLayerDrawingAt = (point) => ['token', 'gm'].includes(activeLayer) ? [...visibleDrawings].reverse().find((drawing) => isPointInDrawing(point, drawing)) : null;
-  const wallAt = (point) => activeLayer === 'walls' ? [...lighting.walls].reverse().find((wall) => isPointNearWall(point, wall)) : null;
-  const doorAt = (point) => view === 'player' || activeLayer === 'walls' ? [...visibleDoors].reverse().find((door) => door.source === 'dungeon-scrawl'
+  const wallAt = (point, crossLayer = false) => activeLayer === 'walls' || crossLayer ? [...lighting.walls].reverse().find((wall) => isPointNearWall(point, wall)) : null;
+  const doorAt = (point, crossLayer = false) => view === 'player' || activeLayer === 'walls' || crossLayer ? [...visibleDoors].reverse().find((door) => door.source === 'dungeon-scrawl'
     ? isPointNearWall({ x: point.px / tile, y: point.py / tile }, doorWall(door))
     : Math.hypot(point.px - door.position.x * tile, point.py - door.position.y * tile) <= tile * 0.45) : null;
   const isSelected = (type, id) => selectedItems.some((item) => item.type === type && item.id === id);
@@ -657,7 +666,14 @@ export function BoardCanvas({
     const point = pointFromEvent(event, rect);
     let next;
 
-    if (drag.type === 'background') {
+    if (drag.type === 'effect') {
+      if (!drag.patch && Math.hypot(event.clientX - drag.clientX, event.clientY - drag.clientY) < 3) return;
+      const pointer = { x: point.px / tile, y: point.py / tile };
+      const patch = drag.mode === 'rotate'
+        ? aimPlacedEffect(drag.effect, board, pointer, event.altKey)
+        : moveSpellEffect(drag.effect, board, { x: drag.effect.x + pointer.x - drag.start.x, y: drag.effect.y + pointer.y - drag.start.y });
+      next = { ...drag, patch };
+    } else if (drag.type === 'background') {
       next = { ...drag, backgroundPatch: {
         x: drag.original.x + point.px - drag.start.x,
         y: drag.original.y + point.py - drag.start.y,
@@ -738,6 +754,41 @@ export function BoardCanvas({
     return { x: point.px / tile, y: point.py / tile };
   };
 
+  const selectEffectAt = (boardPoint) => {
+    const point = { x: boardPoint.px / tile, y: boardPoint.py / tile };
+    const hits = hitSpellEffects(board, tile, point);
+    if (!hits.length) return false;
+    const token = tokenHitTest(dmTokens, boardPoint);
+    const drawing = [...visibleDrawings].reverse().find((item) => isPointInDrawing(boardPoint, item));
+    const door = doorAt(boardPoint, true);
+    const wall = wallAt(boardPoint, true);
+    const priority = [['token', token], ['door', door], ['drawing', drawing], ['wall', wall]].find(([, item]) => item);
+    if (priority) {
+      effectClickRef.current = null;
+      setSelected({ type: priority[0], id: priority[1].id });
+    } else {
+      const previous = effectClickRef.current;
+      const sameSelection = previous && selected?.type === 'effect' && selected.id === previous.id && previous.boardId === board.id;
+      const effect = nextHitEffect(hits, point, sameSelection ? previous : null, 4 / (scale * tile));
+      effectClickRef.current = { ...point, boardId: board.id, id: effect.id };
+      setSelected({ type: 'effect', id: effect.id });
+    }
+    return true;
+  };
+
+  const beginEffectDrag = (event, mode) => {
+    if (event.button !== 0 || dragRef.current || spaceHeld) return;
+    event.stopPropagation();
+    event.preventDefault();
+    shellRef.current?.focus({ preventScroll: true });
+    boardRef.current.setPointerCapture(event.pointerId);
+    updateDrag({
+      type: 'effect', mode, originHandle: event.currentTarget.tagName === 'circle',
+      pointerId: event.pointerId, effect: selectedEffect,
+      start: spellPointer(event), clientX: event.clientX, clientY: event.clientY,
+    });
+  };
+
   const onPointerMove = (event) => {
     if (spellPlacement) {
       spellPlacement.controller.current?.move(() => spellPointer(event), event);
@@ -746,7 +797,7 @@ export function BoardCanvas({
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     const frame = pointerFrameRef.current;
-    frame.latest = { clientX: event.clientX, clientY: event.clientY };
+    frame.latest = { clientX: event.clientX, clientY: event.clientY, altKey: event.altKey };
     if (drag.type === 'draw') frame.strokeSamples.push(frame.latest);
     if (frame.id === null) frame.id = requestAnimationFrame(() => flushPointerMove());
   };
@@ -861,6 +912,10 @@ export function BoardCanvas({
     clearTokenPreview(drag);
     updateDrag(null);
 
+    if (drag.type === 'effect') {
+      if (drag.patch) onPatchEffect(drag.effect.id, () => drag.patch);
+      else if (drag.mode === 'move' && drag.originHandle && !selectEffectAt(pointFromEvent(event))) setSelected(null);
+    }
     if (drag.type === 'token' && drag.moved) {
       const { drop } = drag.placement;
       const dx = drop.x - drag.original.x;
@@ -922,7 +977,12 @@ export function BoardCanvas({
       });
     }
     if (drag.type === 'marquee') {
-      onSelectMultiple?.(selectablesInBounds(marqueeBounds(drag), board, activeCanvasTokens, activeCanvasDrawings, activeLayer === 'walls' ? lighting.walls : [], activeLayer === 'walls' ? visibleDoors : []), drag.mode);
+      const click = Math.hypot(drag.start.px - drag.end.px, drag.start.py - drag.end.py) <= 4 / scale;
+      if (!click || !selectEffectAt(drag.start)) {
+        effectClickRef.current = null;
+        if (click && drag.mode === 'replace') setSelected(null);
+        else onSelectMultiple?.(selectablesInBounds(marqueeBounds(drag), board, activeCanvasTokens, activeCanvasDrawings, activeLayer === 'walls' ? lighting.walls : [], activeLayer === 'walls' ? visibleDoors : []), drag.mode);
+      }
     }
     if (['square', 'circle', 'cone', 'shape'].includes(drag.type)) {
       onAddDrawing({
@@ -993,6 +1053,11 @@ export function BoardCanvas({
   </>;
   const liveMarquee = drag?.type === 'marquee' ? marqueeBounds(drag) : null;
 
+  const selectionEffect = isGm && tool === 'select' && !spellPlacement ? selectedEffect : null;
+  const effectPatch = drag?.type === 'effect' && drag.effect.id === selectionEffect?.id ? drag.patch : undefined;
+  const selectionGeometry = selectionEffect && effectGeometry({ ...selectionEffect, ...effectPatch }, board, tile, { preview: Boolean(effectPatch) });
+  const effectTarget = selectionEffect && { type: 'effect', id: selectionEffect.id };
+
   const navigation = showNavigation && (
     <div className="board-viewport-controls" role="group" aria-label="Board navigation">
       {!isGm && <span className="board-viewport-hint">Drag to pan · Alt + scroll to zoom</span>}
@@ -1014,6 +1079,7 @@ export function BoardCanvas({
             {lighting.enabled && <li className="legend-fog">Unexplored</li>}
             {board.tokens.some((token) => token.layer === 'dm') && <li className="legend-dm">DM layer</li>}
             {board.tokens.some((token) => token.layer === 'player') && <li className="legend-player">Player layer</li>}
+            <SpellBoardStatus board={board} />
           </ul>
           {navigation}
         </div>
@@ -1286,6 +1352,8 @@ export function BoardCanvas({
               {board.liveMeasurement && renderLiveShape({ type: 'ruler', ...board.liveMeasurement }, tile, board)}
             </svg>
           )}
+          {selectionGeometry && <SpellSelectionOutline geometry={selectionGeometry} board={board} effect={{ ...selectionEffect, ...effectPatch }}
+            preview={Boolean(effectPatch)} width={width} height={height} scale={scale} onDrag={beginEffectDrag} />}
           {isGm && <SpellEffectLabels board={board} tile={tile} scale={scale} strokeZoom={strokeZoom} />}
           {tokenPrompt && (
             <div className="context-menu token-prompt" style={{ left: tokenPrompt.x, top: tokenPrompt.y }} onPointerDown={(event) => event.stopPropagation()}>
@@ -1302,6 +1370,9 @@ export function BoardCanvas({
         </div>
       </div>
     </div>
+    {selectionGeometry && <SpellEffectFloatBar board={board} effect={selectionEffect} geometry={selectionGeometry}
+      scale={scale} shellRef={shellRef} boardRef={boardRef} onDrag={beginEffectDrag} onRotate={onRotateEffect} onPin={onPinEffect}
+      onDuplicate={() => onDuplicateSelection(effectTarget)} onDelete={() => onDeleteSelection(effectTarget)} />}
     {contextMenu && createPortal((() => {
       const target = contextMenu.target;
       const menuItems = target?.type === 'multi' ? target.items : target ? [target] : [];

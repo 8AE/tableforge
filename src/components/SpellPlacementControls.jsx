@@ -5,7 +5,7 @@ import { formatSpellEffectLabel } from '../lib/spellEffects.js';
 import { isDirectionalSpell, isSpellShortcutTarget, placementCaster, wrapAngle } from '../lib/spellPlacement.js';
 import { spellById, spells } from '../lib/spellLibrary.js';
 import { familyColors } from './SpellEffectsLayer.jsx';
-const familyIcons = { fire: Flame, cold: Snowflake, lightning: Zap };
+export const familyIcons = { fire: Flame, cold: Snowflake, lightning: Zap };
 
 function details({ spellId, variant, sizeFt, widthFt }) {
   const spell = spellById(spellId);

@@ -1,0 +1,194 @@
+import { boardPixelSize, isHexBoard } from './board.js';
+import { effectGeometry, spellSideHint } from './spellEffects.js';
+import { areaSpec, pointInPolygon } from './spellGeometry.js';
+import { spellById } from './spellLibrary.js';
+import { isDirectionalSpell, placementCaster, rotateSpellAngle, snapSpellAngle, snapSpellOrigin, spellTokenCenter } from './spellPlacement.js';
+import { fixedSpellFamily, normalizeSpellRound, roundsRemaining, spellDuration, spellFamilies, spellVisible } from './spellState.js';
+
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+
+export function placedSpellSpec(effect, spell = spellById(effect.spellId)) {
+  return areaSpec(spell, { variant: spell.area.alt ? effect.variant : 'main', sizeOverrideFt: effect.sizeFt, widthOverrideFt: effect.widthFt });
+}
+
+export const canRotateEffect = (spec) => isDirectionalSpell(spec) || spec.shape === 'cube';
+export const followsCaster = (effect, board, spec = placedSpellSpec(effect)) =>
+  spec.shape === 'emanation' && placementCaster(board, effect.casterId);
+
+export function spellDefaults(spell) {
+  return {
+    roundsLeft: spellDuration(spell), concentration: spell.duration.kind === 'instant' ? undefined : Boolean(spell.concentration),
+    visibleToPlayers: Boolean(spellVisible({}, spell)), pinned: false,
+  };
+}
+
+export function hitSpellEffects(board, tile, { x, y }) {
+  return (board.effects || []).filter((effect) => {
+    const geometry = effectGeometry(effect, board, tile);
+    if (!geometry) return false;
+    const { clip, outline, cells, spec, local, origin } = geometry;
+    const px = x * tile;
+    const py = y * tile;
+    if (clip && !pointInPolygon(px, py, clip, tile)) return false;
+    if (cells.some(([col, row]) => col === Math.floor(x) && row === Math.floor(y))) return true;
+    if (spec.ring) return Math.abs(Math.hypot(px - origin.x, py - origin.y) - local.r) <= local.thicknessPx / 2;
+    return pointInPolygon(px, py, outline, tile);
+  }).reverse();
+}
+
+export function nextHitEffect(hits, point, previous, tolerance) {
+  const samePoint = previous && Math.hypot(point.x - previous.x, point.y - previous.y) <= tolerance;
+  const index = samePoint ? hits.findIndex(({ id }) => id === previous.id) : -1;
+  return hits[(index + 1) % hits.length];
+}
+
+const aimsFromCaster = (spec) => isDirectionalSpell(spec) && spec.shape !== 'wall';
+
+function boundedOrigin(board, point) {
+  const pixels = boardPixelSize(board);
+  return { x: clamp(point.x, 0, pixels.width / board.tileSize), y: clamp(point.y, 0, pixels.height / board.tileSize) };
+}
+
+function originPatch(effect, board, point, spec = placedSpellSpec(effect)) {
+  const bounded = boundedOrigin(board, point);
+  const caster = placementCaster(board, effect.casterId);
+  const origin = snapSpellOrigin(spec, bounded, { caster, board, angle: effect.angle }) ?? bounded;
+  return { ...origin, sideHint: spellSideHint(origin, board, board.tileSize, point) };
+}
+
+export function moveSpellEffect(effect, board, point) {
+  const spec = placedSpellSpec(effect);
+  if (followsCaster(effect, board, spec)) return {};
+  if (aimsFromCaster(spec) && placementCaster(board, effect.casterId)) return aimPlacedEffect(effect, board, point);
+  return originPatch(effect, board, point, spec);
+}
+
+export function nudgeSpellEffect(effect, board, dx, dy) {
+  if (!spellById(effect.spellId)) return effect;
+  const spec = placedSpellSpec(effect);
+  if (followsCaster(effect, board, spec)) return effect;
+  const point = { x: effect.x + dx, y: effect.y + dy };
+  if (aimsFromCaster(spec) && placementCaster(board, effect.casterId)) return { ...effect, ...aimPlacedEffect(effect, board, point) };
+  const origin = boundedOrigin(board, point);
+  if (effect.x === origin.x && effect.y === origin.y) return effect;
+  return { ...effect, ...origin, sideHint: spellSideHint(origin, board, board.tileSize, point) };
+}
+
+function facingPatch(effect, board, angle, spec = placedSpellSpec(effect)) {
+  if (!aimsFromCaster(spec) || !placementCaster(board, effect.casterId)) return { angle };
+  return { angle, ...originPatch({ ...effect, angle }, board, effect, spec) };
+}
+
+export function rotatePlacedEffect(effect, board, backwards) {
+  const spec = placedSpellSpec(effect);
+  return canRotateEffect(spec)
+    ? facingPatch(effect, board, rotateSpellAngle(effect.angle ?? 0, backwards, spec, isHexBoard(board)), spec) : {};
+}
+
+export function aimPlacedEffect(effect, board, point, altKey) {
+  const spec = placedSpellSpec(effect);
+  const caster = aimsFromCaster(spec) && placementCaster(board, effect.casterId);
+  const origin = caster ? spellTokenCenter(caster, board) : effect;
+  const angle = Math.atan2(point.y - origin.y, point.x - origin.x) * 180 / Math.PI;
+  return facingPatch(effect, board, snapSpellAngle(angle, spec, { altKey, hex: isHexBoard(board) }), spec);
+}
+
+export function changePlacedSpell(effect, board, spellId, variant) {
+  const spell = spellById(spellId);
+  if (!spell) return {};
+  const spec = areaSpec(spell, { variant });
+  const patch = {
+    spellId, variant: variant === 'alt' && spell.area.alt ? 'alt' : 'main',
+    sizeFt: undefined, widthFt: undefined, family: undefined,
+    casterId: placementCaster(board, effect.casterId)?.id,
+    ...spellDefaults(spell),
+  };
+  const angle = canRotateEffect(spec) ? snapSpellAngle(effect.angle ?? 0, spec, { hex: isHexBoard(board), altKey: spec.shape !== 'cube' }) : 0;
+  return { ...patch, angle, ...originPatch({ ...effect, ...patch, angle }, board, effect, spec) };
+}
+
+export function editSpellEffect(effect, board, field, value) {
+  const spell = spellById(effect.spellId);
+  const spec = placedSpellSpec(effect, spell);
+  switch (field) {
+    case 'sizeFt':
+    case 'widthFt': {
+      if (!Number.isFinite(value) || value < 0.1 || value > 1000 || (field === 'widthFt' && !['wall', 'line'].includes(spec.shape))) return {};
+      if (field === 'widthFt') return { widthFt: value };
+      return { sizeFt: value, ...originPatch(effect, board, effect, placedSpellSpec({ ...effect, sizeFt: value }, spell)) };
+    }
+    case 'angle':
+      return canRotateEffect(spec) && Number.isFinite(value) && Math.abs(value) <= 360
+        ? facingPatch(effect, board, snapSpellAngle(value, spec, { hex: isHexBoard(board) }), spec) : {};
+    case 'x':
+    case 'y': {
+      const limit = boardPixelSize(board)[field === 'x' ? 'width' : 'height'] / board.tileSize;
+      return Number.isFinite(value) && value >= 0 && value <= limit
+        ? moveSpellEffect(effect, board, { ...effect, [field]: value }) : {};
+    }
+    case 'family':
+      return !fixedSpellFamily(spell) && (!value || spellFamilies.includes(value)) ? { family: value || undefined } : {};
+    case 'roundsLeft':
+      return Number.isSafeInteger(value) && value >= 0 && value <= spellDuration(spell) ? { roundsLeft: value } : {};
+    case 'casterId': {
+      const caster = placementCaster(board, value);
+      if ((!caster && value) || (!caster && spec.shape === 'emanation')) return {};
+      const casterId = caster?.id;
+      const next = { ...effect, casterId };
+      if (spec.shape !== 'emanation' && !(caster && aimsFromCaster(spec))) return { casterId };
+      return { casterId, ...originPatch(next, board, effect, spec) };
+    }
+    case 'pinned':
+      return spell.duration.kind === 'instant' && typeof value === 'boolean' ? { pinned: value } : {};
+    case 'concentration':
+      return spell.duration.kind !== 'instant' && typeof value === 'boolean' ? { concentration: value } : {};
+    case 'visibleToPlayers':
+    case 'wallsBlock':
+      return typeof value === 'boolean' ? { [field]: value } : {};
+    default:
+      return {};
+  }
+}
+
+export function duplicateSpellEffect(effect, board, id) {
+  const casterId = placementCaster(board, effect.casterId)?.id;
+  const copy = { ...effect, id, casterId };
+  const geometry = effectGeometry(effect, board, board.tileSize);
+  if (!geometry || followsCaster(copy, board, geometry.spec)) return copy;
+  const { origin, outline, local } = geometry;
+  const { width, height } = boardPixelSize(board);
+  const band = geometry.spec.ring ? local.thicknessPx / 2 : 0;
+  const offset = (axis, extent) => {
+    const points = outline.map((point) => point[axis]);
+    const min = Math.min(...points) - band;
+    const max = Math.max(...points) + band;
+    const tile = board.tileSize;
+    if (min + tile >= 0 && max + tile <= extent) return 1;
+    if (min - tile >= 0 && max - tile <= extent) return -1;
+    if (max - min <= extent) return clamp(1, -min / tile, (extent - max) / tile);
+    return origin[axis === 0 ? 'x' : 'y'] + tile <= extent ? 1 : -1;
+  };
+  const point = { x: effect.x + offset(0, width), y: effect.y + offset(1, height) };
+  const position = boundedOrigin(board, point);
+  return { ...copy, ...position, sideHint: spellSideHint(position, board, board.tileSize, point) };
+}
+
+export function effectsAfterDelete(board, effectIds, tokenIds) {
+  if (!board.effects || (!effectIds.size && !tokenIds.size)) return board.effects;
+  return board.effects.filter(({ id }) => !effectIds.has(id)).map((effect) => {
+    if (!tokenIds.has(effect.casterId)) return effect;
+    const spell = spellById(effect.spellId);
+    const caster = spell && followsCaster(effect, board);
+    return { ...effect, ...(caster ? spellTokenCenter(caster, board) : {}), casterId: undefined };
+  });
+}
+
+export function advanceSpellRound(board) {
+  return {
+    round: Math.min(Number.MAX_SAFE_INTEGER, normalizeSpellRound(board.round) + 1),
+    effects: (board.effects || []).map((effect) => {
+      const remaining = roundsRemaining(effect, spellById(effect.spellId));
+      return remaining === undefined ? effect : { ...effect, roundsLeft: Math.max(0, remaining - 1) };
+    }),
+  };
+}

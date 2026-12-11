@@ -1,3 +1,4 @@
+import { normalizeSpellInspectorFields, normalizeSpellRound } from '../src/lib/spellState.js';
 import { normalizeSpellTemplates } from '../src/lib/board.js';
 
 export function isPlainBoard(board) {
@@ -14,12 +15,13 @@ export function normalizeProjectSpells(state) {
     ...state,
     boards: state.boards.map((board) => {
       if (!isPlainBoard(board)) return board;
-      const next = { ...board };
+      const next = { ...board, round: normalizeSpellRound(board.round) };
       if (Object.hasOwn(board, 'spellTemplates')) next.spellTemplates = normalizeSpellTemplates(board.spellTemplates);
       if (Array.isArray(board.effects)) {
         next.effects = board.effects.map((effect) => {
-          if (!effect || typeof effect !== 'object' || !Object.hasOwn(effect, 'sideHint')) return effect;
-          const { sideHint, ...rest } = effect;
+          if (!effect || typeof effect !== 'object' || Array.isArray(effect)) return effect;
+          const { sideHint, family, roundsLeft, concentration, ...fields } = effect;
+          const rest = { ...fields, ...normalizeSpellInspectorFields({ family, roundsLeft, concentration }) };
           return sideHint && typeof sideHint === 'object' && !Array.isArray(sideHint)
             && Number.isFinite(sideHint.x) && Number.isFinite(sideHint.y)
             ? { ...rest, sideHint: { x: sideHint.x, y: sideHint.y } } : rest;

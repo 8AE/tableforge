@@ -32,7 +32,9 @@ import {
 } from 'lucide-react';
 import { BoardCanvas } from './BoardCanvas';
 import { createSpellReadout, SpellPicker, SpellPlacementInspector, SpellPlacementTray } from './SpellPlacementControls.jsx';
-import { addRecentSpell, isSpellShortcutTarget, placementKey } from '../lib/spellPlacement.js';
+import { SpellEffectInspector, SpellInspectorFooter } from './SpellEffectInspector.jsx';
+import { advanceSpellRound, changePlacedSpell, duplicateSpellEffect, editSpellEffect, effectsAfterDelete, nudgeSpellEffect, rotatePlacedEffect, spellDefaults } from '../lib/spellInspector.js';
+import { addRecentSpell, isSpellShortcutTarget, placementKey, spellEffectId } from '../lib/spellPlacement.js';
 import { spellById } from '../lib/spellLibrary.js';
 import { ToolGrid, toolByKey } from './ToolGrid';
 import { GridSettings } from './GridSettings';
@@ -74,6 +76,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
   const [drawColor, setDrawColor] = useState('#36d399');
   const [drawLayer, setDrawLayer] = useState('player');
   const [selected, setSelected] = useState(null);
+  const [effectNotice, setEffectNotice] = useState(null);
   const [clipboard, setClipboard] = useState(null);
   const [tokensExpanded, setTokensExpanded] = useState(true);
   const [drawingsExpanded, setDrawingsExpanded] = useState(true);
@@ -296,6 +299,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
   };
   const layerForSelection = (target) => {
     if (!target || target.type === 'multi') return null;
+    if (target.type === 'effect') return 'token';
     if (target.type === 'token') {
       const token = board.tokens.find((item) => item.id === target.id);
       return token?.layer === 'dm' ? 'gm' : 'token';
@@ -320,6 +324,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
   const selectTarget = (target, fallbackLayer = null) => {
     const nextLayer = layerForSelection(target) || fallbackLayer;
     if (nextLayer && nextLayer !== activeLayer) switchActiveLayer(nextLayer, tool);
+    if (target?.type === 'effect') setActiveSidebarTab('journal');
     setSelected(target);
   };
   const activateTool = (nextTool) => {
@@ -689,8 +694,27 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
     updateLighting({ walls: [] });
   };
 
+  const patchEffect = (id, buildPatch) => {
+    setState((current) => {
+      const active = getBoard(current, current.activeBoardId);
+      const effect = active.effects?.find((item) => item.id === id);
+      if (!effect || !spellById(effect.spellId)) return current;
+      const next = { ...effect, ...buildPatch(effect, active) };
+      if (JSON.stringify(effect) === JSON.stringify(next)) return current;
+      return updateActiveBoard(current, (item) => ({
+        ...item, effects: item.effects.map((existing) => existing.id === id ? next : existing),
+      }));
+    });
+  };
+  const editEffect = (id, field, value) => patchEffect(id, (effect, active) => editSpellEffect(effect, active, field, value));
+  const rotateEffect = (id, backwards) => patchEffect(id, (effect, active) => rotatePlacedEffect(effect, active, backwards));
+  const announceEffect = (effect, action) => {
+    setEffectNotice((previous) => ({ id: (previous?.id ?? 0) + 1, message: `${spellById(effect?.spellId)?.name ?? 'Effect'} ${action}` }));
+  };
+
   const nudgeSelection = (dx, dy) => {
     if (!selected) return;
+    if (selected.type === 'effect') { moveSelection([selected], dx, dy); return; }
     const amount = selected.type === 'wall' ? 0.2 : 1;
     if (selected.type === 'token' && selectedToken) moveToken(selected.id, { x: Math.max(0, selectedToken.x + dx * amount), y: Math.max(0, selectedToken.y + dy * amount) });
     if (selected.type === 'drawing' && selectedDrawing) updateDrawing(selected.id, offsetDrawing(selectedDrawing, dx * amount, dy * amount));
@@ -716,6 +740,10 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
     const drawingIds = new Set(items.filter((item) => item.type === 'drawing').map((item) => item.id));
     const wallIds = new Set(items.filter((item) => item.type === 'wall').map((item) => item.id));
     const doorIds = new Set(items.filter((item) => item.type === 'door').map((item) => item.id));
+    if (items.length === 1 && items[0].type === 'effect') {
+      patchEffect(items[0].id, (effect, active) => nudgeSpellEffect(effect, active, dx, dy));
+      return;
+    }
     setState((current) => updateActiveBoard(current, (active) => {
       const passengerIds = active.tokens.reduce((ids, token) => {
         if (tokenIds.has(token.id) && token.tokenKind === 'vehicle') {
@@ -745,7 +773,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
 
   const selectMultiple = (items, mode = 'replace') => {
     const keyFor = (item) => `${item.type}:${item.id}`;
-    const currentItems = selectedItems;
+    const currentItems = selectedItems.filter((item) => item.type !== 'effect');
     let nextItems = items;
     if (mode === 'add') {
       const merged = new Map(currentItems.map((item) => [keyFor(item), item]));
@@ -768,6 +796,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
 
   const pasteSelection = () => {
     if (!clipboard) return;
+    if (clipboard.type === 'effect') { addEffectCopy(clipboard.item); return; }
     if (clipboard.type === 'token') {
       if (!areTokenAndBoardCompatible(clipboard.item, board)) {
         setTokenGridError(incompatibleTokenGridMessage(clipboard.item, board));
@@ -791,14 +820,16 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
   };
 
   const deleteSelection = (target = selected) => {
-    if (!target) return;
+    if (!target || (target.type === 'effect' && !getBoardEntity(board, target))) return;
     const targets = target.type === 'multi' ? target.items : [target];
     const tokenIds = new Set(targets.filter((item) => item.type === 'token').map((item) => item.id));
     const drawingIds = new Set(targets.filter((item) => item.type === 'drawing').map((item) => item.id));
     const wallIds = new Set(targets.filter((item) => item.type === 'wall').map((item) => item.id));
     const doorIds = new Set(targets.filter((item) => item.type === 'door').map((item) => item.id));
+    const effectIds = new Set(targets.filter((item) => item.type === 'effect').map((item) => item.id));
     setState((current) => updateActiveBoard(current, (active) => ({
       ...active,
+      effects: effectsAfterDelete(active, effectIds, tokenIds),
       tokens: tokenIds.size ? active.tokens.filter((token) => !tokenIds.has(token.id)) : active.tokens,
       drawings: drawingIds.size ? active.drawings.filter((drawing) => !drawingIds.has(drawing.id)) : active.drawings,
       doors: doorIds.size ? (active.doors || []).filter((door) => !doorIds.has(door.id)) : active.doors,
@@ -807,11 +838,28 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
         : active.lighting,
     })));
     selectTarget(null);
+    if (effectIds.size) {
+      announceEffect(getBoardEntity(board, target), 'removed');
+      focusSpellBoard();
+    }
+  };
+
+  const addEffectCopy = (source) => {
+    const id = spellEffectId(window.crypto);
+    updateBoard((active) => ({ effects: [...(active.effects || []), duplicateSpellEffect(source, active, id)] }));
+    selectTarget({ type: 'effect', id });
+    announceEffect(source, 'duplicated');
+    focusSpellBoard();
   };
 
   const duplicateSelection = (target = selected) => {
     if (!target) return;
     const targets = target.type === 'multi' ? target.items : [target];
+    if (target.type === 'effect') {
+      const source = getBoardEntity(board, target);
+      if (source) addEffectCopy(source);
+      return;
+    }
     const copies = targets.flatMap((item) => {
       const source = getBoardEntity(board, item);
       if (!source) return [];
@@ -853,6 +901,8 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
     updateDoor(door.id, offsetEntity(door, 'door', dx, dy));
   };
 
+  const effectSelection = selected?.type === 'effect' ? getBoardEntity(board, selected) : null;
+  const selectedEffect = spellById(effectSelection?.spellId) ? effectSelection : null;
   const selectedDrawing = selected?.type === 'drawing' ? board.drawings.find((drawing) => drawing.id === selected.id) : null;
   const selectedToken = selected?.type === 'token' ? board.tokens.find((token) => token.id === selected.id) : null;
   // Match the native color input's default when a board token has no valid hex color.
@@ -899,6 +949,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
       casterId: selectedToken?.id, visibleToPlayers: Boolean(spell.effect.visible_to_players_default), pinned: false,
     });
     dismissSpellPicker();
+    if (selected?.type === 'effect') selectTarget(null);
     setTool('spell');
     setActiveSidebarTab('journal');
     if (isInspectorHidden) toggleInspector();
@@ -910,7 +961,8 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
     focusSpellBoard();
   };
   const commitPlacement = (effect) => {
-    updateBoard((active) => ({ effects: [...(active.effects || []), effect] }));
+    const { roundsLeft, concentration } = spellDefaults(spellById(effect.spellId));
+    updateBoard((active) => ({ effects: [...(active.effects || []), { ...effect, roundsLeft, concentration }] }));
     const items = addRecentSpell(recentSpells, effect);
     setStoredRecents({ key: recentSpellKey, items });
     try {
@@ -949,7 +1001,10 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
         else if (pickerMode) { event.preventDefault(); closeSpellPicker(); }
         else if (!isSpellShortcutTarget(event.target)) event.target.blur?.();
         else if (placement) { event.preventDefault(); cancelPlacement(); }
-        else if (selected) selectTarget(null);
+        else if (selected) {
+          selectTarget(null);
+          if (selectedEffect) focusSpellBoard();
+        }
         else if (tool !== 'select') activateTool('select');
         return;
       }
@@ -967,6 +1022,17 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
         event.preventDefault();
         spellController.current?.key(spellAction, event);
         return;
+      }
+      if (selectedEffect && !placement && !mod && !event.altKey) {
+        const key = event.key.toLowerCase();
+        if (key === 'r' || key === 'p') {
+          event.preventDefault();
+          if (!event.repeat) {
+            if (key === 'r') rotateEffect(selectedEffect.id, event.shiftKey);
+            else editEffect(selectedEffect.id, 'pinned', !selectedEffect.pinned);
+          }
+          return;
+        }
       }
       if (!mod && !event.altKey && event.key === '?') {
         event.preventDefault();
@@ -995,13 +1061,13 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
         arrowright: [1, 0],
       };
       const arrowDelta = arrowDeltas[event.key.toLowerCase()];
-      if (arrowDelta && selected && !mod && !event.altKey && !event.target?.closest?.('.sidebar, .topbar, .project-sidebar, .layer-switcher')) {
+      if (arrowDelta && selected && !mod && !event.altKey && (selectedEffect || !event.target?.closest?.('.sidebar, .topbar, .project-sidebar, .layer-switcher'))) {
         event.preventDefault();
         if (selected.type === 'multi') moveSelection(selected.items, arrowDelta[0], arrowDelta[1]);
         else nudgeSelection(arrowDelta[0], arrowDelta[1]);
         return;
       }
-      if (['backspace', 'delete'].includes(event.key.toLowerCase()) && selected && !event.target?.closest?.('.sidebar, .topbar, .project-sidebar, .layer-switcher')) {
+      if (['backspace', 'delete'].includes(event.key.toLowerCase()) && selected && (selectedEffect || !event.target?.closest?.('.sidebar, .topbar, .project-sidebar, .layer-switcher'))) {
         event.preventDefault();
         deleteSelection();
         return;
@@ -1112,9 +1178,14 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
       <section className="workspace">
         <LayerSwitcher activeLayer={activeLayer} onLayerChange={switchActiveLayer} />
         <div className="map-viewport">
+          <div className="spell-effect-notice" role="status">{effectNotice && <span key={effectNotice.id}>{effectNotice.message}</span>}</div>
           {layerNotice && <div className="layer-notice" role="status">{layerNotice}</div>}
           <BoardCanvas
             spellMotion={settings.spellMotion}
+            selectedEffect={selectedEffect}
+            onPatchEffect={patchEffect}
+            onRotateEffect={rotateEffect}
+            onPinEffect={(id) => editEffect(id, 'pinned', !selectedEffect?.pinned)}
             board={board}
             view="dm"
             tool={tool === 'spell' && !placement ? 'select' : tool}
@@ -1515,7 +1586,15 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
                 recent={recentSpells} readout={spellReadout} onChange={changePlacement} onPick={armSpell} />
             </div>
           )}
-          {activeSidebarTab === 'journal' && !placement && (
+          {activeSidebarTab === 'journal' && !placement && selectedEffect && (
+            <div id="inspector-panel-journal" role="tabpanel" aria-labelledby="inspector-tab-journal">
+              <SpellEffectInspector board={board} effect={selectedEffect} onEdit={editEffect}
+                onChangeSpell={(id, spellId, variant) => patchEffect(id, (effect, active) => changePlacedSpell(effect, active, spellId, variant))}
+                onSelect={(id) => selectTarget({ type: 'effect', id })}
+                onDuplicate={() => duplicateSelection()} onNextRound={() => updateBoard(advanceSpellRound)} />
+            </div>
+          )}
+          {activeSidebarTab === 'journal' && !placement && !selectedEffect && (
             <div id="inspector-panel-journal" role="tabpanel" aria-labelledby="inspector-tab-journal">
               {selectedToken && (
                 <section className="inspector-section inspector-token" aria-label="Selected token">
@@ -1703,6 +1782,9 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
             </div>
           )}
         </div>
+        {activeSidebarTab === 'journal' && !placement && selectedEffect && (
+          <SpellInspectorFooter onDuplicate={() => duplicateSelection()} onDelete={() => deleteSelection()} />
+        )}
         {tokenFooter && (
           <footer className="inspector-footer">
             <button className="btn btn-secondary btn-danger" onClick={() => deleteSelection()}><Trash2 size={16} /> Delete</button>

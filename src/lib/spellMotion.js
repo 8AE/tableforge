@@ -85,7 +85,9 @@ export function syncSpellTimeline(previous, boardId, current, known, mode, now) 
   if (active.length === current.length && known.size === previous.known.size
     && [...known].every((id) => previous.known.has(id))
     && current.every(({ effect, geometry }, i) => geometry === active[i].geometry
-      && effect.id === active[i].effect.id && effect.pinned === active[i].effect.pinned)) return previous;
+      && effect.id === active[i].effect.id && effect.pinned === active[i].effect.pinned
+      && effect.family === active[i].effect.family && effect.roundsLeft === active[i].effect.roundsLeft
+      && effect.visibleToPlayers === active[i].effect.visibleToPlayers)) return previous;
 
   const old = new Map(active.map((entry) => [entry.effect.id, entry]));
   const entries = current.map((entry) => {

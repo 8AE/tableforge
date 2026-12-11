@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { effectGeometry } from '../lib/spellEffects.js';
+import { spellVisible } from '../lib/spellState.js';
 import { spellById } from '../lib/spellLibrary.js';
 import { DISMISS_MS, resolveSpellMotion, sampleFrame, spellPhaseAt, syncSpellTimeline } from '../lib/spellMotion.js';
 
@@ -44,7 +45,7 @@ export function spellEntries(board, tile, isGm, opaque = false) {
     const spell = spellById(effect.spellId);
     if (!spell) return [];
     const occluder = Boolean(spell.magicalDarkness) || spell.blocks_vision === 'heavily_obscured';
-    if (!isGm && (!(effect.visibleToPlayers ?? spell.effect.visible_to_players_default) || occluder !== opaque)) return [];
+    if (!isGm && (!spellVisible(effect, spell) || occluder !== opaque)) return [];
     return [{ effect, geometry: effectGeometry(effect, board, tile), tile }];
   });
 }

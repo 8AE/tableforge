@@ -1,0 +1,173 @@
+import React, { useId, useState } from 'react';
+import { Copy, Eye, EyeOff, Timer, Trash2, WandSparkles } from 'lucide-react';
+import { boardPixelSize } from '../lib/board.js';
+import { formatAreaSize } from '../lib/spellGeometry.js';
+import { canRotateEffect, followsCaster, placedSpellSpec } from '../lib/spellInspector.js';
+import { spellById, spells } from '../lib/spellLibrary.js';
+import { placementCaster } from '../lib/spellPlacement.js';
+import { familyLabel, fixedSpellFamily, normalizeSpellRound, roundsRemaining, spellDuration, spellFamilies, spellFamily, spellVisible } from '../lib/spellState.js';
+import { familyColors } from './SpellEffectsLayer.jsx';
+import { familyIcons } from './SpellPlacementControls.jsx';
+
+const choices = [...spells].sort((a, b) => a.name.localeCompare(b.name)).flatMap((spell) =>
+  (spell.area.alt ? ['main', 'alt'] : ['main']).map((variant) => ({
+    value: `${spell.id}:${variant}`,
+    label: spell.area.alt ? `${spell.name} · ${formatAreaSize(placedSpellSpec({ variant }, spell))}` : spell.name,
+  })));
+
+function NumberField({ label, value, min, max, step = 'any', digits, suffix, description, onChange }) {
+  const [draft, setDraft] = useState(null);
+  const commit = () => {
+    if (draft !== null && draft.trim() !== '') {
+      const number = Number(draft);
+      if (Number.isFinite(number) && number >= min && number <= max) onChange(number);
+    }
+    setDraft(null);
+  };
+  return <label className="spell-inspector-field">
+    <span>{label}</span>
+    <span className={`spell-measurement${suffix ? ' has-suffix' : ''}`}>
+      <input type="number" aria-label={label} aria-describedby={description} value={draft ?? (digits === undefined ? value : value.toFixed(digits))}
+        min={min} max={max} step={step} onChange={(event) => setDraft(event.target.value)} onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') { event.preventDefault(); event.currentTarget.blur(); }
+          if (event.key === 'Escape') { event.preventDefault(); setDraft(null); }
+        }} />
+      {suffix && <span aria-hidden="true">{suffix}</span>}
+    </span>
+  </label>;
+}
+
+function EffectToggle({ label, hint, checked, onChange }) {
+  const hintId = useId();
+  return <label className="spell-placement-toggle">
+    <span>{label}<small id={hintId}>{hint}</small></span>
+    <input type="checkbox" className="toggle" aria-label={label} aria-describedby={hintId} checked={checked}
+      onChange={(event) => onChange(event.target.checked)} />
+  </label>;
+}
+
+function EffectRow({ effect, selected, onSelect, onEdit }) {
+  const spell = spellById(effect.spellId);
+  const name = spell?.name ?? effect.spellId;
+  const family = spell ? spellFamily(effect, spell) : 'force';
+  const visible = spell ? spellVisible(effect, spell) : Boolean(effect.visibleToPlayers);
+  const rounds = roundsRemaining(effect, spell);
+  const chip = rounds === undefined ? (effect.pinned && 'Pinned') : rounds === 0 ? 'Ended' : `${rounds} ${rounds === 1 ? 'round' : 'rounds'}`;
+  return <li className={selected ? 'selected' : undefined}>
+    <button type="button" className="spell-inspector-row" aria-current={selected || undefined}
+      style={familyColors(family)} onClick={() => onSelect(effect.id)}>
+      <span className="spell-family-dot" aria-hidden="true" />
+      <span className="spell-row-name">{name}</span>
+      {chip && <span className="spell-inspector-chip">{chip}</span>}
+    </button>
+    <button type="button" className="btn btn-icon btn-sm" aria-pressed={visible} disabled={!spell}
+      aria-label={visible ? `Hide ${name} from players` : `Show ${name} to players`}
+      onClick={() => onEdit(effect.id, 'visibleToPlayers', !visible)}>
+      {visible ? <Eye size={15} /> : <EyeOff size={15} />}
+    </button>
+  </li>;
+}
+
+export function SpellEffectInspector({ board, effect, onEdit, onChangeSpell, onSelect, onDuplicate, onNextRound }) {
+  const durationId = useId();
+  const spell = spellById(effect.spellId);
+  const spec = placedSpellSpec(effect, spell);
+  const defaults = placedSpellSpec({ variant: effect.variant }, spell);
+  const size = spec.ring ? spec.ring_radius_ft : spec.radius_ft ?? spec.size_ft ?? spec.length_ft ?? spec.panels * spec.panel_ft;
+  const width = spec.shape === 'line' ? spec.width_ft : spec.shape === 'wall' ? spec.thickness_ft : undefined;
+  const caster = placementCaster(board, effect.casterId);
+  const casterName = caster?.label || (caster ? 'Unnamed token' : 'the caster');
+  const family = spellFamily(effect, spell);
+  const FamilyIcon = familyIcons[family] ?? WandSparkles;
+  const lockedColour = fixedSpellFamily(spell);
+  const duration = spellDuration(spell);
+  const instant = spell.duration.kind === 'instant';
+  const pixels = boardPixelSize(board);
+  const change = (field) => (value) => onEdit(effect.id, field, value);
+
+  return <section className="spell-effect-inspector" aria-label="Placed effect">
+    <div className="inspector-section-body spell-inspector-fields" key={effect.id}>
+      <header className="spell-placement-heading" style={familyColors(family)}>
+        <span className="spell-placement-icon"><FamilyIcon size={22} className="spell-family-icon" aria-hidden="true" /></span>
+        <div><h2>{spell.name}</h2><small>Placed effect · {familyLabel(family)} · {spell.level ? `Level ${spell.level}` : 'Cantrip'}</small></div>
+        <button type="button" className="btn btn-icon btn-sm" aria-label="Duplicate effect" title="Duplicate (Ctrl+D)" onClick={onDuplicate}><Copy size={16} /></button>
+      </header>
+      <label>Spell
+        <select aria-label="Spell" value={`${spell.id}:${spell.area.alt && effect.variant === 'alt' ? 'alt' : 'main'}`}
+          onChange={(event) => onChangeSpell(effect.id, ...event.target.value.split(':'))}>
+          {choices.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      </label>
+      <div>
+        <div className="split">
+          <NumberField label="Size (ft)" value={size} min={0.1} max={1000} suffix="ft" onChange={change('sizeFt')} />
+          <label>Colour
+            <span className="spell-inspector-colour" style={familyColors(family)}>
+              <span className="spell-family-dot" aria-hidden="true" />
+              <select aria-label="Colour" value={lockedColour ? '' : effect.family ?? ''} disabled={lockedColour} onChange={(event) => change('family')(event.target.value)}>
+                <option value="">Default ({familyLabel(spell.effect.family)})</option>
+                {spellFamilies.map((item) => <option key={item} value={item}>{familyLabel(item)}</option>)}
+              </select>
+            </span>
+          </label>
+        </div>
+        <p className="spell-placement-help">Default {formatAreaSize(defaults)}.{spell.note?.includes('Necrotic for evil casters') && ' Necrotic for evil casters: pick it in Colour.'}
+          {lockedColour && ' Fixed for darkness and fog.'}</p>
+      </div>
+      {(width !== undefined || canRotateEffect(spec)) && <div className="split">
+        {width !== undefined && <NumberField label="Width (ft)" value={width} min={0.1} max={1000} suffix="ft" onChange={change('widthFt')} />}
+        {canRotateEffect(spec) && <NumberField label="Angle (deg)" value={effect.angle ?? 0} min={-360} max={360} suffix="°" onChange={change('angle')} />}
+      </div>}
+      {duration !== undefined && <div className="spell-inspector-round">
+        <NumberField label="Rounds left" value={roundsRemaining(effect, spell)} min={0} max={duration} step={1} description={durationId} onChange={change('roundsLeft')} />
+        <span id={durationId}>of {duration} · {spell.duration.text}</span>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={onNextRound}><Timer size={14} /> Next round</button>
+      </div>}
+      <div>
+        <label>Attached to
+          <select aria-label="Attached to" value={caster?.id ?? ''} onChange={(event) => change('casterId')(event.target.value)}>
+            <option value="" disabled={spec.shape === 'emanation'}>No caster</option>
+            {board.tokens.map(({ id, label }) => <option key={id} value={id}>{label || 'Unnamed token'}</option>)}
+          </select>
+        </label>
+        {spec.shape === 'emanation' && <p className="spell-placement-help">Emanations require a caster.</p>}
+      </div>
+      {followsCaster(effect, board, spec) ? <p className="spell-placement-help">Follows {casterName}</p> : <div className="split">
+        <NumberField label="Origin X" value={effect.x} min={0} max={pixels.width / board.tileSize} digits={1} onChange={change('x')} />
+        <NumberField label="Origin Y" value={effect.y} min={0} max={pixels.height / board.tileSize} digits={1} onChange={change('y')} />
+      </div>}
+      <div>
+        {!instant && <EffectToggle label="Concentration" hint={`Ends if ${casterName} drops concentration`}
+          checked={effect.concentration ?? Boolean(spell.concentration)} onChange={change('concentration')} />}
+        <EffectToggle label="Visible to players" hint="Shown on the player view where they can see it"
+          checked={spellVisible(effect, spell)} onChange={change('visibleToPlayers')} />
+        <EffectToggle label="Walls block it" hint="Clip to what the origin can reach"
+          checked={effect.wallsBlock !== false} onChange={change('wallsBlock')} />
+        {instant && <EffectToggle label="Keep on the board" hint="Instant spells fade after 1.5 s"
+          checked={Boolean(effect.pinned)} onChange={change('pinned')} />}
+      </div>
+    </div>
+    <div className="spell-inspector-list">
+      <h3>Effects on this board <span>{board.effects.length}</span></h3>
+      <ul aria-label="Effects on this board">
+        {board.effects.map((item) => <EffectRow key={item.id} effect={item} selected={item.id === effect.id} onSelect={onSelect} onEdit={onEdit} />)}
+      </ul>
+    </div>
+  </section>;
+}
+
+export function SpellInspectorFooter({ onDuplicate, onDelete }) {
+  return <footer className="inspector-footer">
+    <button type="button" className="btn btn-secondary" onClick={onDuplicate}><Copy size={16} /> Duplicate</button>
+    <button type="button" className="btn btn-secondary btn-danger" onClick={onDelete}><Trash2 size={16} /> Delete</button>
+  </footer>;
+}
+
+export function SpellBoardStatus({ board }) {
+  const count = board.effects?.length;
+  return count ? <>
+    <li className="legend-spell-status"><WandSparkles size={12} aria-hidden="true" />{count} {count === 1 ? 'effect' : 'effects'}</li>
+    <li className="legend-spell-status" title="Use Next round in the placed effect inspector to advance the round">Round {normalizeSpellRound(board.round)}</li>
+  </> : null;
+}

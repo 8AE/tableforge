@@ -8,7 +8,7 @@ test('board validation rejects malformed entries and spell normalization preserv
   for (const boards of [[null], [[]], ['board'], [good, null]]) {
     const state = { boards };
     assert.equal(hasProjectBoards(state), false);
-    assert.deepEqual(normalizeProjectSpells(state), state);
+    assert.deepEqual(normalizeProjectSpells(state).boards, boards.map((board) => board === good ? { ...good, round: 1 } : board));
   }
 });
 
@@ -26,14 +26,24 @@ test('project persistence defaults invalid template fields and drops malformed s
   assert.deepEqual(result, {
     activeBoardId: 'legacy',
     boards: [
-      { spellTemplates: { metric: 'euclid', rule: 'center' }, effects: [
+      { round: 1, spellTemplates: { metric: 'euclid', rule: 'center' }, effects: [
         validEffect, ...invalidEffects.map(({ id, spellId }) => ({ id, spellId })),
       ] },
-      boards[1],
-      { spellTemplates: { metric: '5105', rule: 'center' } },
-      boards[3],
+      { ...boards[1], round: 1 },
+      { round: 1, spellTemplates: { metric: '5105', rule: 'center' } },
+      { ...boards[3], round: 1 },
     ],
   });
   assert.equal(boards[0].spellTemplates.metric, 'bogus');
   assert.equal(boards[0].effects[1].sideHint, null);
+});
+
+test('project persistence validates inspector fields and the board round', () => {
+  const fields = { family: 'radiant', roundsLeft: 0, concentration: false };
+  const invalid = [-1, NaN, 1.5, '3'].map((roundsLeft) => ({ family: 'unknown', roundsLeft, concentration: 1 }));
+  const { boards } = normalizeProjectSpells({
+    boards: [{ round: 3, effects: [fields, ...invalid] }, ...[0, -1, NaN, '3'].map((round) => ({ round }))],
+  });
+  assert.deepEqual(boards.map(({ round }) => round), [3, 1, 1, 1, 1]);
+  assert.deepEqual(boards[0].effects, [fields, {}, {}, {}, {}]);
 });

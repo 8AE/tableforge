@@ -503,7 +503,9 @@ export function useSyncedBoard(mode) {
     // Follow-up placement must update that committed state, not the old render.
     const current = projectsRef.current.find((project) => project.id === selectedProjectIdRef.current)?.state;
     if (!current) return;
-    const next = migrateState(typeof updater === 'function' ? updater(current) : updater);
+    const candidate = typeof updater === 'function' ? updater(current) : updater;
+    if (candidate === current) return;
+    const next = migrateState(candidate);
     if (!options.skipHistory) {
       setPast((items) => [...items.slice(-39), current]);
       setFuture([]);

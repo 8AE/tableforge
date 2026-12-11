@@ -214,3 +214,18 @@ test('brief clusters of slow frames do not cause a session downgrade', () => {
       `${count} frames at ${gap} ms`);
   }
 });
+
+test('timeline refreshes inspector display fields while retaining geometry and cast timing', () => {
+  const spell = spellById('magic-circle');
+  const geometry = { spell, spec: spell.area, local: { radial: true } };
+  const effect = { id: 'circle', spellId: spell.id, visibleToPlayers: true };
+  const known = new Set([effect.id]);
+  const previous = { boardId: 'board', entries: [{ effect, geometry, castEnd: 500 }], known, now: 0 };
+  for (const patch of [{ family: 'cold' }, { visibleToPlayers: false }, { roundsLeft: 0 }]) {
+    const changed = { ...effect, ...patch };
+    const next = syncSpellTimeline(previous, 'board', [{ effect: changed, geometry }], known, 'full', 30);
+    assert.equal(next.entries[0].effect, changed);
+    assert.equal(next.entries[0].geometry, geometry);
+    assert.equal(next.entries[0].castEnd, 500);
+  }
+});
