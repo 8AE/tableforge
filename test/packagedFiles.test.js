@@ -87,7 +87,16 @@ test('the server import graph is compatible with Electron 28’s Node loader', (
   assert.ok(files.includes('server/spellCatalog.js'));
   for (const file of files) {
     assert.notEqual(file, 'src/lib/spellLibrary.js');
-    assert.doesNotMatch(fs.readFileSync(path.join(root, file), 'utf8'), /\bwith\s*\{\s*type\s*:\s*['"]json['"]/, file);
+    assert.doesNotMatch(fs.readFileSync(path.join(root, file), 'utf8'), /\b(?:with|assert)\s*\{\s*type\s*:\s*['"]json['"]/, file);
   }
   assert.ok(isPackaged('src/data/spells.json', packagedFilePatterns()), 'The server reads the spell catalog through fs');
+});
+
+test('dev-only scripts such as the spell LOS benchmark are neither packaged nor imported at runtime', () => {
+  const patterns = packagedFilePatterns();
+  const bench = 'scripts/bench-spell-los.mjs';
+  assert.ok(fs.existsSync(path.join(root, bench)));
+  assert.equal(isPackaged(bench, patterns), false, `${bench} must not ship in the desktop app`);
+  const { files } = runtimeImports();
+  assert.deepEqual(files.filter((file) => file.startsWith('scripts/')), []);
 });

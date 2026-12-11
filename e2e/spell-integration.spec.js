@@ -156,11 +156,15 @@ for (const [family, spellId] of Object.entries(representative)) {
     const tv = await context.newPage();
     await tv.goto('/?view=player&motion=low-power');
     const gm = page.locator(`.board-gm .drawing-layer .spell-effects-layer .fx-family-${family}`);
-    const tvLayer = opaque ? '.spell-occluder-layer .spell-effects-layer' : '.drawing-layer .spell-effects-layer';
+    // With lighting on, open effects render in the TV lighting layer and opaque ones in the occluder layer.
+    const tvLayer = opaque ? '.spell-occluder-layer .spell-effects-layer' : '.board-player .spell-effects-layer:not(.spell-occluder-layer *)';
     const fx = tv.locator(`${tvLayer} .fx`);
     await expect(gm).toHaveAttribute('role', 'img');
     const name = await gm.getAttribute('aria-label');
-    expect(name.split(', ')).toEqual([spell.name, expect.stringContaining('-foot'), family]);
+    // "Name, <size and shape>, family"; cylinders name both radius and height.
+    expect(name.startsWith(`${spell.name}, `)).toBe(true);
+    expect(name.endsWith(`, ${family}`)).toBe(true);
+    expect(name).toContain('-foot');
     await expect(gm.locator('.fx-fill')).toHaveCount(1);
     await expect(gm.locator('.fx-edge')).toHaveCount(1);
     await expect(page.locator('.spell-effect-label')).toContainText(spell.name);

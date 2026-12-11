@@ -602,7 +602,6 @@ export function buildLightingScene({
 function assembleScene({ board, tile, cast, darknessCast, viewers, dispelled }) {
   const lighting = board.lighting || {};
   const ambient = normalizeAmbient(lighting.ambient);
-  const feetPerCell = boardFeetPerCell(board);
   const brightLights = [];
   const dimLights = [];
   const tints = [];

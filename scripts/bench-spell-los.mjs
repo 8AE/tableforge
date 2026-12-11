@@ -32,6 +32,22 @@ export function benchmarkBoard() {
   };
 }
 
+// Each door-toggle sample flips one door along a 4-bit Gray code, so every
+// sample is a door layout the 8-entry scene and viewer-layout caches no longer
+// hold (16 layouts cycle). Flipping one door back and forth would only time
+// cache hits for the two layouts.
+function doorLayout(board, step) {
+  const gray = (step % 16) ^ ((step % 16) >> 1);
+  return {
+    ...board,
+    doors: board.doors.map((door, i) => {
+      const flipped = Boolean(gray & (1 << i));
+      const open = door.state === 'open';
+      return { ...door, state: open !== flipped ? 'open' : 'closed' };
+    }),
+  };
+}
+
 function edit(board, collection, index, patch) {
   return { ...board, [collection]: board[collection].map((item, i) => i === index ? { ...item, ...patch } : item) };
 }
@@ -57,7 +73,7 @@ async function main() {
     measure('Warm call', () => { call(board); return board; }),
     measure('Viewer moves one cell', (i) => (moving = edit(moving, 'tokens', 0, { x: 4 + i }))),
     measure('Non-party token moves', (i) => edit(board, 'tokens', 5, { x: 4 + i })),
-    measure('Door toggles', (i) => edit(board, 'doors', 0, { state: i % 2 ? 'closed' : 'open' })),
+    measure('Door toggles', (i) => doorLayout(board, i + 1)),
     measure('Occluder moves', (i) => edit(board, 'effects', 0, { x: 16 + i })),
   ];
   console.table(rows);

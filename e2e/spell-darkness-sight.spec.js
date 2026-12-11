@@ -167,26 +167,44 @@ test('a torch inside Darkness gives no TV glow and still gives a visible GM glow
   expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeLessThanOrEqual(3);
 });
 
-test('Daylight dispels an overlapping Darkness and the GM sees the ended-effect toast', async ({ page, context, request }) => {
-  const project = await seed(request, 'PR7b Daylight dispel toast and ended effect', (board) => setup(board, {
-    effects: [area(), area('daylight')],
+test('a saved Darkness + Daylight overlap opens quietly; a live overlap dispels with toast, Undo and Redo', async ({ page, request }) => {
+  // Darkness one is saved already overlapping the Daylight; Darkness two starts beyond
+  // Daylight's 60 ft bright + 60 ft dim reach.
+  const project = await seed(request, 'PR8 saved overlap opens without a dispel', (board) => setup(board, {
+    columns: 40, effects: [area(), area('daylight'), area('darkness', { id: 'far-darkness', x: 37.5 })],
   }));
   await openGm(page, project);
   const toast = page.locator('.spell-notice-region').getByText('Daylight dispelled Darkness', { exact: true });
-  await expect(toast).toBeVisible();
-  await expect(page.locator('.spell-effect-label').filter({ hasText: 'Darkness' }).getByText('Ended', { exact: true })).toBeAttached();
-  const tv = await context.newPage();
-  await openTv(tv);
-  await expect(tvToken(tv, 'Gob')).toBeVisible();
-  await expect(tv.locator('.fx-void')).toHaveCount(0);
-
-  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  const ended = page.locator('.spell-effect-label').filter({ hasText: 'Darkness' }).getByText('Ended', { exact: true });
+  const undo = page.getByRole('button', { name: 'Undo', exact: true });
+  await expect(page.locator('.spell-effect-label').filter({ hasText: 'Darkness' })).toHaveCount(2);
+  // Give the dispel check a few sync ticks to (wrongly) fire before asserting it did not.
+  await page.waitForTimeout(1500);
   await expect(toast).toHaveCount(0);
-  await expect(tv.locator('.fx-void')).toHaveCount(1);
-  await expect(tvToken(tv, 'Gob')).toHaveCount(0);
+  await expect(ended).toHaveCount(0);
+  await expect(undo).toBeDisabled();
+  const saved = async () => {
+    const { projects } = await (await request.get('/api/projects')).json();
+    return projects.find(({ id }) => id === project.id).state.boards[0].effects;
+  };
+  expect((await saved()).find(({ id }) => id === 'darkness').roundsLeft).not.toBe(0);
+
+  // Another client moves the far Darkness into the Daylight: only that new overlap dispels.
+  await updateBoard(request, project, (board) => {
+    board.effects.find(({ id }) => id === 'far-darkness').x = 9.5;
+  });
+  await expect(toast).toBeVisible();
+  await expect(ended).toHaveCount(1);
+  await expect.poll(async () => (await saved()).find(({ id }) => id === 'far-darkness').roundsLeft).toBe(0);
+  expect((await saved()).find(({ id }) => id === 'darkness').roundsLeft).not.toBe(0);
+  await expect(undo).toBeEnabled();
+
+  await undo.click();
+  await expect(toast).toHaveCount(0);
+  await expect(ended).toHaveCount(0);
   await page.getByRole('button', { name: 'Redo', exact: true }).click();
   await expect(toast).toBeVisible();
-  await expect(tvToken(tv, 'Gob')).toBeVisible();
+  await expect(ended).toHaveCount(1);
 });
 
 test('the inspector changes preset and range and restores them after reload', async ({ page, request }) => {
