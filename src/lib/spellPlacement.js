@@ -19,14 +19,28 @@ export function spellTokenCenter(token, board) {
   return { ...center, x: center.x * width / height };
 }
 
-export function casterEdge(center, { width, height }, angle) {
+export function casterPerimeterPoints({ width, height }) {
+  const points = [];
+  for (let offset = 0; offset < height; offset += 0.5) {
+    points.push([width / 2, offset - height / 2], [-width / 2, height / 2 - offset]);
+  }
+  for (let offset = 0; offset < width; offset += 0.5) {
+    points.push([width / 2 - offset, height / 2], [offset - width / 2, -height / 2]);
+  }
+  return points;
+}
+
+export function casterEdge(center, footprint, angle, hex = false) {
+  const { width, height } = footprint;
   const radians = angle * Math.PI / 180;
   const dx = Math.cos(radians);
   const dy = Math.sin(radians);
   const x = width / 2;
   const y = height / 2;
   const distance = Math.min(x / Math.abs(dx), y / Math.abs(dy));
-  const points = [[x, 0], [x, y], [0, y], [-x, y], [-x, 0], [-x, -y], [0, -y], [x, -y]];
+  const points = hex || (width === 1 && height === 1)
+    ? [[x, 0], [x, y], [0, y], [-x, y], [-x, 0], [-x, -y], [0, -y], [x, -y]]
+    : casterPerimeterPoints(footprint);
   const score = ([px, py]) => (px - dx * distance) ** 2 + (py - dy * distance) ** 2;
   const [px, py] = points.reduce((nearest, point) => score(point) < score(nearest) ? point : nearest);
   return { x: center.x + px, y: center.y + py };
@@ -50,7 +64,7 @@ export function rotateSpellAngle(angle, backwards, spec, hex) {
 export function snapSpellOrigin(spec, point, { caster, board, angle = 0 } = {}) {
   if (spec.shape === 'emanation') return caster ? spellTokenCenter(caster, board) : null;
   if (caster && isDirectionalSpell(spec) && spec.shape !== 'wall') {
-    return casterEdge(spellTokenCenter(caster, board), tokenFootprint(caster), angle);
+    return casterEdge(spellTokenCenter(caster, board), tokenFootprint(caster), angle, board && isHexBoard(board));
   }
   if (board && isHexBoard(board)) return point;
   const oddCube = spec.shape === 'cube' && !spec.selfOrigin && Math.round(spec.size_ft / 5) % 2 === 1;

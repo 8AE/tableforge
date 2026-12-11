@@ -1,5 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Check, Copy, ExternalLink, Info, Monitor, Palette, RefreshCw, Settings } from 'lucide-react';
+import { useSystemReducedMotion } from '../hooks/useSpellMotion.js';
 import { loadThemePreference, setThemePreference } from '../theme/theme';
 import { copyText } from '../lib/copyText';
 import { spellMotionChoices, tvTextSizes } from '../lib/settings';
@@ -11,9 +12,9 @@ const gitCommit = __GIT_COMMIT__;
 const themeLabels = { system: 'System', light: 'Light', dark: 'Dark' };
 const sizeLabels = { small: 'Small', medium: 'Medium', large: 'Large' };
 
-function Segmented({ label, value, options, labels, onChange, busy }) {
+function Segmented({ label, value, options, labels, onChange, busy, describedBy }) {
   return (
-    <div className="segmented" role="group" aria-label={label}>
+    <div className="segmented" role="group" aria-label={label} aria-describedby={describedBy}>
       {options.map((option) => (
         <button key={option} type="button" className="segment" aria-pressed={value === option} aria-disabled={busy || undefined}
           onClick={() => { if (!busy) onChange(option); }}>{labels[option]}</button>
@@ -27,6 +28,9 @@ export function SettingsDialog({ settings, onChange, error, onClose, returnFocus
   const startHelpId = useId();
   const addressId = useId();
   const addressHelpId = useId();
+  const spellMotionHelpId = useId();
+  const reducedMotion = useSystemReducedMotion();
+  const showMotionHint = settings.spellMotion === 'full' && reducedMotion;
   const isChecking = updates?.state?.status === 'checking';
   const addressRef = useRef(null);
   const copyTimer = useRef(null);
@@ -105,11 +109,15 @@ export function SettingsDialog({ settings, onChange, error, onClose, returnFocus
               <Segmented label="TV text size" value={settings.tvTextSize} options={tvTextSizes} labels={sizeLabels}
                 onChange={(tvTextSize) => onChange({ tvTextSize })} />
             </div>
-            <div className="settings-row">
-              <span>Spell animations</span>
-              <Segmented label="Spell animations" value={settings.spellMotion} options={spellMotionChoices}
-                labels={{ auto: 'Auto', full: 'Full', 'low-power': 'Low power', reduced: 'Reduced' }}
-                onChange={(spellMotion) => onChange({ spellMotion })} />
+            <div>
+              <div className="settings-row">
+                <span>Spell animations</span>
+                <Segmented describedBy={showMotionHint ? spellMotionHelpId : undefined} label="Spell animations"
+                  value={settings.spellMotion} options={spellMotionChoices}
+                  labels={{ auto: 'Auto', full: 'Full', 'low-power': 'Low power', reduced: 'Reduced' }}
+                  onChange={(spellMotion) => onChange({ spellMotion })} />
+              </div>
+              {showMotionHint && <p className="settings-help" id={spellMotionHelpId}>Your system prefers reduced motion</p>}
             </div>
             <label className="settings-row" htmlFor={startId}>
               <span>

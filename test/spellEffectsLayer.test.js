@@ -55,7 +55,7 @@ test('TV markup omits a hidden occluder from both spell layers', () => {
   board.lighting.walls = [{ start: { x: 6, y: 0 }, end: { x: 6, y: 14 }, freeform: true }];
   board.effects = [
     { id: 'secret-void', spellId: 'darkness', x: 6, y: 5, visibleToPlayers: false },
-    { id: 'public-area', spellId: 'fireball', x: 5, y: 5 },
+    { id: 'public-area', spellId: 'fireball', x: 5, y: 5, pinned: true },
     { id: 'public-cloud', spellId: 'fog-cloud', x: 8, y: 5 },
   ];
   const render = () => renderToStaticMarkup(createElement('svg', null,
@@ -63,7 +63,7 @@ test('TV markup omits a hidden occluder from both spell layers', () => {
     createElement(SpellEffectsLayer, { board, tile: 42, isGm: false, opaque: true, mask: 'url(#seen)' }),
   ));
   const hidden = render();
-  assert.match(hidden, /class="fx is-spent is-instant"/);
+  assert.match(hidden, /translate\(210 210\)/);
   assert.match(hidden, /class="fx fx-fog"/);
   assert.match(hidden, /mask="url\(#seen\)"[^>]+aria-hidden="true"/);
   assert.doesNotMatch(hidden, /fx-void|secret-void|aria-label=|<title/);
@@ -83,20 +83,21 @@ test('TV omits ended areas and opaque effects while the GM sees the spent bodies
     { id: 'fog', spellId: 'fog-cloud', x: 8, y: 5, roundsLeft: 0 },
     { id: 'web', spellId: 'web', x: 10, y: 5, roundsLeft: 0, visibleToPlayers: true },
     { id: 'circle', spellId: 'magic-circle', x: 12, y: 5, roundsLeft: 2 },
+    { id: 'spent-instant', spellId: 'fireball', x: 14, y: 5 },
   ];
   const render = (isGm, opaque = false) =>
     renderToStaticMarkup(createElement(SpellEffectsLayer, { board, tile: 42, isGm, opaque }));
   assert.equal(render(false, true), '');
   const tv = render(false);
   assert.match(tv, /translate\(504 210\)/);
-  assert.doesNotMatch(tv, /translate\((252|336|420) 210\)/);
+  assert.doesNotMatch(tv, /translate\((252|336|420|588) 210\)/);
   const gm = render(true);
-  assert.equal([...gm.matchAll(/\bis-spent\b/g)].length, 3);
+  assert.equal([...gm.matchAll(/\bis-spent\b/g)].length, 4);
   assert.match(gm, /aria-label="Darkness[^"]*ended"/);
 });
 
 
-test('preview markup draws the local outline and origin without loops or hatching', () => {
+test('preview markup draws the local outline and origin without loops or hatching', async () => {
   const board = makeBoard();
   const effect = { id: 'preview', spellId: 'lightning-bolt', x: 4, y: 5, angle: 30 };
   const geometry = effectGeometry(effect, board, 42);
@@ -104,6 +105,10 @@ test('preview markup draws the local outline and origin without loops or hatchin
   assert.match(markup, /is-preview/);
   assert.match(markup, /translate\(168 210\) rotate\(30\)/);
   assert.match(markup, /class="fx-origin"/);
+  assert.match(markup, /class="fx-fill"/);
+  const css = await readFile(new URL('../src/spellEffects.css', import.meta.url), 'utf8');
+  assert.match(css, /\.fx\.is-preview \.fx-fill \{ fill: var\(--fx-map-fill\); fill-opacity: \.12; \}/);
+  assert.match(css, /\.spell-preview-cells \{[^}]*stroke-dasharray:/);
   assert.doesNotMatch(markup, /class="fx-anim|fx-hatch|is-cast/);
 });
 

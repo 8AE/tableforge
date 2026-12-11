@@ -1,15 +1,14 @@
 import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { effectGeometry } from '../lib/spellEffects.js';
-import { spellEnded, spellVisible, spellVisibleOnTv } from '../lib/spellState.js';
+import { spellEnded, spellVisibleOnTv, spellVisibleToTvAudience } from '../lib/spellState.js';
 import { spellById } from '../lib/spellLibrary.js';
 import { DISMISS_MS, resolveSpellMotion, sampleFrame, spellPhaseAt, syncSpellTimeline } from '../lib/spellMotion.js';
 
 const motionQuery = '(prefers-reduced-motion: reduce)';
 let sessionDowngraded = false;
 
-export function useSpellMotion(choice, isGm) {
+export function useSystemReducedMotion() {
   const [reduced, setReduced] = useState(() => window.matchMedia(motionQuery).matches);
-  const [downgraded, setDowngraded] = useState(() => sessionDowngraded);
   useEffect(() => {
     const media = window.matchMedia(motionQuery);
     const sync = () => setReduced(media.matches);
@@ -17,6 +16,12 @@ export function useSpellMotion(choice, isGm) {
     media.addEventListener('change', sync);
     return () => media.removeEventListener('change', sync);
   }, []);
+  return reduced;
+}
+
+export function useSpellMotion(choice, isGm) {
+  const reduced = useSystemReducedMotion();
+  const [downgraded, setDowngraded] = useState(() => sessionDowngraded);
   const mode = resolveSpellMotion(choice, { reduced, isGm, cores: navigator.hardwareConcurrency, downgraded });
   return { mode, motionOk: choice === 'full', monitor: choice === 'auto' && mode === 'full', setDowngraded };
 }
@@ -46,7 +51,8 @@ export function spellEntries(board, tile, isGm, opaque = false) {
     const spell = spellById(effect.spellId);
     if (!spell) return [];
     const occluder = Boolean(spell.magicalDarkness) || spell.blocks_vision === 'heavily_obscured';
-    if (!isGm && (!spellVisibleOnTv(effect, spell) || occluder !== opaque)) return [];
+    // Keep eligible instants on the timeline so new ones can cast and fade.
+    if (!isGm && (occluder !== opaque || !spellVisibleOnTv(effect, spell, board, 'cast'))) return [];
     return [{ effect, geometry: effectGeometry(effect, board, tile), tile }];
   });
 }
@@ -65,7 +71,7 @@ export function useSpellTimeline(board, tile, isGm, mode, opaque = false) {
     if (!isGm) {
       for (const effect of board.effects || []) {
         const spell = spellById(effect.spellId);
-        if (spellEnded(effect, spell) && spellVisible(effect, spell)) ending.add(effect.id);
+        if (spellEnded(effect, spell) && spellVisibleToTvAudience(effect, spell, board)) ending.add(effect.id);
       }
     }
     setTimeline((previous) => syncSpellTimeline(previous, board.id, current, known, mode, now, ending));

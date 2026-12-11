@@ -66,7 +66,12 @@ test('auto mode respects platform motion, TV cores and the session downgrade', (
   assert.equal(resolveSpellMotion('auto', { ...tv, cores: 8 }), 'full');
   assert.equal(resolveSpellMotion('auto', { ...tv, isGm: true, downgraded: true }), 'low-power');
   assert.equal(resolveSpellMotion('auto', { ...tv, reduced: true }), 'reduced');
-  assert.equal(resolveSpellMotion('full', { ...tv, reduced: true, downgraded: true }), 'full');
+});
+
+test('Full overrides OS reduced motion for both views', () => {
+  for (const isGm of [true, false]) {
+    assert.equal(resolveSpellMotion('full', { isGm, reduced: true, cores: 4, downgraded: true }), 'full');
+  }
 });
 
 function frameSamples(gaps) {

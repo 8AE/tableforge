@@ -3,9 +3,10 @@ import test from 'node:test';
 import { GRID_HEX_50FT, makeBoard, normalizeBoard, normalizeSpellEffect } from '../src/lib/board.js';
 import { effectGeometry, spellGeometryCacheKey, spellSideHint } from '../src/lib/spellEffects.js';
 import { areaSpec } from '../src/lib/spellGeometry.js';
+import { rotatePlacedEffect } from '../src/lib/spellInspector.js';
 import { spellById } from '../src/lib/spellLibrary.js';
 import {
-  addRecentSpell, casterEdge, placementGeometryInput, placementKey, rotateSpellAngle, snapSpellAngle, snapSpellOrigin,
+  addRecentSpell, casterEdge, casterPerimeterPoints, placementGeometryInput, placementKey, rotateSpellAngle, snapSpellAngle, snapSpellOrigin,
 } from '../src/lib/spellPlacement.js';
 
 const point = (x, y) => ({ x, y });
@@ -43,16 +44,39 @@ test('emanation needs a caster, grows around its footprint and follows it after 
   assert.notEqual(before, after);
 });
 
-test('caster edge uses the nearest footprint corner or edge midpoint', () => {
-  for (const size of [1, 2]) {
-    const half = size / 2;
-    const center = point(6, 7);
-    const footprint = { width: size, height: size };
-    assert.deepEqual(casterEdge(center, footprint, 0), point(6 + half, 7));
-    assert.deepEqual(casterEdge(center, footprint, 45), point(6 + half, 7 + half));
-    assert.deepEqual(casterEdge(center, footprint, 90), point(6, 7 + half));
-    assert.deepEqual(casterEdge(center, footprint, 30), point(6 + half, 7 + half));
+test('caster perimeter includes each grid intersection and cell-edge midpoint once', () => {
+  for (const [width, height, count] of [[1, 1, 8], [2, 2, 16], [3, 3, 24], [2, 3, 20]]) {
+    const points = casterPerimeterPoints({ width, height });
+    assert.equal(points.length, count);
+    assert.equal(new Set(points.map(String)).size, count);
+    for (const [x, y] of points) {
+      assert.ok(Math.abs(x) <= width / 2 && Math.abs(y) <= height / 2);
+      assert.ok(Math.abs(x) === width / 2 || Math.abs(y) === height / 2);
+      assert.ok(Number.isInteger(x * 2) && Number.isInteger(y * 2));
+    }
   }
+});
+
+test('caster edge follows the exit ray on square footprints and preserves hex snapping', () => {
+  const center = point(6, 7);
+  const footprint = { width: 2, height: 2 };
+  for (const [angle, x, y] of [[0, 7, 7], [30, 7, 7.5], [45, 7, 8], [90, 6, 8], [330, 7, 6.5]]) {
+    assert.deepEqual(casterEdge(center, footprint, angle), point(x, y));
+  }
+  assert.deepEqual(casterEdge(center, { width: 1, height: 1 }, 30), point(6.5, 7.5));
+  assert.deepEqual(casterEdge(center, footprint, 30, true), point(7, 8));
+});
+
+test('inspector rotation and placement agree on the snapped origin of a large caster', () => {
+  const board = makeBoard();
+  board.tokens = [{ id: 'large', x: 5, y: 6, size: 2 }];
+  const draft = settings('cone-of-cold', { casterId: 'large' });
+  const { effect } = placementGeometryInput(draft, board, point(9, 5));
+  assert.equal(effect.angle, 330);
+  const rotated = rotatePlacedEffect(effect, board, false);
+  const { effect: placed } = placementGeometryInput(draft, board, point(9, 8));
+  assert.deepEqual([rotated.x, rotated.y, rotated.angle], [7, 7.5, 15]);
+  assert.deepEqual([rotated.x, rotated.y, rotated.angle], [placed.x, placed.y, placed.angle]);
 });
 
 test('directional placement aims from the caster or the locked drag start', () => {
@@ -141,6 +165,16 @@ test('recents dedupe spell and variant together and keep six entries', () => {
   assert.deepEqual(withBoth[0], { spellId: 'wall-of-fire', variant: 'main' });
   assert.deepEqual(addRecentSpell(withBoth, picks[0]), withBoth);
   assert.equal(addRecentSpell(recent.slice(0, 2), picks[1]).length, 3);
+});
+
+test('the last placed spell becomes the first repeat-cast choice', () => {
+  const fireball = settings('fireball');
+  const bolt = settings('lightning-bolt');
+  const recents = [fireball, bolt, fireball].reduce(addRecentSpell, []);
+  assert.deepEqual(recents, [
+    { spellId: 'fireball', variant: 'main' },
+    { spellId: 'lightning-bolt', variant: 'main' },
+  ]);
 });
 
 test('placement keyboard actions preserve editable, dialog and modified shortcuts', () => {

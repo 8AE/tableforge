@@ -77,7 +77,7 @@ export function SpellPicker({ mode, recent, onPick, onOpenSearch, onDismiss, onC
   };
 
   return (
-    <div ref={root} className="spell-picker" onKeyDown={onKeyDown} onBlur={(event) => {
+    <div ref={root} className="spell-picker" data-mode={searching ? 'search' : 'recent'} onKeyDown={onKeyDown} onBlur={(event) => {
       if (!event.currentTarget.parentElement.contains(event.relatedTarget)) onDismiss();
     }}>
       {searching ? (

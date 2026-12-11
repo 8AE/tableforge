@@ -168,9 +168,9 @@
   stroke-width: 2px;
 }
 
-.fx.is-preview .fx-fill { fill-opacity: .08; }
+.fx.is-preview .fx-fill { fill: var(--fx-map-fill); fill-opacity: .12; }
 .fx.is-preview :is(.fx-edge, .fx-halo) { stroke-dasharray: calc(7px / var(--zoom, 1)) calc(5px / var(--zoom, 1)); }
-.fx.is-preview .fx-ring { stroke-opacity: .08; }
+.fx.is-preview .fx-ring { stroke: var(--fx-map-fill); stroke-opacity: .12; }
 .fx.is-preview .fx-halo { opacity: .55; }
 
 .fx-anim {
@@ -233,8 +233,19 @@ path.fx-anim, .fx-anim path, .fx-anim line, .fx-origin { vector-effect: non-scal
   animation: fx-fade var(--fx-dismiss) var(--fx-ease-out) both;
 }
 .fx.is-fading .fx-body { animation: fx-fade var(--fx-dismiss) var(--fx-ease-in) both; }
+/* Neutral values keep contrast on light and dark map art without an SVG filter. */
+.fx.is-spent {
+  --fx-deep: #5d5d5d;
+  --fx-tint: #b4b4b4;
+}
 .fx.is-spent .fx-body { opacity: .35; }
-.fx.is-spent[aria-hidden="true"] .fx-body { opacity: 0; }
+.fx.is-spent .fx-fill { fill: var(--fx-map-fill); }
+.fx.is-spent :is(.fx-edge, .fx-halo) {
+  stroke-dasharray: 7px 5px;
+  vector-effect: non-scaling-stroke;
+}
+.fx.is-spent .fx-edge { stroke-width: 2px; }
+.fx.is-spent .fx-halo { stroke-width: 4.5px; }
 .fx.is-instant .fx-anim { animation-iteration-count: 1; }
 .fx.is-fading:not([aria-hidden="true"]) .fx-body { animation-name: fx-spend; }
 @keyframes fx-spend { to { opacity: .35; } }
@@ -389,7 +400,8 @@ path.fx-anim, .fx-anim path, .fx-anim line, .fx-origin { vector-effect: non-scal
   font-size: 13px;
 }
 
-.spell-row:is(:hover, :focus-visible) { background: var(--hover); }
+.spell-row:is(:hover, :focus-visible),
+.spell-picker[data-mode="recent"] .spell-row:focus { background: var(--hover); }
 .spell-row:focus-visible { outline-offset: -2px; }
 .spell-row-name { flex: 1; }
 .spell-row-size { color: var(--ink3); font-size: 12px; }

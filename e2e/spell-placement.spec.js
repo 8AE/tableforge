@@ -58,6 +58,9 @@ test('search, preview, cancel, place, sync and undo a Fireball', async ({ page, 
   await expect(count(page)).toHaveText('52 squares');
   await expect(preview(page).locator('.spell-preview-cells')).toHaveCSS('stroke-dasharray', '4px, 3px');
   await expect(preview(page).locator('.fx')).toHaveClass(/is-preview/);
+  await expect(preview(page).locator('.fx-fill')).toHaveCSS('fill-opacity', '0.12');
+  await expect(preview(page)).toHaveAttribute('data-map-tone', 'light');
+  await expect(preview(page).locator('.fx-fill')).toHaveCSS('fill', 'rgb(194, 65, 12)');
   await expect(tv.locator('.spell-effects-layer .fx, .spell-placement-preview')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(preview(page)).toHaveCount(0);
@@ -259,4 +262,58 @@ test('mid-wall placement keeps the pointer side on TV after reload', async ({ pa
   const [reloadedUpper, reloadedLower] = await pixels(tv, samples, freeze);
   nearColor(reloadedUpper, upper);
   nearColor(reloadedLower, lower);
+});
+
+
+test('E focuses the last cast so Enter and a board click repeat Fireball', async ({ page, request }) => {
+  const project = await seed(request, 'Repeat Fireball through E recents', (board) => {
+    board.background.src = flatArt('#202020');
+  });
+  await openGm(page, project);
+  await pick(page, 'Lightning Bolt', lightningBoltRow);
+  await drag(page, [3, 3], [3, 6]);
+  await page.mouse.up();
+  await pick(page, 'Fireball', fireballRow);
+  await page.mouse.click(...await boardPoint(page, 8, 6));
+
+  await page.keyboard.press('e');
+  const menu = page.getByRole('menu', { name: 'Recent spells' });
+  const first = menu.getByRole('menuitem').first();
+  await expect(first).toHaveAccessibleName(fireballRow);
+  await expect(first).toBeFocused();
+  await expect(first).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.spell-placement-pill')).toContainText('Fireball');
+  await page.mouse.move(...await boardPoint(page, 12, 8));
+  await expect(preview(page)).toHaveAttribute('data-map-tone', 'dark');
+  await expect(preview(page).locator('.fx-fill')).toHaveCSS('fill', 'rgb(255, 138, 76)');
+  await expect(preview(page).locator('.fx-fill')).toHaveCSS('fill-opacity', '0.12');
+  await page.mouse.click(...await boardPoint(page, 12, 8));
+  await expect.poll(() => storedEffects(request, project)).toMatchObject([
+    { spellId: 'lightning-bolt' },
+    { spellId: 'fireball', x: 8, y: 6 },
+    { spellId: 'fireball', x: 12, y: 8 },
+  ]);
+});
+
+test('Cone of Cold snaps a straight aim ray to a cell midpoint on a 2 by 2 caster', async ({ page, request }) => {
+  const project = await seed(request, 'Aim from a large Cone of Cold caster', (board) => {
+    board.tokens = [token('Giant', 4, 4, { size: 2 })];
+  });
+  await openGm(page, project);
+  await page.mouse.click(...await boardPoint(page, 5, 5));
+  await pick(page, 'Cone of Cold', 'Cone of Cold 60 ft cone');
+  await expect(page.getByLabel('Cast by')).toHaveValue('Giant');
+  await page.mouse.move(...await boardPoint(page, 10, 5));
+  await expect(preview(page)).toHaveAttribute('data-x', '6');
+  await expect(preview(page)).toHaveAttribute('data-y', '5');
+  await expect(preview(page)).toHaveAttribute('data-angle', '0');
+  await page.mouse.move(...await boardPoint(page, 10, 7.9));
+  await expect(preview(page)).toHaveAttribute('data-x', '6');
+  await expect(preview(page)).toHaveAttribute('data-y', '5.5');
+  await expect(preview(page)).toHaveAttribute('data-angle', '30');
+  await page.mouse.click(...await boardPoint(page, 10, 7.9));
+  await expect.poll(() => storedEffects(request, project)).toMatchObject([
+    { spellId: 'cone-of-cold', casterId: 'Giant', x: 6, y: 5.5, angle: 30 },
+  ]);
 });
