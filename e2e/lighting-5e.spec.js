@@ -86,9 +86,10 @@ test('GM-layer tokens never show to players, and their light only counts once th
 });
 
 // Reads the rendered player screen and compares each cell's shade with the
-// rules engine: bright = unshaded, dim = shaded, dark = black.
+// rules engine, including the grey presentation inside revealed magical darkness.
 test('rendered shading matches the rules engine, including after tokens move', async ({ context, request }) => {
-  const { getLightingScene, partyPerceptionAt } = await import('../src/lib/lighting5e.js');
+  const { lightingMaskRecipe, partyPerceptionAt, pointInPolygon, recipePerceptionAt } = await import('../src/lib/lighting5e.js');
+  const { getTvSpellVisibility } = await import('../src/lib/spellOccluders.js');
   const { normalizeBoard } = await import('../src/lib/board.js');
   const white = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="#fff"/></svg>')}`;
   const project = makeProject('Shading check campaign');
@@ -98,7 +99,10 @@ test('rendered shading matches the rules engine, including after tokens move', a
   board.lighting = {
     ...board.lighting, enabled: true, darkness: 1, ambient: 'dark',
     walls: [{ id: 'w', start: { x: 12, y: 0 }, end: { x: 12, y: 7 }, freeform: true }],
-    lights: [{ id: 'md', kind: 'darkness', x: 18.5, y: 12.5, radiusFeet: 15, brightFeet: 0, visible: true }],
+    lights: [
+      { id: 'md', kind: 'darkness', x: 18.5, y: 12.5, radiusFeet: 15, brightFeet: 0, visible: true },
+      { id: 'lamp', x: 21.5, y: 4.5, radiusFeet: 20, brightFeet: 5, color: '#ffffff', visible: true },
+    ],
   };
   board.tokens = [
     { id: 'vex', x: 3, y: 3, label: 'Vex', layer: 'player', size: 1, visible: true, visionEnabled: true, lightingRules: '5e', devilsSight: true },
@@ -110,12 +114,19 @@ test('rendered shading matches the rules engine, including after tokens move', a
   const player = await context.newPage();
   await player.goto('/?view=player');
   await expect(player.getByRole('button', { name: 'Vex', exact: true })).toBeVisible();
+  await expect.poll(() => player.locator('img.board-background').evaluate((image) => image.naturalWidth)).toBeGreaterThan(0);
 
   const check = async () => {
     const normalized = normalizeBoard(board);
     const tile = 42;
-    const scene = getLightingScene(normalized, tile);
-    const level = (cx, cy) => partyPerceptionAt({ x: cx * tile, y: cy * tile }, scene).level;
+    const { scene, darknessZones } = getTvSpellVisibility(normalized, tile);
+    const recipe = lightingMaskRecipe(scene);
+    const level = (cx, cy) => {
+      const point = { x: cx * tile, y: cy * tile };
+      const perception = partyPerceptionAt(point, scene);
+      if (perception.level === 'bright' && darknessZones.some((zone) => pointInPolygon(point, zone))) return 'revealed';
+      return perception.level;
+    };
     // The name pill sits in the cell under each token on the player screen.
     const occupied = new Set(normalized.tokens.flatMap((t) => [`${t.x},${t.y}`, `${t.x},${t.y + 1}`]));
     const samples = [];
@@ -127,9 +138,13 @@ test('rendered shading matches the rules engine, including after tokens move', a
         if (stable) samples.push({ x: x + 0.5, y: y + 0.5, expected });
       }
     }
+    for (const { x, y } of samples) {
+      const point = { x: x * tile, y: y * tile };
+      expect(recipePerceptionAt(point, recipe), `mask at ${x},${y}`).toEqual(partyPerceptionAt(point, scene));
+    }
     const layer = await player.locator('svg.drawing-layer').boundingBox();
-    const shot = (await player.screenshot()).toString('base64');
-    const lum = await player.evaluate(async ({ shot, layer, samples, boardWidth }) => {
+    const shot = (await player.screenshot({ scale: 'css' })).toString('base64');
+    const rgb = await player.evaluate(async ({ shot, layer, samples, boardWidth }) => {
       const image = new Image();
       image.src = `data:image/png;base64,${shot}`;
       await image.decode();
@@ -139,17 +154,23 @@ test('rendered shading matches the rules engine, including after tokens move', a
       ctx.drawImage(image, 0, 0);
       const scale = layer.width / boardWidth;
       return samples.map((s) => {
-        const [r, g, b] = ctx.getImageData(Math.round(layer.x + s.x * 42 * scale), Math.round(layer.y + s.y * 42 * scale), 1, 1).data;
-        return (r + g + b) / 3;
+        return [...ctx.getImageData(Math.round(layer.x + s.x * 42 * scale), Math.round(layer.y + s.y * 42 * scale), 1, 1).data.slice(0, 3)];
       });
     }, { shot, layer, samples, boardWidth: 24 * 42 });
-    const rendered = lum.map((value) => (value > 200 ? 'bright' : value > 60 ? 'dim' : 'dark'));
-    const mismatches = samples.filter((s, i) => rendered[i] !== s.expected).map((s, i) => `${s.x},${s.y} expected ${s.expected}`);
+    // White map over the void (about 10/255), at 62% opacity with a 28% black veil.
+    const revealed = (255 * 0.62 + 10 * 0.38) * 0.72;
+    const ranges = { bright: [201, 255], dim: [120, 200], dark: [0, 60], revealed: [revealed - 3, revealed + 3] };
+    const mismatches = samples.flatMap(({ x, y, expected }, i) => {
+      const [min, max] = ranges[expected];
+      return rgb[i].every((channel) => channel >= min && channel <= max)
+        ? [] : [`${x},${y} expected ${expected}, got RGB ${rgb[i].join(',')}`];
+    });
     expect(mismatches).toEqual([]);
     const counts = samples.reduce((acc, s) => ({ ...acc, [s.expected]: (acc[s.expected] || 0) + 1 }), {});
     expect(counts.bright).toBeGreaterThan(10);
     expect(counts.dim).toBeGreaterThan(5);
     expect(counts.dark).toBeGreaterThan(10);
+    expect(counts.revealed).toBeGreaterThan(10);
   };
   await check();
   // Move two viewers; the masks must redraw (Chromium caches nested masks).

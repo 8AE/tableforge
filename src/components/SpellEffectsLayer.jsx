@@ -1,6 +1,7 @@
 import { EyeOff } from 'lucide-react';
 import { spellFamily, spellVisibleOnTv } from '../lib/spellState.js';
 import React, { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { pointInPolygon } from '../lib/lighting5e.js';
 import { mapArtToneForSource } from '../lib/mapArtTone.js';
 import { boardPixelSize, normalizeGrid } from '../lib/board.js';
 import { effectGeometry, formatSpellEffectLabel } from '../lib/spellEffects.js';
@@ -231,7 +232,7 @@ function LoopProbe({ outline, index }) {
 }
 
 export const SpellEffectsLayer = memo(function SpellEffectsLayer({
-  board, tile, isGm, backgroundSrc, opaque = false, mask, timeline, seenTokenIds, occluderIds, openHuts,
+  board, tile, isGm, backgroundSrc, opaque = false, mask, darknessMask, lightMask, darknessZones, timeline, seenTokenIds, occluderIds, openHuts,
   mode = 'full', motionOk = false, monitor = false, setDowngraded,
 }) {
   const tone = useMapArtTone(backgroundSrc);
@@ -243,13 +244,14 @@ export const SpellEffectsLayer = memo(function SpellEffectsLayer({
     const list = snapshots.flatMap((entry) => {
       const { effect, geometry: { spell, spec, local } } = entry;
       const phase = entry.phase ?? spellPhaseAt(entry, 0)[0];
+      if (lightMask && spell.effect_kind === 'light' && darknessZones.some((zone) => pointInPolygon(entry.geometry.origin, zone))) return [];
       if (!isGm && (!spellVisibleOnTv(effect, spell, board, entry.wasSpent ? 'spent' : phase, seenTokenIds)
         || (opaque && occluderIds && !occluderIds.has(effect.id)))) return [];
       return [{ ...entry, phase, motion: spellMotionFor(effect, spell, spec, local.radial, phase, mode, opaque) }];
     });
     const enabled = new Set(list.filter(({ motion }) => motion.loop).slice(-LOOP_LIMIT));
     return list.map((entry) => ({ ...entry, frozen: Boolean(entry.motion.loop && !enabled.has(entry)) }));
-  }, [snapshots, board, isGm, opaque, mode, seenTokenIds, occluderIds]);
+  }, [snapshots, board, isGm, opaque, mode, seenTokenIds, occluderIds, lightMask, darknessZones]);
   const paused = useOffscreenLoops(layer, entries);
   const running = useRunningMotion(layer, monitor, entries, paused);
   useSpellFrameMonitor(running, setDowngraded);
@@ -270,11 +272,11 @@ export const SpellEffectsLayer = memo(function SpellEffectsLayer({
         </pattern>
       )}
       {entries.map(({ effect, geometry, phase, motion, frozen, wasSpent }, index) => (
-        <React.Fragment key={effect.id}>
+        <g key={effect.id} mask={geometry.spell.magicalDarkness ? darknessMask : geometry.spell.effect_kind === 'light' ? lightMask : undefined}>
           {motion.loop && !frozen && <LoopProbe outline={geometry.outline} index={index} />}
           <SpellEffect effect={effect} geometry={geometry} isGm={isGm} hatchId={hatchId}
             opaque={opaque} clearInterior={openHuts?.has(effect.id)} phase={phase} mode={mode} motion={motion} wasSpent={wasSpent} frozen={frozen} paused={paused.has(effect.id)} />
-        </React.Fragment>
+        </g>
       ))}
     </g>
   );

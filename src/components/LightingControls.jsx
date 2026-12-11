@@ -23,12 +23,26 @@ import { shouldExplainLegacyVision, uid } from '../lib/board';
 
 const feetValue = (value) => Math.max(0, Math.min(1000, Math.round(Number(value) || 0)));
 
-function FeetInput({ label, title, value, onChange }) {
+function FeetInput({ label, title, value, onChange, onCommit, disabled }) {
+  const committed = value || 0;
+  const edit = onCommit ? {
+    defaultValue: committed,
+    onBlur: (event) => {
+      const field = event.currentTarget;
+      if (field.value === '') field.value = committed;
+      else {
+        const range = feetValue(field.value);
+        field.value = range;
+        if (range !== committed) onCommit(range);
+      }
+    },
+    onKeyDown: (event) => { if (event.key === 'Enter') event.currentTarget.blur(); },
+  } : { value: committed, onChange: (event) => onChange(feetValue(event.target.value)) };
   return (
     <label title={title}>
       {label}
       <span className="field">
-        <input type="number" min="0" max="1000" step="5" value={value || 0} onChange={(event) => onChange(feetValue(event.target.value))} />
+        <input key={onCommit ? committed : undefined} type="number" aria-label={label} min="0" max="1000" step="5" disabled={disabled} {...edit} />
         <span className="field-unit" aria-hidden="true">ft</span>
       </span>
     </label>
@@ -203,6 +217,20 @@ export function LightSourcesFields({ board, onChange }) {
 /** Party vision and 5e senses; shared by the board token panel and the token library. */
 export function SenseFields({ token, onUpdate }) {
   const visionHelpId = useId();
+  const darknessHelpId = useId();
+  const preset = token.devilsSight ? 'devilsSight' : token.truesightFeet ? 'truesightFeet' : token.blindsightFeet ? 'blindsightFeet' : 'off';
+  const presets = [
+    ['off', 'Off', 0],
+    ['devilsSight', "Devil's Sight", DEVILS_SIGHT_FEET],
+    ['truesightFeet', 'Truesight', 120],
+    ['blindsightFeet', 'Blindsight', 30],
+  ];
+  const setPreset = (next) => {
+    if (next === preset) return;
+    const range = token[next] || presets.find(([id]) => id === next)[2];
+    onUpdate({ devilsSight: next === 'devilsSight', truesightFeet: next === 'truesightFeet' ? range : 0,
+      blindsightFeet: next === 'blindsightFeet' ? range : 0, lightingRules: '5e' });
+  };
   return (
     <>
       <label className="inspector-toggle-row">
@@ -212,17 +240,26 @@ export function SenseFields({ token, onUpdate }) {
       </label>
       <div className="split">
         <FeetInput label="Darkvision (ft)" title="Sees dim light as bright and darkness as dim (in grey) within this range" value={token.darkvisionFeet} onChange={(darkvisionFeet) => onUpdate({ darkvisionFeet, visionFeet: darkvisionFeet, lightingRules: '5e' })} />
-        <FeetInput label="Blindsight (ft)" title="Perceives surroundings without sight within this range" value={token.blindsightFeet} onChange={(blindsightFeet) => onUpdate({ blindsightFeet, lightingRules: '5e' })} />
+        <FeetInput label="Tremorsense (ft)" title="Senses nearby creatures touching the ground. Walls block it." value={token.tremorsenseFeet} onChange={(tremorsenseFeet) => onUpdate({ tremorsenseFeet, lightingRules: '5e' })} />
       </div>
-      <div className="split">
-        <FeetInput label="Tremorsense (ft)" title="Senses where creatures touching the ground are within this range, without seeing them (walls block it)" value={token.tremorsenseFeet} onChange={(tremorsenseFeet) => onUpdate({ tremorsenseFeet, lightingRules: '5e' })} />
-        <FeetInput label="Truesight (ft)" title="Sees normally in normal and magical darkness within this range" value={token.truesightFeet} onChange={(truesightFeet) => onUpdate({ truesightFeet, lightingRules: '5e' })} />
-      </div>
-      <div>
-        <label className="check-row" title={`Sees normally in dim light and in normal or magical darkness to ${DEVILS_SIGHT_FEET} ft`}>
-          <input className="checkbox" type="checkbox" checked={Boolean(token.devilsSight)} onChange={(event) => onUpdate({ devilsSight: event.target.checked, lightingRules: '5e' })} />
-          Devil's Sight
+      <div className="magical-darkness-fields">
+        <label>
+          Sees through magical darkness
+          <select value={preset} onChange={(event) => setPreset(event.target.value)} aria-describedby={darknessHelpId}>
+            {presets.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+          </select>
         </label>
+        <FeetInput label="Range (ft)" value={preset === 'devilsSight' ? DEVILS_SIGHT_FEET : token[preset]}
+          disabled={preset === 'off' || preset === 'devilsSight'}
+          onCommit={(range) => range ? onUpdate({ [preset]: range, lightingRules: '5e' }) : setPreset('off')} />
+        <div className="magical-darkness-presets" role="group" aria-label="Magical darkness presets">
+          {presets.map(([id, label, range]) => (
+            <button key={id} type="button" className="chip" aria-pressed={preset === id} onClick={() => setPreset(id)}>
+              {label} · {id === 'off' || id === 'devilsSight' ? range : 'X'} ft
+            </button>
+          ))}
+        </div>
+        <small id={darknessHelpId}>Devil’s Sight is fixed at 120 ft. Walls block these senses. Darkvision never sees through magical darkness.</small>
       </div>
     </>
   );

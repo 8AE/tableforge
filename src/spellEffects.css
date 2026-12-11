@@ -150,7 +150,18 @@
 
 .lighting-player-layer { z-index: 2; }
 
-.spell-occluder-layer { z-index: 8; }
+.spell-occluder-layer { z-index: 7; }
+.board-player .map-token.tv-sensed-token { z-index: 8; }
+
+.tv-point-void { fill: var(--fx-darkness-deep); }
+.tv-darkness-map { filter: grayscale(1); opacity: 0.62; }
+.tv-darkness-art { position: absolute; max-width: none; height: auto; }
+.tv-darkness-map .square-grid-lines {
+  fill: none;
+  stroke: var(--ov-grid);
+  stroke-width: var(--ov-grid-w);
+  vector-effect: non-scaling-stroke;
+}
 
 .tv-los-layer { z-index: 4; }
 

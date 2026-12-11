@@ -8,7 +8,9 @@ export const flatArt = (color) => `data:image/svg+xml,${encodeURIComponent(
   `<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="${color}"/></svg>`,
 )}`;
 export const wall = (id, x1, y1, x2, y2) => ({ id, start: { x: x1, y: y1 }, end: { x: x2, y: y2 }, freeform: true });
-export const door = { id: 'corner-door', state: 'closed', position: { x: 6, y: 5.5 }, edge: 'west', lightingSegment: [[6, 5], [6, 6]] };
+export const cornerDoor = (state = 'closed') => ({
+  id: 'corner-door', state, position: { x: 6, y: 5.5 }, edge: 'west', lightingSegment: [[6, 5], [6, 6]],
+});
 export const token = (id, x, y, extra = {}) => ({
   id, x, y, label: id, color: tokenColor, size: 1, layer: 'player', visible: true, visionEnabled: true, lightingRules: '5e', ...extra,
 });

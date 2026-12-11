@@ -13,7 +13,7 @@ import { shouldKeepStrokePoint, simplifyStroke, STROKE_SIMPLIFICATION_EPSILON } 
 import { tokenInitials, tokenInitialsTone } from '../lib/playerTokens';
 import { getTokenDragPlacement } from '../lib/tokenDrag';
 import { useDevicePixelRatio } from '../hooks/useDevicePixelRatio';
-import { doorPerception, doorWall, getLightingScene, isPartyViewer, lightingMaskRecipe } from '../lib/lighting5e';
+import { doorHiddenByDarkness, doorPerception, doorWall, getLightingScene, isPartyViewer, lightingMaskRecipe } from '../lib/lighting5e';
 import {
   boardPixelSize,
   cellCenterPixels,
@@ -160,6 +160,14 @@ export function BoardCanvas({
   const stageHeight = (isRotatedSideways ? width : height) * scale;
   const rotationOffset = getRotationOffset(normalizedRotation, width, height, scale);
   const background = { ...normalizeBackground(board.background), ...drag?.backgroundPatch };
+  const mapMediaStyle = {
+    left: background.fitToBoard ? 0 : background.x,
+    top: background.fitToBoard ? 0 : background.y,
+    width: background.fitToBoard ? width : width * background.scale,
+    height: background.fitToBoard ? height : undefined,
+    objectFit: background.fitToBoard ? 'fill' : undefined,
+    opacity: background.opacity,
+  };
   const lighting = { enabled: false, darkness: 0.86, ambient: 'dark', reveals: [], hiddenReveals: [], walls: [], lights: [], ...board.lighting };
   const doors = board.doors || [];
   const selectedItems = selected?.type === 'multi' ? selected.items : selected ? [selected] : [];
@@ -213,23 +221,31 @@ export function BoardCanvas({
   const occluderMaskId = `occluder-los-${lightingKey}`;
   const occluderMask = !isGm && lighting.enabled ? `url(#${occluderMaskId})` : undefined;
   const seenTokenIds = lighting.enabled ? tvVisibility?.seenTokenIds : undefined;
+  const darknessKey = tvVisibility?.darknessZones.length ? `tv-zone-${lightingKey}` : undefined;
+  const hasDarknessReveal = Boolean(darknessKey && lightingScene.hasDarknessReveal);
+  const darknessGrid = useMemo(() => hasDarknessReveal && gridVisible ? renderBoardGrid(board, true) : null,
+    [hasDarknessReveal, gridVisible, board]);
+  const darknessPaintMask = (part) => darknessKey ? `url(#${darknessKey}-${part})` : undefined;
   const spellBackgroundSrc = background.type === 'image' ? background.src : '';
   const { mode, motionOk, monitor, setDowngraded } = useSpellMotion(spellMotion, isGm);
   const timeline = useSpellTimeline(board, tile, isGm, mode, false, seenTokenIds);
   // Occluder admission uses caster visibility before each blocker takes effect.
-  const occluderTimeline = useSpellTimeline(board, tile, isGm, mode, true, undefined, tvVisibility?.occluderIds);
+  const occluderTimeline = useSpellTimeline(board, tile, isGm, mode, true, tvVisibility?.admittedCasters, tvVisibility?.occluderIds);
+  const spellLightMask = darknessPaintMask('light');
   const spellEffects = useMemo(() => (
     <SpellEffectsLayer board={board} tile={tile} isGm={isGm} timeline={timeline}
-      backgroundSrc={spellBackgroundSrc} mask={seenMask} seenTokenIds={seenTokenIds} mode={mode} motionOk={motionOk}
+      backgroundSrc={spellBackgroundSrc} mask={seenMask} lightMask={spellLightMask} darknessZones={tvVisibility?.darknessZones}
+      seenTokenIds={seenTokenIds} mode={mode} motionOk={motionOk}
       monitor={monitor} setDowngraded={setDowngraded} />
-  ), [board, tile, isGm, timeline, spellBackgroundSrc, seenMask, seenTokenIds, mode, motionOk, monitor, setDowngraded]);
+  ), [board, tile, isGm, timeline, spellBackgroundSrc, seenMask, spellLightMask, tvVisibility?.darknessZones, seenTokenIds, mode, motionOk, monitor, setDowngraded]);
   const tvEffects = isGm ? null : spellEffects;
   const lightingOverlay = useMemo(() => lighting.enabled
-    ? renderLightingOverlay(lightingScene, lightingKey, width, height, lighting.darkness, view, tvEffects)
-    : null, [lighting.enabled, lightingScene, lightingKey, width, height, lighting.darkness, view, tvEffects]);
+    ? renderLightingOverlay(lightingScene, lightingKey, width, height, lighting.darkness, view, tvEffects, darknessKey)
+    : null, [lighting.enabled, lightingScene, lightingKey, width, height, lighting.darkness, view, tvEffects, darknessKey]);
   const visibleDoors = useMemo(() => {
     if (view === 'dm' || !lighting.enabled) return doors;
-    return doors.filter((door) => doorPerception(door, lightingScene, tile).level !== 'dark');
+    return doors.filter((door) => !doorHiddenByDarkness(door, lightingScene, tile)
+      && doorPerception(door, lightingScene, tile).level !== 'dark');
   }, [doors, lighting.enabled, lightingScene, tile, view]);
   const visibleTokens = useMemo(() => tvVisibility
     ? dmTokens.filter(({ id }) => tvVisibility.seenTokenIds.has(id)) : dmTokens, [dmTokens, tvVisibility]);
@@ -1041,9 +1057,11 @@ export function BoardCanvas({
     drawings: displayDrawings,
     doors: displayDoors,
   }, tile, grid.mode);
+  const maskDoor = (door, node) => darknessKey && door.state !== 'open'
+    ? <g key={node.key} mask={darknessPaintMask('unrevealed')}>{node}</g> : node;
   const renderedDoors = <>
-    {displayDoors.map((door) => renderDraggedGroupItem('door', door, renderDoor(door, tile, view, isSelected('door', door.id), strokeZoom, boardObjectMotion.doors[door.id])))}
-    {boardObjectMotion.exiting.doors.map((door) => renderDoor(door, tile, view, false, strokeZoom, { className: 'player-object-exit player-door-motion' }, `exiting-door-${door.id}`))}
+    {displayDoors.map((door) => maskDoor(door, renderDraggedGroupItem('door', door, renderDoor(door, tile, view, isSelected('door', door.id), strokeZoom, boardObjectMotion.doors[door.id]))))}
+    {boardObjectMotion.exiting.doors.filter((door) => !darknessKey || !doorHiddenByDarkness(door, lightingScene, tile)).map((door) => maskDoor(door, renderDoor(door, tile, view, false, strokeZoom, { className: 'player-object-exit player-door-motion' }, `exiting-door-${door.id}`)))}
   </>;
   const liveMarquee = drag?.type === 'marquee' ? marqueeBounds(drag) : null;
 
@@ -1132,14 +1150,7 @@ export function BoardCanvas({
                 preload="auto"
                 draggable="false"
                 onTimeUpdate={(event) => loopBackgroundVideo(event.currentTarget)}
-                style={{
-                  left: background.fitToBoard ? 0 : background.x,
-                  top: background.fitToBoard ? 0 : background.y,
-                  width: background.fitToBoard ? width : width * background.scale,
-                  height: background.fitToBoard ? height : undefined,
-                  objectFit: background.fitToBoard ? 'fill' : undefined,
-                  opacity: background.opacity,
-                }}
+                style={mapMediaStyle}
               />
             ) : (
               <img
@@ -1148,14 +1159,7 @@ export function BoardCanvas({
                 src={background.src}
                 alt=""
                 draggable="false"
-                style={{
-                  left: background.fitToBoard ? 0 : background.x,
-                  top: background.fitToBoard ? 0 : background.y,
-                  width: background.fitToBoard ? width : width * background.scale,
-                  height: background.fitToBoard ? height : undefined,
-                  objectFit: background.fitToBoard ? 'fill' : undefined,
-                  opacity: background.opacity,
-                }}
+                style={mapMediaStyle}
               />
             )
           )}
@@ -1174,7 +1178,8 @@ export function BoardCanvas({
                 <path d="M0,0 L8,4 L0,8 Z" fill="#f8fafc" />
               </marker>
               {lighting.enabled && <React.Fragment key={lightingKey}>{lightingDefs}</React.Fragment>}
-              {occluderMask && tvVisibility.occluderIds.size > 0 && (
+              {darknessKey && renderDarknessDefs(tvVisibility, darknessKey, width, height)}
+              {occluderMask && (tvVisibility.occluderIds.size > 0 || tvVisibility.pointZones.length > 0) && (
                 <mask id={occluderMaskId} maskUnits="userSpaceOnUse" x={0} y={0} width={width} height={height}>
                   {tvVisibility.baseScene.viewers.map(({ id, los }) => los &&
                     <polygon key={id} points={los.points} fill="white" />)}
@@ -1262,7 +1267,7 @@ export function BoardCanvas({
               return (
                 <span
                   key={token.exiting ? `exiting-token-${token.id}` : `sensed-${token.id}`}
-                  className={`map-token token-sensed ${motion.className || ''}`}
+                  className={`map-token token-sensed ${sight?.lifted ? 'tv-sensed-token' : ''} ${motion.className || ''}`}
                   data-light="sensed"
                   role="img"
                   aria-label="Unseen creature sensed nearby"
@@ -1277,7 +1282,7 @@ export function BoardCanvas({
             const tokenButton = (
             <button
               key={token.exiting ? `exiting-token-${token.id}` : token.id}
-              className={`map-token token-${token.layer} ${tvVisibility?.partyIds.has(token.id) ? 'tv-party-token' : ''} ${token.image && !isVehicle ? 'token-image' : ''} ${isVehicle ? 'vehicle-token' : ''} ${isHexToken ? 'hex50-token' : ''} ${isVehicle && view === 'player' ? 'vehicle-token-player' : ''} ${vehicleImage && isVehicle ? 'has-vehicle-image' : ''} ${!token.visible ? 'token-hidden' : ''} ${tokenSelected ? 'selected' : ''} ${lightClass} ${invisibleClass} ${motion.className || ''}`}
+              className={`map-token token-${token.layer} ${sight?.lifted ? 'tv-sensed-token' : ''} ${tvVisibility?.partyIds.has(token.id) ? 'tv-party-token' : ''} ${token.image && !isVehicle ? 'token-image' : ''} ${isVehicle ? 'vehicle-token' : ''} ${isHexToken ? 'hex50-token' : ''} ${isVehicle && view === 'player' ? 'vehicle-token-player' : ''} ${vehicleImage && isVehicle ? 'has-vehicle-image' : ''} ${!token.visible ? 'token-hidden' : ''} ${tokenSelected ? 'selected' : ''} ${lightClass} ${invisibleClass} ${motion.className || ''}`}
               data-drag-item={isGm && !hasHexFrame ? `token:${token.id}` : undefined}
               data-token-id={isGm ? undefined : token.id}
               data-light={sight?.level}
@@ -1350,10 +1355,37 @@ export function BoardCanvas({
               <rect className="lighting-darkness" width={width} height={height} mask={`url(#shade-dark-${lightingKey})`} />
             </svg>
           )}
-          {!isGm && tvVisibility.occluderIds.size > 0 && (
+          {!isGm && (tvVisibility.occluderIds.size > 0 || tvVisibility.pointZones.length > 0) && (
             <svg className="spell-occluder-layer" width={width} height={height} viewBox={`0 0 ${width} ${height}`} aria-hidden="true">
+              <g mask={occluderMask}>
+                <g mask={darknessPaintMask('opaque')}>
+                  {tvVisibility.pointZones.map(({ id, points }) => <polygon key={id} points={points} className="tv-point-void" />)}
+                </g>
+              </g>
               <SpellEffectsLayer board={board} tile={tile} isGm={false} opaque timeline={occluderTimeline} mask={occluderMask}
+                darknessMask={darknessPaintMask('opaque')} seenTokenIds={tvVisibility.admittedCasters}
                 occluderIds={tvVisibility.occluderIds} openHuts={tvVisibility.openHuts} mode={mode} motionOk={motionOk} />
+              {hasDarknessReveal && (
+                <g className="tv-darkness-reveal" mask={darknessPaintMask('revealed')}>
+                  <rect className="tv-point-void" width={width} height={height} />
+                  <g className="tv-darkness-map">
+                    {background.src && (
+                      <foreignObject width={width} height={height}>
+                        {background.type === 'video' ? (
+                          <video className="tv-darkness-art" src={background.src} style={mapMediaStyle} muted loop autoPlay playsInline
+                            onLoadedMetadata={(event) => {
+                              event.currentTarget.currentTime = backgroundVideoRef.current?.currentTime || 0;
+                            }} />
+                        ) : (
+                          <img className="tv-darkness-art" src={background.src} alt="" style={mapMediaStyle} />
+                        )}
+                      </foreignObject>
+                    )}
+                    {darknessGrid}
+                  </g>
+                  <rect width={width} height={height} fill="#000" opacity={0.28} />
+                </g>
+              )}
             </svg>
           )}
           {!isGm && (displayDoors.length > 0 || boardObjectMotion.exiting.doors.length > 0 || board.liveMeasurement) && (
@@ -1901,6 +1933,35 @@ function boundsCenter(bounds, tile) {
   };
 }
 
+function renderDarknessDefs({ darknessZones, darknessSight, fogZones }, key, width, height) {
+  const bounds = { maskUnits: 'userSpaceOnUse', x: 0, y: 0, width, height };
+  const full = (fill) => <rect width={width} height={height} fill={fill} />;
+  const paint = (zones, fill) => zones.map(({ id, points }, index) =>
+    <polygon key={`${id}-${index}`} points={points} fill={fill} />);
+  return <>
+    <mask id={`${key}-light`} {...bounds}>
+      {full('white')}
+      {paint(darknessZones, 'black')}
+    </mask>
+    <mask id={`${key}-opaque`} {...bounds}>
+      {full('white')}
+      {paint(darknessSight, 'black')}
+    </mask>
+    <mask id={`${key}-sight`} {...bounds}>
+      {paint(darknessSight, 'white')}
+    </mask>
+    <mask id={`${key}-revealed`} {...bounds}>
+      <g mask={`url(#${key}-sight)`}>{paint(darknessZones, 'white')}</g>
+      {paint(fogZones, 'black')}
+    </mask>
+    <mask id={`${key}-unrevealed`} {...bounds}>
+      {full('white')}
+      {paint(darknessZones, 'black')}
+      {paint(darknessSight, 'white')}
+    </mask>
+  </>;
+}
+
 // Mask colours: white = seen. The paint operations come from the rules
 // engine (lightingMaskRecipe), so the SVG can't drift from the visibility
 // checks. Chromium doesn't always repaint nested masks whose contents change,
@@ -1959,15 +2020,17 @@ function renderLightingDefs(scene, key, width, height, tile, playerView) {
 // Unseen areas get the full darkness shade, areas the party only sees in dim
 // light (lightly obscured) get a lighter shade, brightly seen areas none.
 // Darkvision in darkness is dim *and* colourless.
-function renderLightingOverlay(scene, boardId, width, height, darkness, view, spellEffects) {
+function renderLightingOverlay(scene, boardId, width, height, darkness, view, spellEffects, darknessKey) {
   const dimShade = Math.min(0.6, darkness * 0.52);
   const isGm = view === 'dm';
   const fog = <rect className="lighting-darkness" x="0" y="0" width={width} height={height} mask={`url(#shade-dark-${boardId})`} />;
   return (
     <>
       <g className={isGm ? 'lighting-preview' : 'lighting-player'} data-ambient={scene.ambient}>
-        {scene.tints.map((light) => <polygon key={`tint-${light.id}`} className="lighting-tint" points={light.points} fill={light.color} opacity={light.intensity * 0.18} />)}
-        <rect className="lighting-dim" x="0" y="0" width={width} height={height} fill={`rgba(0, 0, 0, ${dimShade})`} mask={`url(#shade-dim-${boardId})`} />
+        <g mask={darknessKey ? `url(#${darknessKey}-light)` : undefined}>
+          {scene.tints.map((light) => <polygon key={`tint-${light.id}`} className="lighting-tint" points={light.points} fill={light.color} opacity={light.intensity * 0.18} />)}
+          <rect className="lighting-dim" x="0" y="0" width={width} height={height} fill={`rgba(0, 0, 0, ${dimShade})`} mask={`url(#shade-dim-${boardId})`} />
+        </g>
         {!isGm && spellEffects}
       </g>
       {isGm && <>

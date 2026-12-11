@@ -7,6 +7,7 @@ import { ImportError, requestImportJson } from '../lib/importErrors';
 import { makeInkarnateBoard } from '../lib/inkarnate';
 import { renderInkarnateImage } from '../lib/inkarnateImage';
 import { parsePlayerLocations, restorePlayerBoard, sameLocations } from '../lib/playerPresence';
+import { applyBoardSpellDispels } from '../lib/spellDispels.js';
 import { isProjectPayload, mergeProjects, pollRequestEtag } from '../lib/projectSync';
 
 function editedAt(project) {
@@ -15,6 +16,9 @@ function editedAt(project) {
 
 export function useSyncedBoard(mode) {
   const playerReportRef = useRef(null);
+  const [spellDispelNotices, setSpellDispelNotices] = useState([]);
+  const dispelNoticeId = useRef(0);
+  const checkedDispelState = useRef(null);
   const playerClientIdRef = useRef(null);
 
   const reportPlayerBoard = useCallback((projectId, boardId) => {
@@ -491,6 +495,8 @@ export function useSyncedBoard(mode) {
   const publishProjectState = (nextState) => {
     const nextProject = projectsRef.current.find((project) => project.id === selectedProjectIdRef.current);
     if (!nextProject) return;
+    // Local changes and history playback have already chosen their outcome.
+    checkedDispelState.current = { projectId: nextProject.id, state: nextState };
     const updatedProject = { ...nextProject, state: nextState, updatedAt: editedAt(nextProject) };
     const nextProjects = projectsRef.current.map((project) => project.id === updatedProject.id ? updatedProject : project);
     projectsRef.current = nextProjects;
@@ -504,14 +510,44 @@ export function useSyncedBoard(mode) {
     const current = projectsRef.current.find((project) => project.id === selectedProjectIdRef.current)?.state;
     if (!current) return;
     const candidate = typeof updater === 'function' ? updater(current) : updater;
-    if (candidate === current) return;
-    const next = migrateState(candidate);
+    if (candidate === current && !options.checkSpellDispels) return;
+    const notices = [];
+    const boards = candidate.boards.map((board) => {
+      const before = options.previousSpellState || current;
+      const previous = before.boards.find(({ id }) => id === board.id);
+      if (board === previous && !options.checkSpellDispels) return board;
+      const result = applyBoardSpellDispels(board, previous);
+      for (const notice of result.notices) {
+        notices.push({ ...notice, id: ++dispelNoticeId.current, projectId: selectedProjectIdRef.current, boardId: board.id });
+      }
+      return result.board;
+    });
+    if (candidate === current && !notices.length) return;
+    const next = migrateState({ ...candidate, boards });
+    if (notices.length) setSpellDispelNotices((items) => [
+      ...items.filter((item) => !notices.some((notice) => notice.projectId === item.projectId
+        && notice.boardId === item.boardId && notice.key === item.key)),
+      ...notices,
+    ].slice(-16));
     if (!options.skipHistory) {
       setPast((items) => [...items.slice(-39), current]);
       setFuture([]);
     }
     publishProjectState(next);
   };
+
+  useEffect(() => {
+    if (mode !== 'dm' || !selectedProjectId || !state) return;
+    const previous = checkedDispelState.current;
+    if (previous?.state === state) return;
+    checkedDispelState.current = { projectId: selectedProjectId, state };
+    setState((current) => current, {
+      checkSpellDispels: true,
+      // Previously saved instantaneous casts should not recast when opening
+      // the project. A new cast received in a live sync can still dispel.
+      previousSpellState: previous?.projectId === selectedProjectId ? previous.state : state,
+    });
+  }, [mode, selectedProjectId, state, setState]);
 
   const undo = () => {
     setPast((items) => {
@@ -545,6 +581,7 @@ export function useSyncedBoard(mode) {
     isLoading,
     error,
     setState,
+    spellDispelNotices,
     createProject,
     openProject,
     leaveProject,
