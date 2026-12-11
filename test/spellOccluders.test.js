@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { makeProject, tokenCenter } from '../src/lib/board.js';
-import { evaluateMaskOps, lightingMaskRecipe, pointInPolygon } from '../src/lib/lighting5e.js';
+import { createVisionPolygonCaster, makeProject, tokenCenter } from '../src/lib/board.js';
+import { evaluateMaskOps, lightingMaskRecipe, parsePolygon, pointInPolygon } from '../src/lib/lighting5e.js';
 import { effectGeometry } from '../src/lib/spellEffects.js';
 import { spells, spellById } from '../src/lib/spellLibrary.js';
 import { getTvSpellVisibility, spellBlocker } from '../src/lib/spellOccluders.js';
@@ -151,6 +151,24 @@ test('the pure caster rule accepts precomputed visibility and preserves party an
   assert.ok(!spellVisibleToTvAudience(guardians, spell, board, visibility.seenTokenIds));
 });
 
+test('compacted TV sight agrees with the full cast around clipped and overlapping clouds', () => {
+  const board = boardWith([effect('fog-cloud'), effect('darkness', { x: 9.5, y: 8.5 })]);
+  board.lighting.walls = [wall(9, 2, 10, 6), wall(11, 7, 11, 13)];
+  const { scene } = getTvSpellVisibility(board, tile);
+  const segments = board.effects.flatMap((entry) => spellBlocker(entry, board, tile).segments);
+  const cast = createVisionPolygonCaster([...board.lighting.walls, ...segments], tile, board);
+  const sightFeet = (Math.hypot(board.columns, board.rows) + 2) * 5;
+  const full = cast(board.tokens[0], sightFeet / Math.cos(Math.PI / 112) + 0.01);
+  const fullPolygon = { parsed: parsePolygon(full) };
+  const compact = scene.viewers[0].los;
+  assert.ok(compact.points.length < full.length);
+  for (let y = 0.17; y < board.rows; y += 0.31) {
+    for (let x = 0.23; x < board.columns; x += 0.29) {
+      assert.equal(pointInPolygon(at(x, y), compact), pointInPolygon(at(x, y), fullPolygon), `sight at ${x}, ${y}`);
+    }
+  }
+});
+
 test('eight occluders reuse their geometry within the TV scene budget', (t) => {
   const board = boardWith([]);
   board.lighting.walls = Array.from({ length: 40 }, (_, index) => wall(index % 20, index < 20 ? 1 : 13, index % 20 + 0.8, index < 20 ? 1 : 13));
@@ -159,17 +177,24 @@ test('eight occluders reuse their geometry within the TV scene budget', (t) => {
     id: `cloud-${index}`, x: 6.5 + (index % 4) * 3, y: index < 4 ? 4.5 : 9.5,
   }));
   const crowded = { ...board, effects };
-  // A fresh board ID misses both the lighting scene and spell geometry caches.
-  const measureCold = (fixture, id) => {
-    const fresh = { ...fixture, id };
+  const moved = effects.map((entry, index) => index === 0 ? { ...entry, x: entry.x + 0.25 } : entry);
+  const timed = (fixture) => {
     const start = performance.now();
-    getTvSpellVisibility(fresh, tile);
+    getTvSpellVisibility(fixture, tile);
     return performance.now() - start;
   };
-  const coldBase = measureCold(board, 'occluder-perf-cold-base');
-  const coldBlocked = measureCold(crowded, 'occluder-perf-cold-blocked');
-  t.diagnostic(`Cold TV scene with 0 vs 8 blockers: ${coldBase.toFixed(3)} vs ${coldBlocked.toFixed(3)} ms`);
-  assert.ok(coldBlocked < coldBase + 150, 'Cold blockers add less than 150 ms');
+  const trials = Array.from({ length: 5 }, (_, index) => {
+    // A fresh board ID misses both the lighting scene and spell geometry caches.
+    const coldBase = timed({ ...board, id: `occluder-perf-base-${index}` });
+    const fresh = { ...crowded, id: `occluder-perf-blocked-${index}` };
+    return [coldBase, timed(fresh), timed({ ...fresh, effects: moved })];
+  });
+  const median = (column) => trials.map((trial) => trial[column]).sort((a, b) => a - b)[2];
+  const [coldBase, coldBlocked, moveOne] = [0, 1, 2].map(median);
+  t.diagnostic(`Median TV scene (ms) with 0 / 8 cold blockers and moving one: ${coldBase.toFixed(3)} / ${coldBlocked.toFixed(3)} / ${moveOne.toFixed(3)}`);
+  t.diagnostic(`First trial (ms), same order: ${trials[0].map((elapsed) => elapsed.toFixed(3)).join(' / ')}`);
+  assert.ok(coldBlocked < 45, `Cold eight-blocker scene took ${coldBlocked.toFixed(3)} ms`);
+  assert.ok(moveOne < 25, `Moving one blocker took ${moveOne.toFixed(3)} ms`);
 
   let geometryCalls = 0;
   const geometryFor = (...args) => {

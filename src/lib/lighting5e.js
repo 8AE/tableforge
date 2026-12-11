@@ -14,7 +14,7 @@
 // blindsight and tremorsense still detect where they are.
 // Light and darkness spells that overlap: the higher level one dispels the
 // other (Daylight, 3rd, dispels Darkness, 2nd; Darkness dispels Light).
-import { boardFeetPerCell, normalizeGrid, normalizePointLight, tokenCenter, tokenFootprint, createVisionPolygonCaster, wallEndpoints } from './board.js';
+import { boardFeetPerCell, normalizeGrid, normalizePointLight, tokenCenter, tokenFootprint, createParsedVisionCaster, createVisionPolygonCaster, wallEndpoints } from './board.js';
 import { castFromWallOrigin, originHitEpsilon, polygonArea } from './originNudge.js';
 import { wallHash, wallSignature } from './wallSignature.js';
 
@@ -859,11 +859,7 @@ export function withVisionBlockers(scene, board, tile, player, blockers) {
     }
     const layout = JSON.stringify(applicable.map(({ key }) => key));
     if (!casters.has(layout)) {
-      const cast = createVisionPolygonCaster([...walls, ...applicable.flatMap(({ segments }) => segments)], tile, board);
-      casters.set(layout, (token, radius, cone) => {
-        const points = cast(token, radius, cone);
-        return points ? { points, parsed: parsePolygon(points) } : null;
-      });
+      casters.set(layout, createParsedVisionCaster([...walls, ...applicable.flatMap(({ segments }) => segments)], tile, board));
     }
     return casters.get(layout);
   });
