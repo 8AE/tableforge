@@ -255,7 +255,7 @@ export function SenseFields({ token, onUpdate }) {
         <div className="magical-darkness-presets" role="group" aria-label="Magical darkness presets">
           {presets.map(([id, label, range]) => (
             <button key={id} type="button" className="chip" aria-pressed={preset === id} onClick={() => setPreset(id)}>
-              {label} · {id === 'off' || id === 'devilsSight' ? range : 'X'} ft
+              {id === 'off' ? label : `${label} · ${range} ft`}
             </button>
           ))}
         </div>

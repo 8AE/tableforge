@@ -198,7 +198,11 @@ test('the inspector changes preset and range and restores them after reload', as
   const mode = inspector.getByLabel('Sees through magical darkness');
   const range = inspector.getByLabel('Range (ft)', { exact: true });
   await expect(mode).toHaveValue('off');
-  await inspector.getByRole('button', { name: "Devil's Sight · 120 ft" }).click();
+  const presets = inspector.getByRole('group', { name: 'Magical darkness presets' });
+  const chips = presets.getByRole('button');
+  await expect(chips).toHaveText(['Off', "Devil's Sight · 120 ft", 'Truesight · 120 ft', 'Blindsight · 30 ft']);
+  await expect(chips.filter({ hasText: /X ft/ })).toHaveCount(0);
+  await presets.getByRole('button', { name: "Devil's Sight · 120 ft", exact: true }).click();
   await expect(mode).toHaveValue('devilsSight');
   await expect(range).toHaveValue('120');
   await expect(range).toBeDisabled();
