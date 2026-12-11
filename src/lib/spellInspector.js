@@ -152,7 +152,7 @@ export function editSpellEffect(effect, board, field, value) {
       return !fixedSpellFamily(spell) && (!value || spellFamilies.includes(value)) ? { family: value || undefined } : {};
     case 'roundsLeft':
       return Number.isSafeInteger(value) && value >= 0 && value <= spellDuration(spell)
-        ? { roundsLeft: value, endedRound: value === 0 ? normalizeSpellRound(board.round) : undefined } : {};
+        ? { roundsLeft: value, endedRound: undefined } : {};
     case 'casterId': {
       const caster = placementCaster(board, value);
       if ((!caster && value) || (!caster && spec.shape === 'emanation')) return {};
@@ -252,7 +252,14 @@ function stepSpellRound(board, step) {
 
 export const advanceSpellRound = (board) => stepSpellRound(board, 1);
 export const previousSpellRound = (board) => stepSpellRound(board, -1);
-export const resetSpellRound = () => ({ round: 1 });
+export const resetSpellRound = (board) => ({
+  round: 1,
+  effects: (board.effects || []).map((effect) => {
+    if (!Object.hasOwn(effect, 'endedRound')) return effect;
+    const { endedRound, ...rest } = effect;
+    return rest;
+  }),
+});
 
 export function endedSpellNotices(previous, current, pending) {
   const wasActive = new Set(previous.filter((effect) => !spellEnded(effect, spellById(effect.spellId))).map(({ id }) => id));

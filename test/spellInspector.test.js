@@ -62,7 +62,7 @@ test('inspector edits validate numbers, families and toggles', () => {
   assert.deepEqual(edit(placed(), 'family', 'unknown'), {});
   assert.deepEqual(edit(placed('darkness'), 'family', 'fire'), {});
   assert.deepEqual(edit(placed('fog-cloud'), 'family', 'fire'), {});
-  assert.deepEqual(edit(placed('magic-circle'), 'roundsLeft', 0), { roundsLeft: 0, endedRound: 1 });
+  assert.deepEqual(edit(placed('magic-circle'), 'roundsLeft', 0), { roundsLeft: 0, endedRound: undefined });
   assert.deepEqual(edit(placed('magic-circle'), 'roundsLeft', 601), {});
   assert.deepEqual(edit(placed(), 'roundsLeft', 1), {});
   assert.deepEqual(edit(placed(), 'pinned', true), { pinned: true });
@@ -278,26 +278,54 @@ test('Previous keeps earlier and unrecorded expirations ended on TV and caps act
   assert.deepEqual(previousSpellRound({ ...board, round: undefined }), {});
 });
 
-test('typing zero records the current round, and Previous, a positive edit or spell replacement clears it', () => {
-  const active = placed('darkness', { roundsLeft: 4 });
+test('Previous keeps an effect ended after manually setting three rounds left to zero', () => {
+  const active = placed('darkness', { roundsLeft: 3 });
   const board = { ...boardWith(active), round: 5 };
-  const ended = { ...active, ...editSpellEffect(active, board, 'roundsLeft', 0) };
-  assert.deepEqual(ended, { ...active, roundsLeft: 0, endedRound: 5 });
-  assert.equal(duplicateSpellEffect(ended, board, 'duplicate').endedRound, 5);
-  assert.equal(pasteSpellEffect(ended, board, 'paste').endedRound, 5);
-  assert.deepEqual(previousSpellRound({ ...board, effects: [ended] }).effects, [{ ...active, roundsLeft: 1 }]);
-  for (const patch of [editSpellEffect(ended, board, 'roundsLeft', 2), changePlacedSpell(ended, board, 'grease', 'main')]) {
+  const ended = normalizeSpellEffect({ ...active, ...editSpellEffect(active, board, 'roundsLeft', 0) });
+  assert.equal(ended.roundsLeft, 0);
+  assert.equal(Object.hasOwn(ended, 'endedRound'), false);
+  assert.deepEqual(previousSpellRound({ ...board, effects: [ended] }).effects, [ended]);
+});
+
+test('editing rounds left or replacing the spell clears the stamp recorded by Next', () => {
+  const active = placed('darkness', { roundsLeft: 1 });
+  const board = { ...boardWith(active), round: 5 };
+  const { effects: [ended] } = advanceSpellRound(board);
+  assert.deepEqual(ended, { ...active, roundsLeft: 0, endedRound: 6 });
+  assert.equal(duplicateSpellEffect(ended, board, 'duplicate').endedRound, 6);
+  assert.equal(pasteSpellEffect(ended, board, 'paste').endedRound, 6);
+  for (const patch of [
+    editSpellEffect(ended, board, 'roundsLeft', 0),
+    editSpellEffect(ended, board, 'roundsLeft', 2),
+    changePlacedSpell(ended, board, 'grease', 'main'),
+  ]) {
     assert.equal(Object.hasOwn(normalizeSpellEffect({ ...ended, ...patch }), 'endedRound'), false);
   }
 });
 
-test('Reset to 1 preserves both recorded and unrecorded expirations', () => {
-  const board = { ...boardWith(placed('darkness', { roundsLeft: 0, endedRound: 5 }), placed('fog-cloud', { roundsLeft: 0 })), round: 5 };
-  const patch = resetSpellRound(board);
-  assert.deepEqual(patch, { round: 1 });
-  const reset = { ...board, ...patch };
-  assert.strictEqual(reset.effects, board.effects);
-  assert.ok(reset.effects.every((effect) => spellEnded(effect, spellById(effect.spellId))));
+test('Reset to 1 keeps effects ended off the TV across Next and Previous', () => {
+  const ended = placed('darkness', { roundsLeft: 0, visibleToPlayers: true });
+  const unrecorded = placed('fog-cloud', { roundsLeft: 0 });
+  const board = { ...boardWith({ ...ended, endedRound: 2 }, unrecorded), round: 2 };
+  const reset = { ...board, ...resetSpellRound(board) };
+  assert.deepEqual(resetSpellRound({ ...board, round: 1 }), { round: 1, effects: [ended, unrecorded] });
+  const next = { ...reset, ...advanceSpellRound(reset) };
+  const previous = { ...next, ...previousSpellRound(next) };
+  assert.equal(previous.round, 1);
+  assert.deepEqual(previous.effects, [ended, unrecorded]);
+  assert.ok(previous.effects.every((effect) => spellEnded(effect, spellById(effect.spellId))));
+  assert.deepEqual(spellEntries(previous, board.tileSize, false, true), []);
+});
+
+test('an active effect keeps its remaining rounds on reset and expires on the new timeline', () => {
+  const active = placed('darkness', { roundsLeft: 2 });
+  const board = { ...boardWith(active), round: 5 };
+  const reset = { ...board, ...resetSpellRound(board) };
+  assert.equal(reset.round, 1);
+  assert.deepEqual(reset.effects, [active]);
+  const next = { ...reset, ...advanceSpellRound(reset) };
+  assert.deepEqual(next.effects, [{ ...active, roundsLeft: 1 }]);
+  assert.deepEqual(advanceSpellRound(next).effects, [{ ...active, roundsLeft: 0, endedRound: 3 }]);
 });
 
 test('ended notices detect existing active effects becoming ended and clear on restore or removal', () => {

@@ -547,7 +547,7 @@ test('the inspector scrolls with a visible footer and remembers the list disclos
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 });
 
-test('a rounds-left edit can end a spell and Previous round clears its notice', async ({ page, request }) => {
+test('a manual zero ends a spell and Previous round keeps its notice', async ({ page, request }) => {
   const project = await seed(request, 'Rewind ended spell', (board) => {
     board.round = 2;
     board.tokens = [token('Kara', 2, 2)];
@@ -574,8 +574,15 @@ test('a rounds-left edit can end a spell and Previous round clears its notice', 
     return spell && desktop ? desktop.y - (spell.y + spell.height) : -1;
   }).toBeGreaterThanOrEqual(8);
   await pushUpdate(page, { status: 'idle' });
-  await page.getByRole('button', { name: 'Round 2', exact: true }).click();
+  const chip = page.getByRole('button', { name: /^Round \d+$/ });
+  await chip.click();
   await page.getByRole('dialog', { name: 'Round 2' }).getByRole('button', { name: 'Previous round' }).click();
+  await expect(chip).toHaveText('Round 1');
+  await expect(notices).toHaveText(/Magic Circle ended/);
+  await expect(panel.getByRole('spinbutton', { name: 'Rounds left' })).toHaveValue('0');
+  await page.keyboard.press('Control+z');
+  await expect(chip).toHaveText('Round 2');
+  await page.keyboard.press('Control+z');
   await expect(notices).toBeEmpty();
   await expect(panel.getByRole('spinbutton', { name: 'Rounds left' })).toHaveValue('1');
 });
@@ -654,6 +661,44 @@ test('Next twice and Previous twice restore one round left with one undo per ste
   }
 });
 
+test('Reset clears the expiration stamp without bringing the effect back to the TV', async ({ page, context, request }) => {
+  const project = await seed(request, 'Reset expired spell', (board) => {
+    board.effects = [effect('circle', 'magic-circle', 8, 6, { roundsLeft: 1 })];
+  });
+  await openGm(page, project);
+  await selectAt(page, 8, 6);
+  const tv = await context.newPage();
+  await tv.goto('/?view=player&motion=full');
+  const circle = tv.locator('.drawing-layer .spell-effects-layer .fx');
+  await expect(circle).toHaveCount(1);
+
+  const chip = page.getByRole('button', { name: /^Round \d+$/ });
+  const popover = page.getByRole('dialog', { name: /^Round \d+$/ });
+  const ended = spellRows(page).getByRole('button', { name: 'Magic Circle Ended' });
+  const read = async () => {
+    const { round, effects: [{ roundsLeft, endedRound }] } = await storedBoard(request, project);
+    return [round, roundsLeft, endedRound ?? null];
+  };
+  for (const [action, round, stamp] of [
+    ['Next round', 2, 2], ['Reset to 1', 1, null], ['Next round', 2, null], ['Previous round', 1, null],
+  ]) {
+    await chip.click();
+    await popover.getByRole('button', { name: action }).click();
+    await expect.poll(read).toEqual([round, 0, stamp]);
+    await expect(ended).toBeVisible();
+    await expect(circle).toHaveCount(0);
+  }
+
+  for (const expected of [[2, 0, null], [1, 0, null], [2, 0, 2]]) {
+    await page.keyboard.press('Control+z');
+    await expect.poll(read).toEqual(expected);
+  }
+  await chip.click();
+  await popover.getByRole('button', { name: 'Previous round' }).click();
+  await expect.poll(read).toEqual([1, 1, null]);
+  await expect(circle).toHaveCount(1);
+});
+
 for (const viewport of [null, { width: 800, height: 600 }]) {
   const viewportLabel = viewport ? `${viewport.width}×${viewport.height}` : 'default viewport';
   test(`ended notices clear the legend and round chip at ${viewportLabel}`, async ({ page, request }) => {
@@ -667,16 +712,40 @@ for (const viewport of [null, { width: 800, height: 600 }]) {
     const chip = page.getByRole('button', { name: 'Round 1', exact: true });
     await chip.click();
     await page.getByRole('dialog', { name: 'Round 1' }).getByRole('button', { name: 'Next round' }).click();
-    const cards = page.locator('.spell-notice-card');
+    const region = page.locator('.spell-notice-region');
+    const cards = region.locator('.spell-notice-card');
     await expect(cards).toHaveCount(count);
-    await expect(page.locator('.spell-notice-region').getByRole('button', { name: 'Remove all' })).toHaveCount(viewport ? 1 : 0);
-    for (const control of [page.locator('.map-legend'), page.locator('.spell-round-chip')]) {
-      const bounds = await control.boundingBox();
-      expect(bounds).toBeTruthy();
-      for (const card of await cards.all()) {
-        const toast = await card.boundingBox();
-        expect(toast).toBeTruthy();
-        expect(toast.y + toast.height).toBeLessThanOrEqual(bounds.y);
+    await expect(region.getByRole('button', { name: 'Remove all' })).toHaveCount(viewport ? 1 : 0);
+    await expect.poll(() => cards.evaluateAll((nodes) => nodes.filter((node) =>
+      getComputedStyle(node).opacity === '1' &&
+      node.getAnimations().every((animation) => !animation.pending && animation.playState !== 'running')).length))
+      .toBe(count);
+
+    const regionBounds = await region.boundingBox();
+    expect(regionBounds).toBeTruthy();
+    const controls = [
+      ['legend', page.locator('.map-legend')],
+      ['round chip', page.locator('.spell-round-chip')],
+    ];
+    const minGap = 4;
+    const controlTops = [];
+    for (const [label, control] of controls) {
+      const box = await control.boundingBox();
+      expect(box).toBeTruthy();
+      controlTops.push([label, box.y]);
+      expect(regionBounds.y + regionBounds.height, `notice region clears the ${label}`).toBeLessThanOrEqual(box.y - minGap);
+    }
+    const { width, height } = page.viewportSize();
+    for (const card of await cards.all()) {
+      const box = await card.boundingBox();
+      expect(box).toBeTruthy();
+      const bottom = box.y + box.height;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.y).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(width);
+      expect(bottom).toBeLessThanOrEqual(height);
+      for (const [label, top] of controlTops) {
+        expect(bottom, `notice card clears the ${label}`).toBeLessThanOrEqual(top - minGap);
       }
     }
   });
