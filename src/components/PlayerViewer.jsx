@@ -1,3 +1,4 @@
+import { useSpellMotion } from '../hooks/useSpellMotion.js';
 import React, { useEffect, useState } from 'react';
 import { BoardCanvas } from './BoardCanvas';
 import { Expand, Hand, RotateCcw, RotateCw, Shrink } from 'lucide-react';
@@ -9,6 +10,7 @@ export function PlayerViewer({ state, projectId, reportPlayerBoard, updateProjec
   const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
   const motion = new URLSearchParams(window.location.search).get('motion')?.toLowerCase();
   const { settings } = useSettings({ poll: true });
+  const spellMotion = useSpellMotion(['full', 'low-power', 'reduced'].includes(motion) ? motion : settings.spellMotion, false);
   const [showNavigation, setShowNavigation] = useState(true);
   const [rotation, setRotation] = useState(0);
   // Which player this screen belongs to (?player=Name). Only matters when the
@@ -61,7 +63,7 @@ export function PlayerViewer({ state, projectId, reportPlayerBoard, updateProjec
 
   if (!state) {
     return (
-      <section className="player-screen empty-player">
+      <section data-motion={spellMotion.mode} className="player-screen empty-player">
         <div>
           <strong>No project open</strong>
           <span>The DM needs to open a project before the table display can show a board.</span>
@@ -87,7 +89,7 @@ export function PlayerViewer({ state, projectId, reportPlayerBoard, updateProjec
   };
 
   return (
-    <section className={`player-screen ${isFullscreen ? 'fullscreen-active' : ''}`} data-tv-text={settings.tvTextSize}>
+    <section className={`player-screen ${isFullscreen ? 'fullscreen-active' : ''}`} data-motion={spellMotion.mode} data-tv-text={settings.tvTextSize}>
       <header className="player-controls player-hud">
         <div className="board-title-button player-pill">
           <strong>{board.name}</strong>
@@ -114,7 +116,7 @@ export function PlayerViewer({ state, projectId, reportPlayerBoard, updateProjec
         </label>
       )}
       <div className="map-viewport">
-        <BoardCanvas spellMotion={['full', 'low-power', 'reduced'].includes(motion) ? motion : settings.spellMotion} board={board} view="player" tool="viewer" fitToViewport showNavigation={showNavigation} playerRotation={rotation} onToggleDoor={toggleDoor} player={perPlayer ? player : ''} />
+        <BoardCanvas spellMotion={spellMotion} board={board} view="player" tool="viewer" fitToViewport showNavigation={showNavigation} playerRotation={rotation} onToggleDoor={toggleDoor} player={perPlayer ? player : ''} />
       </div>
     </section>
   );

@@ -5,7 +5,7 @@ import {
   addCombatants, applyDamage, applyHealing, concentratingSpells, concentrationDc, endCombat,
   healthState, isConcentrating, nextTurn, normalizeCombat, normalizeTokenCombat, parseHpValue,
   previousTurn, removeCombatant, rollInitiative, setInitiative, setTempHp, showStatusOnTv,
-  sortOrder, startCombat, tokenSide,
+  moveCombatant, parseInitiativeEntry, sortCombatOrder, sortOrder, startCombat, tokenSide, turnAvailability,
 } from '../src/lib/combat.js';
 import { fiveEToolsMonsterResult, monsterResultToLibraryToken } from '../src/lib/fiveEToolsMonsters.js';
 import { advanceSpellRound, previousSpellRound } from '../src/lib/spellInspector.js';
@@ -151,4 +151,91 @@ test('pruning uses original positions, accepts turnIndex, clamps and wraps witho
   assert.equal(wrapped.round, 4);
   assert.deepEqual(wrapped.effects, [spell]);
   assert.equal(wrapped.tokens.length, 3);
+});
+
+test('initiative fields distinguish a score from a signed modifier and reject invalid input', () => {
+  const rng = () => 0.5;
+  for (const [input, expected] of [['14', 14], ['+3', 14], ['-1', 10], ['', 11], ['abc', null], ['1.5', null]]) {
+    assert.equal(parseInitiativeEntry(input, rng), expected);
+  }
+  assert.equal(rollInitiative('2', rng), 13);
+  for (const invalid of [NaN, Infinity, -Infinity, 'bad']) assert.equal(rollInitiative(invalid, rng), 11);
+});
+
+test('non-finite damage uses the minimum DC and spell duration determines concentration', () => {
+  for (const invalid of [NaN, Infinity, -Infinity, undefined]) assert.equal(concentrationDc(invalid), 10);
+  const ongoing = { ...spell, endedRound: 3 };
+  assert.deepEqual(concentratingSpells({ effects: [ongoing, { ...spell, roundsLeft: 0 }] }, 'hero'), [ongoing]);
+});
+
+test('sorting and manual moves keep the active token and the relative order of ties', () => {
+  const first = startCombat(encounter([hero, down, foe, { id: 'last' }]));
+  const scored = setInitiative(setInitiative(first, 'down', 14), 'foe', 14);
+  const sorted = sortCombatOrder(scored);
+  assert.deepEqual(sorted.combat.order.map(({ tokenId }) => tokenId), ['down', 'foe', 'hero', 'last']);
+  assert.equal(sorted.combat.turn, 2);
+  assert.equal(scored.combat.turn, 0);
+  const moved = moveCombatant(sorted, 0, 3);
+  assert.equal(moved.combat.turn, 1);
+  assert.equal(moved.combat.order[1].tokenId, 'hero');
+  assert.equal(moved.round, first.round);
+});
+
+test('skip is optional, survives normalization and score changes, and works in both directions', () => {
+  const board = encounter([hero, down, { id: 'last' }]);
+  board.combat.order[1].skip = true;
+  board.combat.order[2].skip = 'false';
+  const ready = normalizeBoard(setInitiative(board, 'down', 7));
+  assert.deepEqual(ready.combat.order[1], { tokenId: 'down', initiative: 7, skip: true });
+  assert.equal(Object.hasOwn(ready.combat.order[2], 'skip'), false);
+  const first = startCombat(ready);
+  const last = nextTurn(first);
+  assert.equal(last.combat.turn, 2);
+  assert.equal(previousTurn(last).combat.turn, 0);
+  assert.equal(nextTurn(last).round, first.round + 1);
+  first.combat.order[0].skip = true;
+  assert.equal(startCombat(first).combat.turn, 2);
+  first.combat.order[2].skip = true;
+  assert.equal(nextTurn(first), first);
+});
+
+test('removing the active token hands off past dead and skipped rows without a round tick', () => {
+  const board = startCombat(encounter([hero, foe, down, { id: 'last' }]));
+  board.combat.order[2].skip = true;
+  for (const result of [removeCombatant(board, 'hero'), normalizeBoard({ ...board, tokens: board.tokens.slice(1) })]) {
+    assert.equal(result.combat.order[result.combat.turn].tokenId, 'last');
+    assert.equal(result.round, board.round);
+    assert.equal(result.effects[0].roundsLeft, 1);
+  }
+  const wrapped = startCombat(encounter([foe, down, hero, { id: 'last' }]));
+  wrapped.combat.turn = 3;
+  wrapped.combat.order[1].skip = true;
+  const result = removeCombatant(wrapped, 'last');
+  assert.equal(result.combat.turn, 2);
+  assert.equal(result.round, board.round);
+});
+
+test('turn stepping handles absent combat and malformed turns without spurious wraps', () => {
+  const empty = {};
+  assert.equal(nextTurn(empty), empty);
+  assert.equal(previousTurn(empty), empty);
+  const first = startCombat(encounter());
+  for (const turn of [undefined, -4, NaN, 999]) {
+    const result = nextTurn({ ...first, combat: { ...first.combat, turn } });
+    assert.equal(result.round, first.round);
+    assert.equal(result.effects[0].roundsLeft, 1);
+    assert.ok(result.combat.order[result.combat.turn]);
+  }
+});
+
+test('turn controls reflect eligible rows before the current turn and across rounds', () => {
+  const first = startCombat({ ...encounter([foe, hero, down]), round: 1 });
+  assert.deepEqual(turnAvailability(first), { canAdvance: true, canGoBack: false });
+  const second = nextTurn(first);
+  assert.equal(turnAvailability(second).canGoBack, true);
+  assert.equal(turnAvailability(nextTurn(second)).canGoBack, true);
+  second.combat.order[1].skip = true;
+  assert.equal(turnAvailability(second).canGoBack, false);
+  second.combat.order[2].skip = true;
+  assert.deepEqual(turnAvailability(second), { canAdvance: false, canGoBack: false });
 });

@@ -1,5 +1,5 @@
-import React from 'react';
-import { ChevronDown, ExternalLink, PanelRight, Redo2, RefreshCw, Undo2, Users, X } from 'lucide-react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { ChevronDown, ExternalLink, PanelRight, Redo2, RefreshCw, Swords, Undo2, Users, X } from 'lucide-react';
 import { boardGridLabel } from '../lib/board';
 
 const layerOptions = [
@@ -29,7 +29,7 @@ export function startPlayerDrag(event) {
   event.dataTransfer.effectAllowed = 'move';
 }
 
-export function Topbar({ board, revealBoardNavigation, action, moveNotice, onDismissMoveNotice, onPublishBoard, onUndo, onRedo, canUndo, canRedo, moveBusy, inspectorHidden, onToggleInspector }) {
+export function Topbar({ board, currentToken, canAdvance, canGoBack, onRoundChange, revealBoardNavigation, action, moveNotice, onDismissMoveNotice, onPublishBoard, onUndo, onRedo, canUndo, canRedo, moveBusy, inspectorHidden, onToggleInspector }) {
   const playerUrl = `${window.location.origin}${window.location.pathname}?view=player`;
   const pending = action === 'pending';
   const failed = action === 'failed';
@@ -42,6 +42,7 @@ export function Topbar({ board, revealBoardNavigation, action, moveNotice, onDis
           <ChevronDown size={14} aria-hidden="true" />
         </button>
         <span className="board-grid-meta">{board.columns} × {board.rows} cells · {boardGridLabel(board)}</span>
+        <RoundStatus key={board.id} board={board} currentToken={currentToken} canAdvance={canAdvance} canGoBack={canGoBack} onRoundChange={onRoundChange} />
       </div>
       <div className="top-actions">
         <div className="history-actions">
@@ -87,4 +88,60 @@ export function Topbar({ board, revealBoardNavigation, action, moveNotice, onDis
       )}
     </header>
   );
+}
+
+function RoundStatus({ board, currentToken, canAdvance, canGoBack, onRoundChange }) {
+  const { round, combat } = board;
+  const [open, setOpen] = useState(false);
+  const host = useRef(null);
+  const chip = useRef(null);
+  const id = useId();
+
+  useEffect(() => {
+    if (!open) return undefined;
+    host.current.querySelector('[role=dialog] button:enabled')?.focus();
+    const outside = (event) => {
+      if (!host.current?.contains(event.target)) setOpen(false);
+    };
+    const escape = (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      setOpen(false);
+      chip.current?.focus();
+    };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', escape, true);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', escape, true);
+    };
+  }, [open]);
+
+  const run = (action) => {
+    onRoundChange(action);
+    setOpen(false);
+    chip.current?.focus();
+  };
+
+  return <div ref={host} className="spell-round-status" onBlur={(event) => {
+    if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+  }}>
+    <button ref={chip} type="button" className="chip spell-round-chip" data-active={combat.active} title={currentToken?.label} aria-haspopup="dialog" aria-expanded={open}
+      aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>
+      <Swords size={16} />Round {round}{currentToken && <span> · {currentToken.label}</span>}
+    </button>
+    {open && <div id={id} className="spell-round-popover" role="dialog" aria-labelledby={`${id}-title`}>
+      <h2 id={`${id}-title`}>Round {round}</h2>
+      {combat.active ? <>
+        <button type="button" className="btn btn-sm" disabled={!canAdvance} onClick={() => run('nextTurn')}>Next turn <kbd>N</kbd></button>
+        <button type="button" className="btn btn-sm" disabled={!canGoBack} onClick={() => run('previousTurn')}>Previous turn <kbd>Shift+N</kbd></button>
+        <button type="button" className="btn btn-sm" onClick={() => run('end')}>End combat</button>
+      </> : <>
+        <button type="button" className="btn btn-sm" onClick={() => run('next')}>Next round</button>
+        <button type="button" className="btn btn-sm" disabled={round === 1} onClick={() => run('previous')}>Previous round</button>
+        <button type="button" className="btn btn-sm" disabled={round === 1} onClick={() => run('reset')}>Reset to 1</button>
+        <button type="button" className="btn btn-sm" disabled={!combat.order.length} onClick={() => run('start')}>Start combat</button>
+      </>}
+    </div>}
+  </div>;
 }

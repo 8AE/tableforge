@@ -34,7 +34,14 @@ test('inspector tabs, accordions and token edits work in the GM board', async ({
     await tabs.getByRole('tab', { name: 'Assets' }).press('ArrowRight');
     await assertTab('Audio');
     await expect(tabs.getByRole('tab', { name: 'Audio' })).toBeFocused();
+    const combat = tabs.getByRole('tab', { name: 'Combat', exact: true });
+    const boardSetup = tabs.getByRole('tab', { name: 'Board setup', exact: true });
+    const boardItems = tabs.getByRole('tab', { name: 'Board items', exact: true });
     await page.keyboard.press('End');
+    await assertTab('Combat');
+    await expect(combat).toBeFocused();
+
+    await boardSetup.click();
     await assertTab('Board setup');
     const settings = inspector.getByRole('button', { name: 'Board settings', exact: true });
     await expect(settings).toHaveAttribute('aria-expanded', 'true');
@@ -43,8 +50,18 @@ test('inspector tabs, accordions and token edits work in the GM board', async ({
     await expect(inspector.getByLabel('Cells wide')).toBeHidden();
     await settings.click();
     await expect(inspector.getByLabel('Cells wide')).toBeVisible();
-    await tabs.getByRole('tab', { name: 'Board setup' }).press('ArrowRight');
+    await boardSetup.press('ArrowRight');
+    await assertTab('Combat');
+    await expect(combat).toBeFocused();
+    await page.keyboard.press('ArrowRight');
     await assertTab('Board items');
+    await expect(boardItems).toBeFocused();
+    await page.keyboard.press('ArrowLeft');
+    await assertTab('Combat');
+    await expect(combat).toBeFocused();
+    await page.keyboard.press('Home');
+    await assertTab('Board items');
+    await expect(boardItems).toBeFocused();
 
     await page.locator('.board-gm').getByRole('button', { name: token.label, exact: true }).click();
     const edit = inspector.getByRole('region', { name: 'Selected token' });
