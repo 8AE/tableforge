@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { makeBoard, migrateState, normalizeBoard, normalizeBoardToken } from '../src/lib/board.js';
 import {
-  adjustHp, canRollFoe, parseHpAdjust, toggleCondition, withBestiaryHp,
+  activeConcentration, adjustHp, canRollFoe, manualDeath, parseHpAdjust, toggleCondition, withBestiaryHp,
   addCombatants, applyDamage, applyHealing, concentratingSpells, concentrationDc, endCombat,
   healthState, isConcentrating, nextTurn, normalizeCombat, normalizeTokenCombat, parseHpValue,
   previousTurn, removeCombatant, rollInitiative, setInitiative, setTempHp, showStatusOnTv,
@@ -64,7 +64,7 @@ test('HP changes are immutable, consume temp first and cap healing', () => {
 });
 
 test('health thresholds, manual death and side overrides', () => {
-  assert.equal(healthState({ dead: true }), 'none');
+  assert.equal(healthState({ dead: true }), 'dead');
   assert.equal(healthState(hero), 'healthy');
   assert.equal(healthState(applyDamage(hero, 4)), 'bloodied');
   assert.equal(healthState({ ...hero, dead: true }), 'dead');
@@ -88,6 +88,7 @@ test('only linked, ongoing non-instant effects concentrate', () => {
     { spellId: 'fireball', pinned: true }, { casterId: undefined }, { casterId: 'other' },
     { concentration: false }, { roundsLeft: 0 }, { roundsLeft: 0, endedRound: 2 },
   ].map((fields) => ({ ...spell, ...fields }))] };
+  assert.deepEqual(board.effects.filter(activeConcentration), [spell, { ...spell, casterId: 'other' }]);
   assert.deepEqual(concentratingSpells(board, 'hero'), [spell]);
   assert.equal(isConcentrating(board, undefined), false);
   assert.equal(isConcentrating(board, 'hero'), true);
@@ -311,4 +312,18 @@ test('ending concentration uses manual spell edits for timed and untimed effects
     assert.equal(ended.endedRound, undefined);
     assert.equal(isConcentrating({ effects: [ended] }, hero.id), false);
   }
+});
+
+test('Mark alive restores a zero-HP foe to one and Mark dead makes death stick through healing', () => {
+  const fallen = { ...foe, dead: true, autoDead: true };
+  const alive = { ...fallen, ...manualDeath(fallen, false) };
+  assert.equal(alive.hp.cur, 1);
+  assert.equal(healthState(alive), 'bloodied');
+  assert.equal(turnAvailability({ combat: { active: true, turn: 0, order: [{ tokenId: alive.id }] }, tokens: [alive] }).canAdvance, true);
+  const manual = { ...fallen, ...manualDeath(fallen, true) };
+  assert.equal(manual.autoDead, false);
+  assert.equal(healthState({ ...manual, ...adjustHp(manual, { kind: 'heal', amount: 3 }).patch }), 'dead');
+  assert.equal(healthState({ ...down, ...manualDeath(down, false) }), 'downed');
+  assert.equal(healthState(manualDeath({}, true)), 'dead');
+  assert.equal(healthState(manualDeath({}, false)), 'none');
 });

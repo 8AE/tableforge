@@ -154,8 +154,10 @@
 .combat-row .drop-after { bottom: -2px; }
 .combat-row:has(.combat-menu) { z-index: 5; opacity: 1; }
 .combat-announcement { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
-[data-motion="full"] .combat-row::after { transition: opacity var(--dur-turn) var(--ease-out); }
-[data-motion="full"] .combat-row.settle { animation: combat-settle var(--dur-turn) var(--ease-out); }
+@media (prefers-reduced-motion: no-preference) {
+  [data-motion="full"] .combat-row::after { transition: opacity var(--dur-turn) var(--ease-out); }
+  [data-motion="full"] .combat-row.settle { animation: combat-settle var(--dur-turn) var(--ease-out); }
+}
 @keyframes combat-settle { from { transform: translateY(var(--move-y)); } to { transform: translateY(0); } }
 
 .board-gm .map-token.combat-turn:not(.hex50-token) {
@@ -169,7 +171,8 @@
   height: calc(100% + 22px);
 }
 
-.combat-health { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.combat-status > svg { flex: 0 1 13px; min-width: 0; }
+.combat-health { flex: none; }
 .combat-more, .combat-concentration { flex: none; }
 
 .token-combat {
@@ -190,7 +193,7 @@
 .hp-grid input::-webkit-inner-spin-button { appearance: none; }
 .hp-bar { height: 6px; border-radius: 3px; background: var(--selected); overflow: hidden; }
 .hp-bar i { display: block; height: 100%; border-radius: inherit; }
-.token-combat input[aria-invalid=true]:focus { border-color: var(--danger); }
+.token-combat input[aria-invalid=true], .token-combat input[aria-invalid=true]:focus { border-color: var(--danger); }
 .hp-error { color: var(--danger); }
 .condition-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .condition-chips .chip { height: 28px; padding: 0 10px; gap: 5px; font-size: 12px; }

@@ -1,3 +1,6 @@
+import { healthState } from '../lib/combat.js';
+import { playerCombat } from '../lib/playerCombat.js';
+import { TokenMarks, TurnStrip } from './PlayerCombat.jsx';
 import { getTvSpellVisibility } from '../lib/spellOccluders.js';
 import { aimPlacedEffect, casterAimsEffect, hitSpellEffects, moveSpellEffect, nextHitEffect } from '../lib/spellInspector.js';
 import { SpellBoardStatus } from './SpellEffectInspector.jsx';
@@ -250,6 +253,8 @@ export function BoardCanvas({
   }, [doors, lighting.enabled, lightingScene, tile, view]);
   const visibleTokens = useMemo(() => tvVisibility
     ? dmTokens.filter(({ id }) => tvVisibility.seenTokenIds.has(id)) : dmTokens, [dmTokens, tvVisibility]);
+  const tvCombat = useMemo(() => tvVisibility && playerCombat(board.combat, visibleTokens, tvVisibility.sight, board.effects),
+    [board.combat, visibleTokens, tvVisibility, board.effects]);
 
   const zoomAt = (value, clientPoint, deferStrokeZoom = false) => {
     const shell = shellRef.current;
@@ -1106,6 +1111,7 @@ export function BoardCanvas({
         {toolbar}
       </div>
     ) : navigation}
+    {tvCombat && <TurnStrip strip={tvCombat.strip} round={board.round} />}
     <div
       className={`board-shell ${isGm ? 'board-shell-gm' : ''} ${fitToViewport ? 'board-shell-fit' : ''} ${view === 'player' || tool === 'pan' || spaceHeld ? 'is-pan-ready' : ''} ${isPanning ? 'is-panning' : ''}`}
       ref={shellRef}
@@ -1281,6 +1287,7 @@ export function BoardCanvas({
                 />
               );
             }
+            const mark = !token.exiting && tvCombat?.marks.get(token.id);
             const invisibleClass = token.invisible ? 'token-invisible' : '';
             const hasTurn = isGm && board.combat.active && board.combat.order[board.combat.turn]?.tokenId === token.id;
             const hasHexFrame = isGm && isHexToken;
@@ -1291,6 +1298,7 @@ export function BoardCanvas({
               key={token.exiting ? `exiting-token-${token.id}` : token.id}
               className={`map-token token-${token.layer}${hasTurn ? ' combat-turn' : ''} ${sight?.lifted ? 'tv-sensed-token' : ''} ${tvVisibility?.partyIds.has(token.id) ? 'tv-party-token' : ''} ${token.image && !isVehicle ? 'token-image' : ''} ${isVehicle ? 'vehicle-token' : ''} ${isHexToken ? 'hex50-token' : ''} ${isVehicle && view === 'player' ? 'vehicle-token-player' : ''} ${vehicleImage && isVehicle ? 'has-vehicle-image' : ''} ${!token.visible ? 'token-hidden' : ''} ${tokenSelected ? 'selected' : ''} ${lightClass} ${invisibleClass} ${motion.className || ''}`}
               data-drag-item={isGm && !hasHexFrame ? `token:${token.id}` : undefined}
+              aria-label={mark?.name}
               data-token-id={isGm ? undefined : token.id}
               data-light={sight?.level}
               style={{
@@ -1298,7 +1306,8 @@ export function BoardCanvas({
                 top: hasHexFrame ? 0 : tokenBox.top,
                 width: tokenBox.width,
                 height: tokenBox.height,
-                backgroundColor: token.image || isVehicle ? 'transparent' : token.color,
+                backgroundColor: token.image || isVehicle || (isHexToken && !isGm) ? 'transparent' : token.color,
+                '--ov-hex-fill': isHexToken && !isGm && !token.image ? token.color : undefined,
                 '--tile-size': `${tile}px`,
                 '--token-size': `${Math.min(tokenBox.width, tokenBox.height)}px`,
                 '--vehicle-surface-width': `${vehicleSurfaceWidth}px`,
@@ -1337,6 +1346,7 @@ export function BoardCanvas({
                   <span className="token-label">{token.label}</span>
                 </>
               )}
+              {mark && <TokenMarks mark={mark} />}
             </button>
             );
             if (!hasHexFrame) return tokenButton;
@@ -1426,6 +1436,7 @@ export function BoardCanvas({
     {contextMenu && createPortal((() => {
       const target = contextMenu.target;
       const menuToken = target?.type === 'token' && board.tokens.find(({ id }) => id === target.id);
+      const menuTokenDead = menuToken && healthState(menuToken) === 'dead';
       const menuItems = target?.type === 'multi' ? target.items : target ? [target] : [];
       const entityLayers = new Set(menuItems.flatMap((item) => {
         const entity = item.type === 'token' ? board.tokens.find((candidate) => candidate.id === item.id) : item.type === 'drawing' ? board.drawings.find((candidate) => candidate.id === item.id) : null;
@@ -1453,8 +1464,8 @@ export function BoardCanvas({
         }}>
           <span className="context-menu-heading">{target?.type === 'multi' ? `${menuItems.length} selected objects` : target ? `${target.type === 'wall' ? 'Wall' : target.type === 'door' ? 'Door' : target.type === 'drawing' ? 'Drawing' : 'Token'} actions` : 'Board navigation'}</span>
           {target && <button type="button" role="menuitem" onClick={() => run(() => onDuplicateSelection(target))}>Duplicate <kbd>Ctrl/⌘ D</kbd></button>}
-          {menuToken && onSetDead && <button type="button" role="menuitem" onClick={() => run(() => onSetDead(menuToken.id, !menuToken.dead))}>
-            {menuToken.dead ? 'Mark alive' : 'Mark dead'}
+          {menuToken && onSetDead && <button type="button" role="menuitem" onClick={() => run(() => onSetDead(menuToken, !menuTokenDead))}>
+            {menuTokenDead ? 'Mark alive' : 'Mark dead'}
           </button>}
           {target?.type === 'door' && <button type="button" role="menuitem" onClick={() => run(() => onToggleDoor(target.id))}>Toggle open / closed</button>}
           {entityLayers.size > 0 && <div className="context-menu-divider" role="separator" />}
