@@ -154,12 +154,18 @@ test('the sidebar shows the player location and a move waits for the display ack
     await expect(player.locator('.gm-topbar, .project-sidebar')).toHaveCount(0);
     await expect(page.getByText('Players live here', { exact: true })).toBeVisible();
     const unchanged = await request.get('/api/projects');
+    const playerProjects = await request.get('/api/projects', {
+      headers: { 'X-Tableforge-Player-Id': 'a'.repeat(32), 'If-None-Match': unchanged.headers().etag },
+    });
+    expect(playerProjects.status()).toBe(200);
+    expect(playerProjects.headers().etag).toBeTruthy();
+    expect(playerProjects.headers().etag).not.toBe(unchanged.headers().etag);
     const report = (await (await request.get('/api/players')).json()).players[0];
     expect(report.boardId).toBe(project.state.playerBoardId);
     const heartbeat = player.waitForResponse((response) => new URL(response.url()).pathname === '/api/projects');
     const heartbeatResponse = await heartbeat;
     expect(heartbeatResponse.status()).toBe(304);
-    expect(heartbeatResponse.headers().etag).toBe(unchanged.headers().etag);
+    expect(heartbeatResponse.headers().etag).toBe(playerProjects.headers().etag);
     const afterHeartbeat = await request.get('/api/projects');
     expect(afterHeartbeat.headers().etag).toBe(unchanged.headers().etag);
     expect(await afterHeartbeat.json()).toEqual(await unchanged.json());

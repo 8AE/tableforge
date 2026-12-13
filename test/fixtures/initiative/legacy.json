@@ -1,0 +1,11 @@
+{
+  "fileType":"dm-screen","mv":0,
+  "ps":[{"x":0,"y":0,"w":2,"h":2,"t":51,"b":0,"a":[
+    {"t":51,"s":{}},
+    {"t":5,"s":{"n":"2","s":"ALPHA","d":"ASC","wId":true,"r":[
+      {"id":"a","n":{"n":"Bard","d":"Musician","m":"Brom"},"h":"3","g":"15","i":"8","v":true,"c":[{"name":"Exhausted","color":"#ff0000","turns":4}]},
+      {"id":"b","n":{"n":"Knight","d":"Aria"},"i":3,"v":true,"c":[]}
+    ]}}
+  ]}],
+  "ex":[{"t":5,"s":{"n":1,"s":"NUMBER","d":"DESC","r":[{"id":"p","n":"Kara","i":19,"g":12,"h":11,"v":true}]}}]
+}

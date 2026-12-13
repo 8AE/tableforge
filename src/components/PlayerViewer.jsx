@@ -2,11 +2,11 @@ import { useSpellMotion } from '../hooks/useSpellMotion.js';
 import React, { useEffect, useState } from 'react';
 import { BoardCanvas } from './BoardCanvas';
 import { Expand, Hand, RotateCcw, RotateCw, Shrink } from 'lucide-react';
-import { boardGridLabel, getBoard, updateActiveBoard } from '../lib/board';
+import { boardGridLabel, getBoard } from '../lib/board';
 import { boardPlayers, nameKey } from '../lib/lighting5e';
 import { useSettings } from '../hooks/useSettings';
 
-export function PlayerViewer({ state, projectId, reportPlayerBoard, updateProjectState }) {
+export function PlayerViewer({ state, projectId, reportPlayerBoard, togglePlayerDoor }) {
   const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
   const motion = new URLSearchParams(window.location.search).get('motion')?.toLowerCase();
   const { settings } = useSettings({ poll: true });
@@ -74,19 +74,7 @@ export function PlayerViewer({ state, projectId, reportPlayerBoard, updateProjec
 
   const perPlayer = board?.lighting?.enabled && board.lighting.partyVision === 'per-player';
   const players = perPlayer ? boardPlayers(board) : [];
-  const toggleDoor = (id) => {
-    if (!projectId || !updateProjectState) return;
-    updateProjectState(projectId, (current) => updateActiveBoard(
-      { ...current, activeBoardId: current.playerBoardId },
-      (active) => ({
-        ...active,
-        doors: (active.doors || []).map((door) => {
-          if (door.id !== id || door.state === 'locked' || door.isLocked) return door;
-          return { ...door, state: door.state === 'open' ? 'closed' : 'open' };
-        }),
-      }),
-    ));
-  };
+  const toggleDoor = (id) => togglePlayerDoor(projectId, board.id, id);
 
   return (
     <section className={`player-screen ${isFullscreen ? 'fullscreen-active' : ''}`} data-motion={spellMotion.mode} data-tv-text={settings.tvTextSize}>

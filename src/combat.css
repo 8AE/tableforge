@@ -229,3 +229,29 @@
 .toast.warn .update-content { display: grid; grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
 [data-motion]:not([data-motion="full"]) .toast.warn { animation: none; }
 .spell-notice-region:has(.toast.warn) { max-height: 60vh; overflow-y: auto; scrollbar-width: thin; }
+
+.dialog.initiative-dialog { width: min(640px, 100%); max-width: calc(100vw - 48px); }
+.initiative-dialog .dialog-body { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+.initiative-dialog .segmented { display: flex; justify-self: start; }
+.initiative-dialog .btn.initiative-drop {
+  height: 120px;
+  white-space: normal;
+  border: 1px dashed var(--border-strong);
+}
+.initiative-drop[data-dragging="true"] { background: var(--tint); }
+.initiative-dialog textarea { font: 13px/1.5 monospace; padding: 12px; resize: vertical; }
+.initiative-dialog .initiative-picker { display: flex; align-items: center; gap: 8px; }
+.initiative-dialog .initiative-picker input { width: 16px; height: 16px; flex: none; }
+.initiative-table { overflow: auto; max-height: 45vh; }
+.initiative-table table { width: 100%; min-width: 562px; table-layout: fixed; border-collapse: collapse; font-size: 13px; }
+.initiative-table th { position: sticky; top: 0; z-index: 1; text-align: left; background: var(--surface); }
+.initiative-table :is(th, td) { height: 40px; padding: 3px; border-bottom: 1px solid var(--border); font-variant-numeric: tabular-nums; }
+.initiative-table th:nth-child(2) { width: 44px; }
+.initiative-table th:nth-child(3) { width: 72px; }
+.initiative-table th:nth-child(4) { width: 86px; }
+.initiative-table th:last-child { width: 202px; }
+.initiative-table select { height: 32px; padding-inline: 5px; font-size: 13px; }
+.initiative-name { display: flex; gap: 5px; align-items: center; }
+.initiative-name > :is(.tok, svg) { flex: none; }
+.initiative-name > span[title] { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.initiative-dialog .dialog-footer .btn:first-child:not(.btn-secondary) { margin-right: auto; }

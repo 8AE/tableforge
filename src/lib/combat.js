@@ -1,9 +1,9 @@
 import { spellEnded } from './spellState.js';
-import { CONDITION_IDS, normalizeCombat, normalizeHp, skipsTurn, tokenSide } from './combatState.js';
+import { combatMembers, entryId, CONDITION_IDS, normalizeCombat, normalizeHp, skipsTurn, tokenSide } from './combatState.js';
 import { advanceSpellRound, previousSpellRound } from './spellInspector.js';
 import { spellById } from './spellLibrary.js';
 
-export { CONDITION_IDS, MAX_EXHAUSTION, skipsTurn, tokenSide, normalizeCombat, normalizeTokenCombat } from './combatState.js';
+export { combatMembers, entryId, CONDITION_IDS, MAX_EXHAUSTION, skipsTurn, tokenSide, normalizeCombat, normalizeTokenCombat } from './combatState.js';
 export const HEALTH_STATES = Object.freeze(['none', 'healthy', 'bloodied', 'downed', 'dead']);
 
 export const showStatusOnTv = (token) => token.showStatusOnTv !== false;
@@ -137,9 +137,9 @@ export function sortOrder(order) {
 
 function reorder(board, arrange) {
   const combat = normalizeCombat(board.combat, board.tokens);
-  const current = combat.order[combat.turn]?.tokenId;
+  const current = combat.order[combat.turn];
   combat.order = arrange(combat.order);
-  combat.turn = Math.max(0, combat.order.findIndex(({ tokenId }) => tokenId === current));
+  combat.turn = Math.max(0, combat.order.indexOf(current));
   return { ...board, combat };
 }
 
@@ -152,11 +152,10 @@ export function moveCombatant(board, from, to) {
   });
 }
 
-export function setInitiative(board, tokenId, initiative) {
-  const combat = normalizeCombat(board.combat, board.tokens);
-  combat.order = combat.order.map((entry) => entry.tokenId === tokenId
+export function setInitiative(board, id, initiative) {
+  const order = (board.combat?.order || []).map((entry) => entryId(entry) === id
     ? { ...entry, initiative: Number.isFinite(initiative) ? initiative : null } : entry);
-  return { ...board, combat };
+  return { ...board, combat: normalizeCombat({ ...board.combat, order }, board.tokens) };
 }
 
 export function addCombatants(board, tokenIds) {
@@ -165,14 +164,14 @@ export function addCombatants(board, tokenIds) {
   return { ...board, combat: normalizeCombat({ ...combat, order }, board.tokens) };
 }
 
-export function removeCombatant(board, tokenId) {
-  const tokens = board.tokens.filter((token) => token.id !== tokenId);
-  return { ...board, combat: normalizeCombat(board.combat, tokens) };
+export function removeCombatant(board, id) {
+  const combat = { ...board.combat, combatants: board.combat?.combatants?.filter((row) => row.id !== id) };
+  return { ...board, combat: normalizeCombat(combat, board.tokens.filter((token) => token.id !== id)) };
 }
 
 function eligibleEntries(board, combat) {
-  const tokens = new Map((board.tokens || []).map((token) => [token.id, token]));
-  return combat.order.map((entry) => tokens.has(entry.tokenId) && !skipsTurn(entry, tokens.get(entry.tokenId)));
+  const tokens = combatMembers(board.tokens || [], combat);
+  return combat.order.map((entry) => tokens.has(entryId(entry)) && !skipsTurn(entry, tokens.get(entryId(entry))));
 }
 
 export function turnAvailability(board) {

@@ -34,7 +34,7 @@ export function App() {
     importDungeonScrawl,
     importInkarnate,
     publishProjectToPlayers,
-    updateProjectState,
+    togglePlayerDoor,
     undo,
     redo,
     canUndo,
@@ -91,7 +91,7 @@ export function App() {
           desktopUpdates={desktopUpdates}
         />
       ) : (
-        <PlayerViewer reportPlayerBoard={reportPlayerBoard} state={playerState} projectId={playerProjectId} updateProjectState={updateProjectState} />
+        <PlayerViewer reportPlayerBoard={reportPlayerBoard} state={playerState} projectId={playerProjectId} togglePlayerDoor={togglePlayerDoor} />
       )}
       {mode === 'dm' && <UpdateNotice updates={desktopUpdates} />}
     </main>

@@ -1,0 +1,20 @@
+{
+  "fileType": "dm-screen", "mv": 1, "sla": "session",
+  "sls": {
+    "session": {
+      "ps": [
+        {"x":0,"y":0,"w":1,"h":1,"t":51,"s":{}},
+        {"x":1,"y":0,"w":3,"h":2,"t":5,"s":{
+          "n":4,"s":"NUMBER","d":"DESC","wId":false,"c":[],"rdp":[{"n":"Template"}],
+          "r":[
+            {"id":"t1","n":"Kara","i":"14","h":"9","g":16,"v":true,"o":1,"c":[{"id":"c1","n":"Prone","c":"#112233","t":2}],"k":[]},
+            {"id":"t2","n":"Ogre","s":"MM","n_d":"Ogre chief","n_m":"SecretOgre","i":12,"v":false,"o":1,"c":[]},
+            {"id":"t3","n":"SecretScout","i":8,"h":4,"g":8,"v":false,"c":[{"id":"c2","n":"Drunk","c":"#226677"}]},
+            {"id":"t4","n":"PrivateMage","i":18,"a":true,"v":true,"h":3721,"g":9353,"c":[{"id":"c3","n":"Stunned","c":"#550022"}]}
+          ]
+        }}
+      ],
+      "ex":[{"t":15},{"t":151}]
+    }
+  }
+}

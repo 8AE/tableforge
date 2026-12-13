@@ -3,7 +3,7 @@ import {
   ArrowLeft, ChevronDown, Dices, Ellipsis, EllipsisVertical, EyeOff, GripVertical, Plus, Sparkles, Swords,
 } from 'lucide-react';
 import {
-  addCombatants, healthState, isConcentrating, moveCombatant, parseInitiativeEntry, removeCombatant,
+  addCombatants, combatMembers, entryId, healthState, isConcentrating, moveCombatant, parseInitiativeEntry, removeCombatant,
   rollInitiative, setInitiative, skipsTurn, sortCombatOrder, canRollFoe,
 } from '../lib/combat.js';
 import { TokenAvatar } from './TokenAvatar.jsx';
@@ -78,7 +78,7 @@ function TokenStatus({ token, health, concentrating }) {
   </div>;
 }
 
-function InitiativeRow({ token, entry, active, selected, concentrating, updateBoard, onSelect, onRemove, onNavigate, tabIndex, onFocus, drag }) {
+function InitiativeRow({ token, entry, active, selected, concentrating, updateBoard, onSelect, onPlace, onRemove, onNavigate, tabIndex, onFocus, drag }) {
   const [draft, setDraft] = useState(null);
   const [invalid, setInvalid] = useState(false);
   const input = useRef(null);
@@ -86,7 +86,7 @@ function InitiativeRow({ token, entry, active, selected, concentrating, updateBo
   const submitting = useRef(false);
   const row = useRef(null);
   const health = healthState(token);
-  const select = () => onSelect({ type: 'token', id: token.id });
+  const select = () => entry.tokenId && onSelect({ type: 'token', id: token.id });
   const edit = () => { input.current.focus(); input.current.select(); };
   const setScore = (value) => {
     setInvalid(false);
@@ -153,23 +153,23 @@ function InitiativeRow({ token, entry, active, selected, concentrating, updateBo
     <span className="combat-hp">{token.hp ? <><i /><span>{token.hp.cur}<small>/{token.hp.max}</small></span></> : '-'}</span>
     <CombatMenu className="btn btn-icon combat-kebab" triggerRef={menu} tabIndex={-1} label={`Actions for ${token.label}`}
       items={[
-        ['Roll initiative', roll], ['Set initiative', edit], ['Select token', select],
+        ['Roll initiative', roll], ['Set initiative', edit], entry.combatantId ? ['Place on board', onPlace] : ['Select token', select],
         [entry.skip ? 'Stop skipping' : 'Skip turn', () => updateBoard(({ combat }) => ({
-          combat: { ...combat, order: combat.order.map((item) => item.tokenId === token.id ? { ...item, skip: !item.skip } : item) },
+          combat: { ...combat, order: combat.order.map((item) => entryId(item) === token.id ? { ...item, skip: !item.skip } : item) },
         }))],
         ['Remove from combat', onRemove],
       ]}><EllipsisVertical size={16} /></CombatMenu>
   </li>;
 }
 
-export function CombatTracker({ board, currentToken, canAdvance, canGoBack, onRoundChange, updateBoard, selected, onSelect, mode, picking, onPick, onDone }) {
+export function CombatTracker({ board, currentToken, canAdvance, canGoBack, onRoundChange, updateBoard, selected, onSelect, mode, onImport, onPlace, picking, onPick, onDone }) {
   const { active, order, turn, showOnTv } = board.combat;
-  const tokens = new Map(board.tokens.map((token) => [token.id, token]));
+  const tokens = combatMembers(board.tokens, board.combat);
   const selection = selected?.type === 'multi' ? selected.items : [selected];
   const missing = order.filter(({ initiative }) => initiative === null).length;
   const list = useRef(null);
   const [focusId, setFocusId] = useState(null);
-  const focusIndex = Math.max(0, order.findIndex(({ tokenId }) => tokenId === focusId));
+  const focusIndex = Math.max(0, order.findIndex((entry) => entryId(entry) === focusId));
   const [drag, setDrag] = useState(null);
   const [announcement, setAnnouncement] = useState('');
   const addButton = useRef(null);
@@ -202,7 +202,7 @@ export function CombatTracker({ board, currentToken, canAdvance, canGoBack, onRo
     if (!reorder) return list.current.children[to].focus();
     moved.current = { from, to };
     updateBoard((current) => moveCombatant(current, from, to));
-    setAnnouncement(`Moved ${tokens.get(order[from].tokenId).label} to position ${to + 1} of ${order.length}`);
+    setAnnouncement(`Moved ${tokens.get(entryId(order[from])).label} to position ${to + 1} of ${order.length}`);
   };
   const dragProps = (index) => ({
     state: drag?.from === index ? 'dragging' : '',
@@ -233,15 +233,15 @@ export function CombatTracker({ board, currentToken, canAdvance, canGoBack, onRo
   });
   const add = (primary) => <CombatMenu triggerRef={primary ? undefined : addButton} className={`btn ${primary ? 'btn-primary' : 'btn-secondary btn-sm'}`} label="Add tokens"
     items={[
-      ['All tokens on board', () => updateBoard((current) => addCombatants(current, [...tokens.keys()]))],
+      ['All tokens on board', () => updateBoard((current) => addCombatants(current, board.tokens.map(({ id }) => id)))],
       ['Pick on board', onPick],
     ]}><Plus size={15} />Add tokens<ChevronDown size={14} /></CombatMenu>;
-  const foes = order.filter((entry) => canRollFoe(entry, tokens.get(entry.tokenId)));
+  const foes = order.filter((entry) => canRollFoe(entry, tokens.get(entryId(entry))));
   const rollFoes = () => {
-    const scores = new Map(foes.map(({ tokenId }) => [tokenId, rollInitiative()]));
+    const scores = new Map(foes.map((entry) => [entryId(entry), rollInitiative()]));
     updateBoard((current) => {
-      const rolled = current.combat.order.map((entry) => scores.has(entry.tokenId)
-        ? { ...entry, initiative: scores.get(entry.tokenId) } : entry);
+      const rolled = current.combat.order.map((entry) => scores.has(entryId(entry))
+        ? { ...entry, initiative: scores.get(entryId(entry)) } : entry);
       return sortCombatOrder({ ...current, combat: { ...current.combat, order: rolled } });
     });
   };
@@ -262,6 +262,7 @@ export function CombatTracker({ board, currentToken, canAdvance, canGoBack, onRo
       <div className="combat-tools">
         {picking ? <button className="btn btn-secondary btn-sm" ref={addButton} onClick={onDone}>Done</button> : add(false)}
         <button className="btn btn-secondary btn-sm" disabled={!foes.length} onClick={rollFoes}><Dices size={15} />Roll all foes</button>
+        <button className="btn btn-secondary btn-sm" onClick={onImport}>Import 5e.tools</button>
       </div>
       {picking && <small>Click tokens on the board to add them. Press Esc or Done to finish.</small>}
       <label className="combat-switch">
@@ -278,13 +279,14 @@ export function CombatTracker({ board, currentToken, canAdvance, canGoBack, onRo
         {!picking && add(true)}
       </div>}
       <ol ref={list} className="combat-list" aria-label="Initiative order">
-        {order.map((entry, index) => <InitiativeRow key={entry.tokenId} entry={entry} token={tokens.get(entry.tokenId)}
+        {order.map((entry, index) => <InitiativeRow key={entryId(entry)} entry={entry} token={tokens.get(entryId(entry))}
           selected={selection.some((item) => item?.type === 'token' && item.id === entry.tokenId)}
           active={active && turn === index} concentrating={isConcentrating(board, entry.tokenId)}
-          tabIndex={index === focusIndex ? 0 : -1} onFocus={() => setFocusId(entry.tokenId)} drag={dragProps(index)}
+          tabIndex={index === focusIndex ? 0 : -1} onFocus={() => setFocusId(entryId(entry))} drag={dragProps(index)}
+          onPlace={() => onPlace(tokens.get(entry.combatantId))}
           onRemove={() => {
             removedIndex.current = index;
-            updateBoard((current) => removeCombatant(current, entry.tokenId));
+            updateBoard((current) => removeCombatant(current, entryId(entry)));
           }}
           onNavigate={(delta, reorder) => navigate(index, index + delta, reorder)}
           onSelect={onSelect} updateBoard={updateBoard} />)}

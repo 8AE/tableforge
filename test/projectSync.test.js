@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { makeProject } from '../src/lib/board.js';
-import { isProjectPayload, mergeProjects, pollRequestEtag } from '../src/lib/projectSync.js';
+import { isProjectPayload, mergeProjects, pollRequestEtag, projectForPlayer } from '../src/lib/projectSync.js';
 
 test('only project lists are accepted as sync payloads', () => {
   for (const payload of [undefined, null, { ok: true, updatedAt: new Date().toISOString() }, { projects: null }, { projects: {} }]) {
@@ -94,4 +94,35 @@ test('merge keeps a pending local edit when an upload bumps the server stamp', (
   const [replaced] = mergeProjects([local], [incoming], null);
   assert.equal(replaced.state.boards[0].name, base.state.boards[0].name);
   assert.deepEqual(replaced.assets, incoming.assets);
+});
+
+test('player projection strips tracker rows on all boards and preserves token turns through migration', () => {
+  const project = makeProject();
+  const tokens = [{ id: 'a', visible: false }, { id: 'b', layer: 'dm' }];
+  const order = [{ combatantId: 'private' }, { tokenId: 'a' }, { tokenId: 'b', initiative: 5 }];
+  const combatants = [{ id: 'private', name: 'Mage', hp: { cur: 3721, max: 9353 }, conditions: ['stunned'] }];
+  project.state.boards = [0, 2].map((turn) => ({
+    id: String(turn), tokens, combat: { active: true, turn, order, combatants },
+  }));
+  project.state.board = project.state.boards[0];
+  const original = structuredClone(project);
+  const projected = projectForPlayer(project);
+  assert.deepEqual(project, original);
+  assert.deepEqual(projected.state.boards[0].tokens, tokens);
+  assert.deepEqual(projected.state.boards[1].combat.order, order.slice(1));
+  assert.deepEqual(projectForPlayer(projected), projected);
+
+  // Both a full broadcast from an older tab and a filtered poll reach the same state.
+  for (const input of [project, projected]) {
+    const [merged] = mergeProjects([], [input], null, 'player');
+    for (const value of [projected, merged]) {
+      assert.doesNotMatch(JSON.stringify(value), /combatants|combatantId|private|Mage|\b3721\b|\b9353\b|stunned/);
+      const [hidden, visible] = value.state.boards;
+      assert.equal(hidden.combat.active, true);
+      assert.equal(hidden.combat.turn, -1);
+      assert.equal(visible.combat.turn, 1);
+      assert.equal(visible.combat.order[visible.combat.turn].tokenId, 'b');
+    }
+  }
+  assert.equal(mergeProjects([], [project], null)[0].state.boards[0].combat.combatants[0].name, 'Mage');
 });

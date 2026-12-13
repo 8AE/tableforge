@@ -3,7 +3,7 @@ import { CheckCircle2, Download, ExternalLink, Loader2, RefreshCw, TriangleAlert
 import { formatBytes } from '../hooks/useDesktopUpdates';
 import { getUpdateDismissDelay } from '../lib/updateDismissal';
 
-function useAutoDismiss(active, dismiss) {
+export function useAutoDismiss(active, dismiss) {
   const [hovered, setHovered] = useState(false);
   const [focusedControl, setFocusedControl] = useState(null);
   const resumed = useRef(false);
