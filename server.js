@@ -14,6 +14,7 @@ import { makeFiveEToolsMapBoard, normalizeFiveEToolsBaseUrl } from './src/lib/fi
 import { ImportError } from './src/lib/importErrors.js';
 import { mergeSettings, normalizeSettings } from './src/lib/settings.js';
 import { hasProjectBoards, isPlainBoard, normalizeProjectSpells } from './server/projectSpells.js';
+import { createLiveChannel } from './server/liveChannel.js';
 import { createPlayerPresence, playerLocationsHeader } from './server/playerPresence.js';
 import { detectImageFormat, fetchRemoteJson, fetchRemoteImage, remoteErrorBody } from './server/remoteContent.js';
 
@@ -70,6 +71,26 @@ const importUpload = multer({
     },
   }),
   limits: { fileSize: 250 * 1024 * 1024 },
+});
+
+const live = createLiveChannel();
+const pointerLimit = 512;
+app.head('/api/live', (_request, response) => response.sendStatus(405));
+app.get('/api/live', live.subscribe);
+app.post('/api/live/pointer', (request, response, next) => {
+  response.set('Cache-Control', 'no-store');
+  if (Number(request.get('Content-Length')) > pointerLimit) {
+    return response.status(413).json({ error: 'Pointer body too large.' });
+  }
+  next();
+}, express.json({ limit: pointerLimit }), (request, response) => {
+  const client = (request.get('X-Live-Client') || '').slice(0, 64);
+  const { status, error } = live.publish(request.body, `${request.socket.remoteAddress}/${client}`);
+  if (status === 429) response.set('Retry-After', '1');
+  if (error) return response.status(status).json({ error });
+  response.status(status).end();
+}, (error, _request, response, _next) => {
+  response.status(error.status || 400).json({ error: 'Invalid pointer body.' });
 });
 
 app.use(express.json({ limit: '50mb' }));
@@ -1232,3 +1253,21 @@ const server = app.listen(port, host, (error) => {
     process.send({ type: 'ready', port: listeningPort, host, dataDir });
   }
 });
+
+let shuttingDown = false;
+function shutdown() {
+  if (shuttingDown) return;
+  shuttingDown = true;
+
+  live.close();
+  server.close(() => process.exit(0));
+  server.closeIdleConnections();
+  // Bound the wait for active requests that never finish.
+  setTimeout(() => {
+    server.closeAllConnections();
+    process.exit(0);
+  }, 1000);
+}
+
+process.on('SIGTERM', shutdown);
+process.on('SIGINT', shutdown);
