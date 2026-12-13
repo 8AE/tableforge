@@ -3,7 +3,7 @@ import { aimPlacedEffect, casterAimsEffect, hitSpellEffects, moveSpellEffect, ne
 import { SpellBoardStatus } from './SpellEffectInspector.jsx';
 import { effectGeometry } from '../lib/spellEffects.js';
 import { SpellEffectFloatBar, SpellSelectionOutline } from './SpellEffectSelection.jsx';
-import { useSpellMotion, useSpellTimeline } from '../hooks/useSpellMotion.js';
+import { useSpellTimeline } from '../hooks/useSpellMotion.js';
 import React, { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { SpellPlacementPreview } from './SpellPlacementPreview.jsx';
@@ -85,7 +85,7 @@ export function BoardCanvas({
   // Player screen only: whose tokens it sees from when the DM turns on
   // per-player vision ('' = the whole party).
   player = '',
-  spellMotion = 'auto',
+  spellMotion,
   spellPlacement,
   spellTray,
   spellNotices,
@@ -93,7 +93,7 @@ export function BoardCanvas({
   onPatchEffect,
   onRotateEffect,
   onPinEffect,
-  onRoundChange,
+  onPickToken,
 }) {
   const [drag, setDrag] = useState(null);
   const [contextMenu, setContextMenu] = useState(null);
@@ -227,7 +227,7 @@ export function BoardCanvas({
     [hasDarknessReveal, gridVisible, board]);
   const darknessPaintMask = (part) => darknessKey ? `url(#${darknessKey}-${part})` : undefined;
   const spellBackgroundSrc = background.type === 'image' ? background.src : '';
-  const { mode, motionOk, monitor, setDowngraded } = useSpellMotion(spellMotion, isGm);
+  const { mode, motionOk, monitor, setDowngraded } = spellMotion;
   const timeline = useSpellTimeline(board, tile, isGm, mode, false, seenTokenIds);
   // Occluder admission uses caster visibility before each blocker takes effect.
   const occluderTimeline = useSpellTimeline(board, tile, isGm, mode, true, tvVisibility?.admittedCasters, tvVisibility?.occluderIds);
@@ -537,6 +537,11 @@ export function BoardCanvas({
     if (event.button !== 0 && !(tool === 'light' && event.button === 2)) return;
     const beginDrag = (next) => updateDrag({ ...next, pointerId: event.pointerId });
     const point = pointFromEvent(event);
+    if (onPickToken) {
+      const picked = tokenHitTest(dmTokens, point);
+      if (picked) onPickToken(picked.id);
+      return;
+    }
     const snapped = snapToTile(point, board);
     const wallPoint = lighting.snapWallsToGrid ? snapped : clampPoint(point, board);
     const token = tool === 'select' ? tokenAt(point) || crossLayerTokenAt(point) : tokenAt(point);
@@ -1092,7 +1097,7 @@ export function BoardCanvas({
             {lighting.enabled && <li className="legend-fog">Unexplored</li>}
             {board.tokens.some((token) => token.layer === 'dm') && <li className="legend-dm">DM layer</li>}
             {board.tokens.some((token) => token.layer === 'player') && <li className="legend-player">Player layer</li>}
-            <SpellBoardStatus board={board} onRoundChange={onRoundChange} />
+            <SpellBoardStatus board={board} />
           </ul>
           {navigation}
         </div>
@@ -1276,13 +1281,14 @@ export function BoardCanvas({
               );
             }
             const invisibleClass = token.invisible ? 'token-invisible' : '';
+            const hasTurn = isGm && board.combat.active && board.combat.order[board.combat.turn]?.tokenId === token.id;
             const hasHexFrame = isGm && isHexToken;
             const tokenSelected = isSelected('token', token.id);
             const initialsTone = view === 'player' && !fullImage && !isVehicle ? tokenInitialsTone(token.color) : null;
             const tokenButton = (
             <button
               key={token.exiting ? `exiting-token-${token.id}` : token.id}
-              className={`map-token token-${token.layer} ${sight?.lifted ? 'tv-sensed-token' : ''} ${tvVisibility?.partyIds.has(token.id) ? 'tv-party-token' : ''} ${token.image && !isVehicle ? 'token-image' : ''} ${isVehicle ? 'vehicle-token' : ''} ${isHexToken ? 'hex50-token' : ''} ${isVehicle && view === 'player' ? 'vehicle-token-player' : ''} ${vehicleImage && isVehicle ? 'has-vehicle-image' : ''} ${!token.visible ? 'token-hidden' : ''} ${tokenSelected ? 'selected' : ''} ${lightClass} ${invisibleClass} ${motion.className || ''}`}
+              className={`map-token token-${token.layer}${hasTurn ? ' combat-turn' : ''} ${sight?.lifted ? 'tv-sensed-token' : ''} ${tvVisibility?.partyIds.has(token.id) ? 'tv-party-token' : ''} ${token.image && !isVehicle ? 'token-image' : ''} ${isVehicle ? 'vehicle-token' : ''} ${isHexToken ? 'hex50-token' : ''} ${isVehicle && view === 'player' ? 'vehicle-token-player' : ''} ${vehicleImage && isVehicle ? 'has-vehicle-image' : ''} ${!token.visible ? 'token-hidden' : ''} ${tokenSelected ? 'selected' : ''} ${lightClass} ${invisibleClass} ${motion.className || ''}`}
               data-drag-item={isGm && !hasHexFrame ? `token:${token.id}` : undefined}
               data-token-id={isGm ? undefined : token.id}
               data-light={sight?.level}
@@ -1337,6 +1343,7 @@ export function BoardCanvas({
               <div key={token.id} className={`hex-token-frame ${token.visible ? '' : 'token-hidden'}`}
                 style={tokenBox} data-drag-item={`token:${token.id}`}>
                 <svg className="hex-token-rings" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                  {hasTurn && <polygon className="hex-turn" points={hexTokenRingPoints} />}
                   {tokenSelected && <polygon className="hex-token-gap" points={hexTokenRingPoints} />}
                   <polygon className="hex-token-outer" points={hexTokenRingPoints} />
                   <polygon className="hex-token-inner" points={hexTokenRingPoints} />

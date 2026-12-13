@@ -1,11 +1,11 @@
-import React, { useEffect, useId, useRef, useState } from 'react';
+import React, { useId, useState } from 'react';
 import { Copy, Eye, EyeOff, Timer, Trash2, WandSparkles } from 'lucide-react';
 import { boardPixelSize } from '../lib/board.js';
 import { formatAreaSize } from '../lib/spellGeometry.js';
 import { canRotateEffect, casterAimsEffect, placedSpellSpec } from '../lib/spellInspector.js';
 import { spellById, spells } from '../lib/spellLibrary.js';
 import { placementCaster } from '../lib/spellPlacement.js';
-import { familyLabel, fixedSpellFamily, normalizeSpellRound, roundsRemaining, spellDuration, spellEnded, spellFamilies, spellFamily, spellVisible } from '../lib/spellState.js';
+import { familyLabel, fixedSpellFamily, roundsRemaining, spellDuration, spellEnded, spellFamilies, spellFamily, spellVisible } from '../lib/spellState.js';
 import { familyColors } from './SpellEffectsLayer.jsx';
 import { Panel } from './Panel.jsx';
 import { familyIcons } from './SpellPlacementControls.jsx';
@@ -122,7 +122,7 @@ export function SpellEffectInspector({ board, projectId, effect, onEdit, onChang
       {duration !== undefined && <div className="spell-inspector-round">
         <NumberField label="Rounds left" value={roundsRemaining(effect, spell)} min={0} max={duration} step={1} description={durationId} onChange={change('roundsLeft')} />
         <span id={durationId}>of {duration} · {spell.duration.text}</span>
-        <button type="button" className="btn btn-secondary btn-sm" onClick={onNextRound}><Timer size={14} /> Next round</button>
+        {!board.combat.active && <button type="button" className="btn btn-secondary btn-sm" onClick={onNextRound}><Timer size={14} /> Next round</button>}
       </div>}
       <div>
         <label>Attached to
@@ -170,57 +170,7 @@ export function SpellInspectorFooter({ onDuplicate, onDelete }) {
   </footer>;
 }
 
-export function SpellBoardStatus({ board, onRoundChange }) {
+export function SpellBoardStatus({ board }) {
   const count = board.effects?.length;
-  return count ? <>
-    <li className="legend-spell-status"><WandSparkles size={12} aria-hidden="true" />{count} {count === 1 ? 'effect' : 'effects'}</li>
-    <RoundStatus key={board.id} round={normalizeSpellRound(board.round)} onRoundChange={onRoundChange} />
-  </> : null;
-}
-
-function RoundStatus({ round, onRoundChange }) {
-  const [open, setOpen] = useState(false);
-  const host = useRef(null);
-  const chip = useRef(null);
-  const next = useRef(null);
-  const id = useId();
-
-  useEffect(() => {
-    if (!open) return undefined;
-    next.current?.focus();
-    const outside = (event) => {
-      if (!host.current?.contains(event.target)) setOpen(false);
-    };
-    const escape = (event) => {
-      if (event.key !== 'Escape') return;
-      event.preventDefault();
-      setOpen(false);
-      chip.current?.focus();
-    };
-    document.addEventListener('pointerdown', outside);
-    document.addEventListener('keydown', escape, true);
-    return () => {
-      document.removeEventListener('pointerdown', outside);
-      document.removeEventListener('keydown', escape, true);
-    };
-  }, [open]);
-
-  const run = (action) => {
-    onRoundChange(action);
-    setOpen(false);
-    chip.current?.focus();
-  };
-
-  return <li ref={host} className="legend-spell-status spell-round-status" onBlur={(event) => {
-    if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
-  }}>
-    <button ref={chip} type="button" className="spell-round-chip" aria-haspopup="dialog" aria-expanded={open}
-      aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>Round {round}</button>
-    {open && <div id={id} className="spell-round-popover" role="dialog" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`}>Round {round}</h2>
-      <button ref={next} type="button" className="btn btn-sm" onClick={() => run('next')}>Next round</button>
-      <button type="button" className="btn btn-sm" disabled={round === 1} onClick={() => run('previous')}>Previous round</button>
-      <button type="button" className="btn btn-sm" disabled={round === 1} onClick={() => run('reset')}>Reset to 1</button>
-    </div>}
-  </li>;
+  return count ? <li className="legend-spell-status"><WandSparkles size={12} aria-hidden="true" />{count} {count === 1 ? 'effect' : 'effects'}</li> : null;
 }

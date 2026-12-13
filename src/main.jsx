@@ -7,6 +7,7 @@ import './theme/tokens.css';
 import './styles.css';
 import './components.css';
 import './inspector.css';
+import './combat.css';
 import './boardSetup.css';
 import './dialog.css';
 import './launcher.css';

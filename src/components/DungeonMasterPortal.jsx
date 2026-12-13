@@ -1,3 +1,6 @@
+import { addCombatants, endCombat, nextTurn, previousTurn, startCombat, turnAvailability } from '../lib/combat.js';
+import { useSpellMotion } from '../hooks/useSpellMotion.js';
+import { CombatTracker } from './CombatTracker.jsx';
 import { useFileDrop } from '../lib/useFileDrop';
 import { Slider } from './Slider';
 import { prepareUploadedImage } from '../lib/canvasImage';
@@ -23,6 +26,7 @@ import {
   Square,
   Trash2,
   Triangle,
+  Swords,
   Upload,
   Volume2,
   VolumeX,
@@ -67,6 +71,7 @@ const sidebarTabs = [
   ['library', 'Assets'],
   ['soundboard', 'Audio'],
   ['settings', 'Board setup'],
+  ['combat', 'Combat'],
 ];
 
 export function DungeonMasterPortal({ state, projects = [], locations, updateLocations, openProjectId, setState, spellDispelNotices, leaveProject, publishProjectToPlayers, deleteBoard, importFiveEToolsMaps, importBestiaryToken, undo, redo, canUndo, canRedo, importDungeonScrawl, importInkarnate, desktopUpdates }) {
@@ -129,6 +134,12 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
   const [boardDeleteTarget, setBoardDeleteTarget] = useState(null);
   const [boardDeleteError, setBoardDeleteError] = useState('');
   const board = getBoard(state, state.activeBoardId);
+  const motion = useSpellMotion(settings.spellMotion, true);
+  const [pickBoard, setPickBoard] = useState(null);
+  const picking = pickBoard === board.id && activeSidebarTab === 'combat' && !isInspectorHidden && tool === 'select';
+  useEffect(() => {
+    if (!picking) setPickBoard(null);
+  }, [picking]);
   const [armedSpell, setArmedSpell] = useState(null);
   const [spellPicker, setSpellPicker] = useState(null);
   const [spellLibrary, setSpellLibrary] = useState(null);
@@ -212,10 +223,20 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
     })));
   };
   const changeRound = (action) => updateBoard({
+    start: startCombat,
+    end: endCombat,
+    nextTurn,
+    previousTurn,
     next: advanceSpellRound,
     previous: previousSpellRound,
     reset: resetSpellRound,
   }[action]);
+  const { active, order, turn } = board.combat;
+  const currentToken = active && board.tokens.find(({ id }) => id === order[turn]?.tokenId);
+  const roundControls = {
+    board, currentToken, onRoundChange: changeRound,
+    ...turnAvailability(board),
+  };
   const removeEndedEffects = (ids) => {
     const removed = new Set(ids);
     updateBoard((active) => ({ effects: active.effects.filter(({ id }) => !removed.has(id)) }));
@@ -1019,6 +1040,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
         else if (mapImportKind) return;
         else if (isFiveEToolsMapImportOpen) setIsFiveEToolsMapImportOpen(false);
         else if (boardDeleteTarget) setBoardDeleteTarget(null);
+        else if (picking) setPickBoard(null);
         else if (pickerMode) { event.preventDefault(); closeSpellPicker(); }
         else if (!isSpellShortcutTarget(event.target)) event.target.blur?.();
         else if (placement) { event.preventDefault(); cancelPlacement(); }
@@ -1033,6 +1055,18 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
       if (isSettingsOpen) return;
       if (!isSpellShortcutTarget(event.target)) return;
       if (isShortcutsOpen || isCreateTokenOpen || libraryMode || mapImportKind || isFiveEToolsMapImportOpen || boardDeleteTarget || event.target?.closest?.('[role=dialog], dialog, [role=menu]')) return;
+      if (!mod && !event.altKey && ['c', 'n'].includes(event.key.toLowerCase())) {
+        if (event.repeat || document.querySelector('dialog[open], [role="dialog"]')) return;
+        if (event.key.toLowerCase() === 'c') {
+          event.preventDefault();
+          setActiveSidebarTab(activeSidebarTab === 'combat' && !isInspectorHidden ? 'journal' : 'combat');
+          if (isInspectorHidden) toggleInspector();
+        } else if (active && (event.shiftKey ? roundControls.canGoBack : roundControls.canAdvance)) {
+          event.preventDefault();
+          changeRound(event.shiftKey ? 'previousTurn' : 'nextTurn');
+        }
+        return;
+      }
       if (!mod && !event.altKey && event.key.toLowerCase() === 'e') {
         event.preventDefault();
         if (!event.repeat) {
@@ -1157,7 +1191,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
           <ImportFeedback feedback={assetAttempts.feedback} />
         </div>
       )}
-      <div className={`gm-shell${isInspectorHidden ? ' inspector-hidden' : ''}`} style={sidebarStyle} ref={shellRef} inert={isSettingsOpen}>
+      <div className={`gm-shell${isInspectorHidden ? ' inspector-hidden' : ''}`} data-motion={motion.mode} style={sidebarStyle} ref={shellRef} inert={isSettingsOpen}>
         <ProjectSidebar
           name={projects.find((project) => project.id === openProjectId)?.name}
           boards={state.boards}
@@ -1190,7 +1224,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
           canPublish={!playerMove.busy}
         />
         <Topbar
-          board={board}
+          {...roundControls}
           revealBoardNavigation={revealBoardNavigation}
           action={playerMove.action}
           moveNotice={playerMove.notice}
@@ -1213,8 +1247,10 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
             spellNotices={<EndedSpellNotices key={JSON.stringify([openProjectId, board.id])} board={board}
               dispels={spellDispelNotices.filter((notice) => notice.projectId === openProjectId && notice.boardId === board.id)}
               onRemove={removeEndedEffects} />}
-            onRoundChange={changeRound}
-            spellMotion={settings.spellMotion}
+            onPickToken={picking ? (id) => {
+              if (!order.some(({ tokenId }) => tokenId === id)) updateBoard((current) => addCombatants(current, [id]));
+            } : null}
+            spellMotion={motion}
             selectedEffect={selectedEffect}
             onPatchEffect={patchEffect}
             onRotateEffect={rotateEffect}
@@ -1320,6 +1356,8 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
               type="button"
               className="tab"
               role="tab"
+              aria-label={id === 'combat' ? label : undefined}
+              title={id === 'combat' ? 'Combat (C)' : undefined}
               aria-selected={activeSidebarTab === id}
               aria-controls={`inspector-panel-${id}`}
               tabIndex={activeSidebarTab === id ? 0 : -1}
@@ -1335,12 +1373,19 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
                 event.currentTarget.parentElement.children[next].focus();
               }}
             >
-              {label}
+              {id === 'combat' ? <>
+                <Swords size={16} /><span className="combat-tab-label">Combat</span>
+                {active && <span className="combat-dot" />}
+              </> : label}
             </button>
           ))}
         </div>
 
         <div className="inspector-scroll">
+          {activeSidebarTab === 'combat' && <CombatTracker key={board.id} {...roundControls}
+            mode={motion.mode} selected={selected} onSelect={selectTarget} updateBoard={updateBoard}
+            picking={picking} onPick={() => { activateTool('select'); setPickBoard(board.id); }}
+            onDone={() => setPickBoard(null)} />}
           {sidebarTabs.filter(([id]) => id !== activeSidebarTab).map(([id]) => (
             <div key={id} id={`inspector-panel-${id}`} role="tabpanel" aria-labelledby={`inspector-tab-${id}`} hidden />
           ))}

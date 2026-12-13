@@ -723,18 +723,11 @@ for (const viewport of [null, { width: 800, height: 600 }]) {
 
     const regionBounds = await region.boundingBox();
     expect(regionBounds).toBeTruthy();
-    const controls = [
-      ['legend', page.locator('.map-legend')],
-      ['round chip', page.locator('.spell-round-chip')],
-    ];
+    const legend = await page.locator('.map-legend').boundingBox();
+    const round = await page.locator('.gm-topbar .spell-round-chip').boundingBox();
     const minGap = 4;
-    const controlTops = [];
-    for (const [label, control] of controls) {
-      const box = await control.boundingBox();
-      expect(box).toBeTruthy();
-      controlTops.push([label, box.y]);
-      expect(regionBounds.y + regionBounds.height, `notice region clears the ${label}`).toBeLessThanOrEqual(box.y - minGap);
-    }
+    expect(regionBounds.y).toBeGreaterThanOrEqual(round.y + round.height + minGap);
+    expect(regionBounds.y + regionBounds.height).toBeLessThanOrEqual(legend.y - minGap);
     const { width, height } = page.viewportSize();
     for (const card of await cards.all()) {
       const box = await card.boundingBox();
@@ -744,9 +737,8 @@ for (const viewport of [null, { width: 800, height: 600 }]) {
       expect(box.y).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(width);
       expect(bottom).toBeLessThanOrEqual(height);
-      for (const [label, top] of controlTops) {
-        expect(bottom, `notice card clears the ${label}`).toBeLessThanOrEqual(top - minGap);
-      }
+      expect(box.y).toBeGreaterThanOrEqual(round.y + round.height + minGap);
+      expect(bottom).toBeLessThanOrEqual(legend.y - minGap);
     }
   });
 }
