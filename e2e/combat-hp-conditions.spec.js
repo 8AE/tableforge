@@ -179,7 +179,9 @@ test('the GM can revive a fallen foe or keep it dead after healing', async ({ pa
   await openGm(page, project);
   const mark = async (name) => {
     await page.locator('[data-drag-item="token:Kara"]').click({ button: 'right' });
-    await page.getByRole('menuitem', { name, exact: true }).click();
+    const actions = page.getByRole('menuitem', { name: /^Mark (alive|dead)$/ });
+    await expect(actions).toHaveText([name]);
+    await actions.click();
   };
   await mark('Mark dead');
   await page.keyboard.press('c');
@@ -192,7 +194,6 @@ test('the GM can revive a fallen foe or keep it dead after healing', async ({ pa
   await adjust(page, '=0');
   await mark('Mark alive');
   await expect(field(page, 'Current')).toHaveValue('1');
-  await adjust(page, '=0');
   await mark('Mark dead');
   await adjust(page, '+2');
   await expect(page.locator('.token-combat .combat-health')).toHaveText('Dead');

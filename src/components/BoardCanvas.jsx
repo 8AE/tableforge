@@ -251,12 +251,8 @@ export function BoardCanvas({
     return doors.filter((door) => !doorHiddenByDarkness(door, lightingScene, tile)
       && doorPerception(door, lightingScene, tile).level !== 'dark');
   }, [doors, lighting.enabled, lightingScene, tile, view]);
-  // Lighting can admit an invisible NPC through truesight or as an
-  // anonymous marker. Party membership alone must not reveal invisibility.
   const visibleTokens = useMemo(() => tvVisibility
-    ? dmTokens.filter((token) => tvVisibility.seenTokenIds.has(token.id)
-      && (!token.invisible || !isPartyViewer(token)))
-    : dmTokens, [dmTokens, tvVisibility]);
+    ? dmTokens.filter(({ id }) => tvVisibility.seenTokenIds.has(id)) : dmTokens, [dmTokens, tvVisibility]);
   const tvCombat = useMemo(() => tvVisibility && playerCombat(board.combat, visibleTokens, tvVisibility.sight, board.effects),
     [board.combat, visibleTokens, tvVisibility, board.effects]);
 
@@ -1244,12 +1240,8 @@ export function BoardCanvas({
           )}
 
           {[...displayTokens, ...boardObjectMotion.exiting.tokens].map((token) => {
-            if (token.exiting && tvVisibility) {
-              const current = board.tokens.find(({ id }) => id === token.id);
-              if (tvVisibility.hidesToken(token) || (current && tvVisibility.hidesToken(current))) return null;
-              if (current && (!current.visible || current.layer !== 'player')) return null;
-              if (current?.invisible && (!lighting.enabled || isPartyViewer(token))) return null;
-            }
+            if (token.exiting && tvVisibility && (tvVisibility.hidesToken(token)
+              || tvVisibility.hidesToken(board.tokens.find(({ id }) => id === token.id) ?? token))) return null;
             const motion = token.exiting
               ? { className: 'player-object-exit player-token-motion' }
               : boardObjectMotion.tokens[token.id] || {};
@@ -1444,6 +1436,7 @@ export function BoardCanvas({
     {contextMenu && createPortal((() => {
       const target = contextMenu.target;
       const menuToken = target?.type === 'token' && board.tokens.find(({ id }) => id === target.id);
+      const menuTokenDead = menuToken && healthState(menuToken) === 'dead';
       const menuItems = target?.type === 'multi' ? target.items : target ? [target] : [];
       const entityLayers = new Set(menuItems.flatMap((item) => {
         const entity = item.type === 'token' ? board.tokens.find((candidate) => candidate.id === item.id) : item.type === 'drawing' ? board.drawings.find((candidate) => candidate.id === item.id) : null;
@@ -1471,12 +1464,9 @@ export function BoardCanvas({
         }}>
           <span className="context-menu-heading">{target?.type === 'multi' ? `${menuItems.length} selected objects` : target ? `${target.type === 'wall' ? 'Wall' : target.type === 'door' ? 'Door' : target.type === 'drawing' ? 'Drawing' : 'Token'} actions` : 'Board navigation'}</span>
           {target && <button type="button" role="menuitem" onClick={() => run(() => onDuplicateSelection(target))}>Duplicate <kbd>Ctrl/⌘ D</kbd></button>}
-          {menuToken && onSetDead && <>
-            {(!menuToken.dead || menuToken.autoDead) && <button type="button" role="menuitem"
-              onClick={() => run(() => onSetDead(menuToken, true))}>Mark dead</button>}
-            {healthState(menuToken) === 'dead' && <button type="button" role="menuitem"
-              onClick={() => run(() => onSetDead(menuToken, false))}>Mark alive</button>}
-          </>}
+          {menuToken && onSetDead && <button type="button" role="menuitem" onClick={() => run(() => onSetDead(menuToken, !menuTokenDead))}>
+            {menuTokenDead ? 'Mark alive' : 'Mark dead'}
+          </button>}
           {target?.type === 'door' && <button type="button" role="menuitem" onClick={() => run(() => onToggleDoor(target.id))}>Toggle open / closed</button>}
           {entityLayers.size > 0 && <div className="context-menu-divider" role="separator" />}
           {entityLayers.has('player') && <button type="button" role="menuitem" onClick={() => run(() => onChangeSelectionLayer?.(target, 'dm'))}>{layerLabel} GM layer</button>}

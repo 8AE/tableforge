@@ -1,4 +1,6 @@
 import { activeConcentration, healthState, showStatusOnTv } from './combat.js';
+import { spellById } from './spellLibrary.js';
+import { spellVisible } from './spellState.js';
 
 const windowSize = 10;
 
@@ -6,7 +8,9 @@ const windowSize = 10;
 // visible list also contains anonymous markers, which must never get a turn.
 export function playerCombat(combat, visibleTokens, sight, effects = []) {
   const activeId = combat.active && combat.order[combat.turn]?.tokenId;
-  const casters = new Set(effects.filter(activeConcentration).map(({ casterId }) => casterId));
+  const casters = new Set(effects
+    .filter((effect) => activeConcentration(effect) && spellVisible(effect, spellById(effect.spellId)))
+    .map(({ casterId }) => casterId));
   const marks = new Map();
   for (const token of visibleTokens) {
     const { id, label, color, image, thumbnail } = token;

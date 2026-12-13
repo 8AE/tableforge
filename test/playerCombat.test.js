@@ -52,3 +52,18 @@ test('marks expose coarse health and optional badges independently of the strip'
   assert.equal(mark.more, 0);
   assert.ok(!mark.exhaustion);
 });
+
+test('TV concentration badges respect spell visibility and its default', () => {
+  const caster = tokens[8];
+  for (const [spellId, visibleToPlayers, expected] of [
+    ['fog-cloud', false, false],
+    ['fog-cloud', true, true],
+    ['fog-cloud', undefined, true],
+    ['detect-magic', undefined, false],
+    ['detect-magic', true, true],
+  ]) {
+    const effect = { spellId, casterId: caster.id, concentration: true, visibleToPlayers };
+    const { marks } = playerCombat(combat, [caster], new Map(), [effect]);
+    assert.equal(marks.get(caster.id).concentrating, expected, `${spellId} visibility ${visibleToPlayers}`);
+  }
+});

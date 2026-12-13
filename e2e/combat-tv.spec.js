@@ -41,6 +41,27 @@ async function expectStatic(tv) {
   expect(animated).toBe(false);
 }
 
+for (const enabled of [true, false]) {
+  test(`TV shows an invisible party viewer without combat details (lighting ${enabled ? 'on' : 'off'})`, async ({ page, request }) => {
+    await seed(request, `Invisible party viewer lighting ${enabled ? 'on' : 'off'}`, (board) => {
+      board.lighting = { ...board.lighting, enabled, ambient: 'bright' };
+      board.tokens = [token('Kara', 3, 7, {
+        invisible: true, conditions: ['prone'], hp: { cur: 3721, max: 9353, temp: 6147 },
+      })];
+      board.combat = { active: true, turn: 0, showOnTv: true, order: [{ tokenId: 'Kara' }] };
+      board.effects = [{ id: 'cloud', spellId: 'fog-cloud', x: 16, y: 12, roundsLeft: 3,
+        casterId: 'Kara', concentration: true, visibleToPlayers: true }];
+    });
+    await page.goto('/?view=player');
+    const kara = page.locator('.map-token.token-invisible[data-token-id="Kara"]');
+    await expect(kara).toBeVisible();
+    await expect(page.locator('.tv-turns')).toBeVisible();
+    await expect(page.locator('.tv-turn')).toHaveCount(0);
+    await expect(kara.locator('.tv-marks, .tv-health, .tv-conditions, .tv-concentration')).toHaveCount(0);
+    expect(await kara.evaluate((node) => node.outerHTML)).not.toMatch(/3721|9353|6147/);
+  });
+}
+
 for (const mode of ['full', 'low-power']) {
   test(`TV combat privacy, idle polls and GM controls (${mode})`, async ({ page, browser, request }) => {
     const project = await seed(request, 'TV combat ' + mode, encounter);
@@ -66,7 +87,7 @@ for (const mode of ['full', 'low-power']) {
     const ogre = tv.getByRole('button', { name: 'Ogre, Bloodied' });
     await expect(ogre.locator('.tv-health')).toBeVisible();
     await expect(ogre.locator('.tv-conditions > span')).toHaveText(['E4', '', '', '+1']);
-    await expect(ogre.locator('.tv-concentration')).toBeVisible();
+    await expect(ogre.locator('.tv-concentration')).toHaveCount(0);
     await expectPrivate(tv);
     if (mode === 'low-power') await expectStatic(tv);
     else {
