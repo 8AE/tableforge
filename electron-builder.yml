@@ -11,6 +11,7 @@ files:
   - server.js
   - server/**/*
   - src/lib/board.js
+  - src/lib/combatState.js
   - src/lib/spellState.js
   - src/lib/liveEvent.js
   - src/data/spells.json
