@@ -114,7 +114,7 @@ test('pick on board, dice, keyboard selection, skip and removal', async ({ page,
   await expect(rows.last()).not.toHaveClass(/selected/);
   await page.keyboard.press('Shift+F10');
   await page.getByRole('menuitem', { name: 'Skip turn' }).click();
-  await expect.poll(async () => (await stored()).combat.order[1].skip).toBe(true);
+  await expect.poll(async () => (await stored()).combat?.order?.[1]?.skip).toBe(true);
   await page.getByRole('button', { name: 'Actions for Brom' }).click();
   await page.getByRole('menuitem', { name: 'Remove from combat' }).click();
   await expect(rows).toHaveCount(1);
