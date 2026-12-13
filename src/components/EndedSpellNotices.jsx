@@ -7,7 +7,7 @@ import { spellEnded } from '../lib/spellState.js';
 
 const emptyEffects = [];
 
-export function EndedSpellNotices({ board, dispels = [], onRemove }) {
+export function EndedSpellNotices({ board, dispels = [], onRemove, children }) {
   const effects = board.effects ?? emptyEffects;
   const previous = useRef(effects);
   const [pending, setPending] = useState([]);
@@ -30,6 +30,7 @@ export function EndedSpellNotices({ board, dispels = [], onRemove }) {
       onMouseDown={(event) => {
         if (document.activeElement?.closest('[aria-modal="true"]')) event.preventDefault();
       }}>
+      {children}
       {visibleDispels.map(({ id, key, title }) => <EndedToast key={`dispel-${id}`} title={title} action="Remove"
         onRemove={key.startsWith('effect:') ? () => onRemove([key.slice(7)]) : undefined}
         onDismiss={() => setDismissedDispels((items) => new Set([...items, id]))} />)}
@@ -41,9 +42,13 @@ export function EndedSpellNotices({ board, dispels = [], onRemove }) {
   );
 }
 
-function EndedToast({ title, action, onDismiss, onRemove }) {
-  return <div className="spell-notice-card">
-    <span className="update-icon" aria-hidden="true"><Timer size={18} /></span>
+function EndedToast(props) {
+  return <div className="spell-notice-card"><NoticeContent {...props} icon={Timer} /></div>;
+}
+
+export function NoticeContent({ title, action, onDismiss, onRemove, icon: Icon }) {
+  return <>
+    <span className="update-icon" aria-hidden="true"><Icon size={18} /></span>
     <div className="update-content">
       <strong className="update-title">{title}</strong>
       {onRemove && <div className="update-actions">
@@ -52,5 +57,5 @@ function EndedToast({ title, action, onDismiss, onRemove }) {
     </div>
     {onDismiss && <button type="button" className="btn btn-icon btn-sm update-close" aria-label={`Dismiss ${title} notification`}
       title="Dismiss" onClick={onDismiss}><X size={16} /></button>}
-  </div>;
+  </>;
 }

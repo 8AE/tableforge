@@ -61,13 +61,14 @@ export function normalizeHp(hp) {
 }
 
 export function normalizeTokenCombat(token) {
-  const { hp, conditions, exhaustion, side, dead, showStatusOnTv, ...result } = token;
+  const { hp, conditions, exhaustion, side, dead, autoDead, showStatusOnTv, ...result } = token;
   const tracked = normalizeHp(hp);
   if (tracked) result.hp = tracked;
   if (Array.isArray(conditions)) result.conditions = CONDITION_IDS.filter((id) => conditions.includes(id));
   if (Number.isFinite(exhaustion)) result.exhaustion = boundedInt(exhaustion, MAX_EXHAUSTION);
   if (side === 'party' || side === 'foe') result.side = side;
   if (typeof dead === 'boolean') result.dead = dead;
+  if (dead === true && autoDead === true && tracked?.cur === 0) result.autoDead = true;
   if (typeof showStatusOnTv === 'boolean') result.showStatusOnTv = showStatusOnTv;
   return result;
 }

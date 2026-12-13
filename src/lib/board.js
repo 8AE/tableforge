@@ -1,4 +1,4 @@
-import { normalizeCombat, normalizeTokenCombat } from './combatState.js';
+import { normalizeCombat, normalizeHp, normalizeTokenCombat } from './combatState.js';
 import { normalizeSpellInspectorFields, normalizeSpellRound } from './spellState.js';
 
 export const STORAGE_KEY = 'tableforge-board-state';
@@ -175,6 +175,7 @@ export function normalizeLibraryToken(input) {
     visionEnabled: token.visionEnabled ?? true,
     vehicle,
     meta: normalizeTokenMeta(token.meta),
+    ...(token.hp && { hp: normalizeHp(token.hp) }),
   };
 }
 

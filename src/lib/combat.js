@@ -1,5 +1,5 @@
 import { spellEnded } from './spellState.js';
-import { normalizeCombat, normalizeHp, skipsTurn, tokenSide } from './combatState.js';
+import { CONDITION_IDS, normalizeCombat, normalizeHp, skipsTurn, tokenSide } from './combatState.js';
 import { advanceSpellRound, previousSpellRound } from './spellInspector.js';
 import { spellById } from './spellLibrary.js';
 
@@ -44,6 +44,53 @@ export function parseHpValue(value) {
     value = Number(match[1]);
   }
   return Number.isSafeInteger(value) && value > 0 ? value : null;
+}
+
+export function withBestiaryHp(token) {
+  const max = parseHpValue(token.meta?.hp);
+  return token.hp || !max ? token : { ...token, hp: { cur: max, max, temp: 0 } };
+}
+
+export function parseHpAdjust(text) {
+  const match = text.trim().match(/^([-+=]?)\s*(\d+)$/);
+  if (!match || !Number.isSafeInteger(Number(match[2]))) return null;
+  return { kind: match[1] === '-' ? 'damage' : match[1] === '+' ? 'heal' : 'set', amount: Number(match[2]) };
+}
+
+// Keep manual deaths sticky. Only a death caused by HP loss clears on recovery.
+export function adjustHp(token, { kind, amount }) {
+  if (!token.hp && kind !== 'max') return { patch: {}, damage: 0 };
+  let hp;
+  const before = token.hp?.cur ?? 0;
+  switch (kind) {
+    case 'max': hp = normalizeHp({ ...token.hp, max: amount }); break;
+    case 'temp': hp = setTempHp(token, amount).hp; break;
+    case 'damage': hp = applyDamage(token, amount).hp; break;
+    case 'heal': hp = applyHealing(token, amount).hp; break;
+    case 'set': hp = normalizeHp({ ...token.hp, cur: amount }); break;
+    default: return { patch: {}, damage: 0 };
+  }
+  const damage = kind === 'damage' ? amount : kind === 'set' ? Math.max(0, before - hp.cur) : 0;
+  const patch = { hp };
+  if (before > 0 && hp?.cur === 0 && tokenSide(token) === 'foe' && !token.dead) {
+    Object.assign(patch, { dead: true, autoDead: true });
+  } else if (token.autoDead && hp?.cur !== 0) {
+    Object.assign(patch, { dead: false, autoDead: false });
+  }
+  return { patch, damage };
+}
+
+export function toggleCondition(token, id) {
+  const conditions = token.conditions || [];
+  if (id === 'invisible') return { invisible: !token.invisible };
+  const active = new Set(conditions);
+  if (active.has(id)) active.delete(id);
+  else active.add(id);
+  return { conditions: CONDITION_IDS.filter((key) => active.has(key)) };
+}
+
+export function canRollFoe(entry, token) {
+  return entry.initiative == null && tokenSide(token) === 'foe' && !skipsTurn(entry, token);
 }
 
 export function concentratingSpells(board, tokenId) {
@@ -113,8 +160,8 @@ export function removeCombatant(board, tokenId) {
 }
 
 function eligibleEntries(board, combat) {
-  const tokens = new Map(board.tokens.map((token) => [token.id, token]));
-  return combat.order.map((entry) => !skipsTurn(entry, tokens.get(entry.tokenId)));
+  const tokens = new Map((board.tokens || []).map((token) => [token.id, token]));
+  return combat.order.map((entry) => tokens.has(entry.tokenId) && !skipsTurn(entry, tokens.get(entry.tokenId)));
 }
 
 export function turnAvailability(board) {

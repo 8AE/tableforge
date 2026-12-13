@@ -1,4 +1,5 @@
-import { addCombatants, endCombat, nextTurn, previousTurn, startCombat, turnAvailability } from '../lib/combat.js';
+import { ConcentrationChecks, TokenCombatFields } from './TokenCombatFields.jsx';
+import { addCombatants, concentrationDc, withBestiaryHp, endCombat, nextTurn, previousTurn, startCombat, turnAvailability } from '../lib/combat.js';
 import { useSpellMotion } from '../hooks/useSpellMotion.js';
 import { CombatTracker } from './CombatTracker.jsx';
 import { useFileDrop } from '../lib/useFileDrop';
@@ -537,7 +538,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
       return;
     }
     const token = {
-      ...normalizeLibraryToken(libraryToken),
+      ...withBestiaryHp(normalizeLibraryToken(libraryToken)),
       id: uid('token'),
       x: cell?.x ?? 0,
       y: cell?.y ?? 0,
@@ -730,18 +731,35 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
     updateLighting({ walls: [] });
   };
 
-  const patchEffect = (id, buildPatch) => {
+  const patchEffects = (ids, buildPatch) => {
     setState((current) => {
       const active = getBoard(current, current.activeBoardId);
-      const effect = active.effects?.find((item) => item.id === id);
-      if (!effect || !spellById(effect.spellId)) return current;
-      const next = { ...effect, ...buildPatch(effect, active) };
-      if (next.endedRound === undefined) delete next.endedRound;
-      if (JSON.stringify(effect) === JSON.stringify(next)) return current;
-      return updateActiveBoard(current, (item) => ({
-        ...item, effects: item.effects.map((existing) => existing.id === id ? next : existing),
-      }));
+      let changed = false;
+      const effects = (active.effects || []).map((effect) => {
+        if (!ids.includes(effect.id) || !spellById(effect.spellId)) return effect;
+        const next = { ...effect, ...buildPatch(effect, active) };
+        if (next.endedRound === undefined) delete next.endedRound;
+        if (JSON.stringify(effect) === JSON.stringify(next)) return effect;
+        changed = true;
+        return next;
+      });
+      return changed ? updateActiveBoard(current, (item) => ({ ...item, effects })) : current;
     });
+  };
+  const patchEffect = (id, buildPatch) => patchEffects([id], buildPatch);
+  const [checks, setChecks] = useState([]);
+  const checkId = useRef(0);
+  useEffect(() => { setChecks([]); }, [openProjectId, board.id]);
+  const dismissCheck = (tokenId) => setChecks((items) => items.filter((item) => item.tokenId !== tokenId));
+  const endConcentration = (ids) => {
+    patchEffects(ids, (effect, active) => editSpellEffect(effect, active, 'roundsLeft', 0));
+    setChecks((items) => items.map((item) => ({
+      ...item, ids: item.ids.filter((id) => !ids.includes(id)),
+    })).filter((item) => item.ids.length));
+  };
+  const checkConcentration = (damage, spells) => {
+    const check = { id: ++checkId.current, tokenId: selectedToken.id, ids: spells.map(({ id }) => id), dc: concentrationDc(damage) };
+    setChecks((items) => [...items.filter((item) => item.tokenId !== check.tokenId), check]);
   };
   const editEffect = (id, field, value) => patchEffect(id, (effect, active) => editSpellEffect(effect, active, field, value));
   const rotateEffect = (id, backwards) => patchEffect(id, (effect, active) => rotatePlacedEffect(effect, active, backwards));
@@ -1021,6 +1039,11 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
     }
   }, [selectedToken?.id, vehicleImageAdjustTokenId]);
 
+  const previousTab = useRef('journal');
+  const hpShortcut = useRef(null);
+  useLayoutEffect(() => {
+    if (activeSidebarTab !== 'combat') previousTab.current = activeSidebarTab;
+  }, [activeSidebarTab]);
   const keyboardHandler = useRef(null);
   useLayoutEffect(() => {
     keyboardHandler.current = (event) => {
@@ -1055,11 +1078,19 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
       if (isSettingsOpen) return;
       if (!isSpellShortcutTarget(event.target)) return;
       if (isShortcutsOpen || isCreateTokenOpen || libraryMode || mapImportKind || isFiveEToolsMapImportOpen || boardDeleteTarget || event.target?.closest?.('[role=dialog], dialog, [role=menu]')) return;
-      if (!mod && !event.altKey && ['c', 'n'].includes(event.key.toLowerCase())) {
+      if (!mod && !event.altKey && ['a', 'c', 'n'].includes(event.key.toLowerCase())) {
         if (event.repeat || document.querySelector('dialog[open], [role="dialog"]')) return;
-        if (event.key.toLowerCase() === 'c') {
+        if (event.shiftKey && event.key.toLowerCase() !== 'n') return;
+        if (event.key.toLowerCase() === 'a') {
+          if (!selectedToken) return;
           event.preventDefault();
-          setActiveSidebarTab(activeSidebarTab === 'combat' && !isInspectorHidden ? 'journal' : 'combat');
+          if (placement) activateTool('select');
+          setActiveSidebarTab('journal');
+          if (isInspectorHidden) toggleInspector();
+          requestAnimationFrame(() => hpShortcut.current?.focus());
+        } else if (event.key.toLowerCase() === 'c') {
+          event.preventDefault();
+          setActiveSidebarTab(activeSidebarTab === 'combat' && !isInspectorHidden ? previousTab.current : 'combat');
           if (isInspectorHidden) toggleInspector();
         } else if (active && (event.shiftKey ? roundControls.canGoBack : roundControls.canAdvance)) {
           event.preventDefault();
@@ -1246,7 +1277,9 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
           <BoardCanvas
             spellNotices={<EndedSpellNotices key={JSON.stringify([openProjectId, board.id])} board={board}
               dispels={spellDispelNotices.filter((notice) => notice.projectId === openProjectId && notice.boardId === board.id)}
-              onRemove={removeEndedEffects} />}
+              onRemove={removeEndedEffects}>
+              <ConcentrationChecks board={board} checks={checks} onDismiss={dismissCheck} onEnd={endConcentration} />
+            </EndedSpellNotices>}
             onPickToken={picking ? (id) => {
               if (!order.some(({ tokenId }) => tokenId === id)) updateBoard((current) => addCombatants(current, [id]));
             } : null}
@@ -1325,6 +1358,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
             onLiveMeasurement={updateLiveMeasurement}
             onSelectMultiple={selectMultiple}
             onToggleDoor={toggleDoor}
+            onSetDead={(id, dead) => updateToken(id, { dead, autoDead: false })}
             onDeleteSelection={deleteSelection}
             onDuplicateSelection={duplicateSelection}
             onChangeSelectionLayer={changeSelectionLayer}
@@ -1706,6 +1740,8 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
                       </span>
                     </label>
                   </div>
+                  <TokenCombatFields key={selectedToken.id} board={board} token={selectedToken} shortcutRef={hpShortcut}
+                    onUpdate={(patch) => updateToken(selectedToken.id, patch)} onDamage={checkConcentration} onEnd={endConcentration} />
                   <TokenLightingFields board={board} token={selectedToken} onUpdate={(patch) => updateToken(selectedToken.id, patch)} />
                   {selectedToken.tokenKind === 'hex50' && <p className="empty-note">50 ft hex token · occupies one hex cell</p>}
                   {selectedToken.tokenKind === 'vehicle' && (
