@@ -9,8 +9,12 @@
   background: var(--ov-tv-black);
 }
 
-/* Settings > Player view > TV text size scales the board title and the name pills. */
-.app-player .player-screen { --tv-text: 1; }
+/* TV text size scales the HUD, turn strip and token marks. */
+.app-player .player-screen {
+  --tv-text: 1;
+  --tv-u: calc(1px * var(--tv-text));
+  --tv-chip-bg: color-mix(in srgb, var(--ov-tv-black) 86%, transparent);
+}
 .app-player .player-screen[data-tv-text="small"] { --tv-text: 0.85; }
 .app-player .player-screen[data-tv-text="large"] { --tv-text: 1.35; }
 
@@ -223,17 +227,165 @@ body.dark .app-player .player-screen { --ov-tv-black: var(--onprimary); }
 
 .board-player .map-token .token-label {
   position: absolute;
-  top: calc(100% + 4px);
+  top: calc(100% + 12 * var(--ov-mark-u));
   left: 50%;
-  max-width: calc(180px * var(--tv-text) / var(--zoom, 1));
-  padding: calc(3px * var(--tv-text) / var(--zoom, 1)) calc(9px * var(--tv-text) / var(--zoom, 1));
-  border: calc(1px / var(--zoom, 1)) solid var(--ov-token-label-edge);
+  max-width: calc(180 * var(--ov-mark-u));
+  height: calc(28 * var(--ov-mark-u));
+  padding: 0 calc(12 * var(--ov-mark-u));
+  border: var(--ov-mark-u) solid var(--tv-chip-edge);
   border-radius: var(--r-pill);
-  background: var(--ov-token-label-bg);
-  color: var(--ov-token-label);
-  font-size: calc(13px * var(--tv-text) / var(--zoom, 1));
-  font-weight: 600;
-  line-height: 1.3;
+  background: var(--tv-chip-bg);
+  color: var(--tv-chip-ink);
+  font: 600 calc(15 * var(--ov-mark-u))/calc(26 * var(--ov-mark-u)) var(--font);
   transform: translateX(-50%);
   pointer-events: none;
 }
+
+.tv-turns, .tv-turn, .tv-round {
+  display: flex;
+  align-items: center;
+  gap: calc(8 * var(--tv-u));
+  border-radius: var(--r-pill);
+}
+.tv-turns {
+  position: absolute;
+  z-index: 40;
+  top: calc(24 * var(--tv-u));
+  left: 50%;
+  transform: translateX(-50%);
+  height: calc(56 * var(--tv-u));
+  padding: 0 calc(8 * var(--tv-u)) 0 calc(18 * var(--tv-u));
+  border: 1px solid var(--tv-chip-edge);
+  background: var(--tv-chip-bg);
+  color: var(--tv-chip-ink);
+  box-shadow: var(--shadow-lg);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.tv-round {
+  padding-right: calc(12 * var(--tv-u));
+  border-right: 1px solid var(--tv-chip-edge);
+  border-radius: 0;
+  font: 600 calc(16 * var(--tv-u))/1 var(--font);
+}
+.tv-round svg { width: 1em; height: 1em; }
+.tv-turn { position: relative; isolation: isolate; }
+.tv-turn .tok {
+  width: calc(40 * var(--tv-u));
+  height: calc(40 * var(--tv-u));
+  font-size: calc(13 * var(--tv-u));
+  box-shadow: var(--ov-portrait-shadow);
+  --ov-portrait-shadow: 0 0 0 calc(1.5 * var(--tv-u)) var(--tv-chip-ink), 0 0 0 calc(3 * var(--tv-u)) var(--tv-turn-ink);
+}
+.tv-turn.dead, .tv-turn.downed { opacity: .55; }
+.tv-turn[aria-current] {
+  height: calc(48 * var(--tv-u));
+  padding: 0 calc(16 * var(--tv-u)) 0 calc(4 * var(--tv-u));
+  color: var(--tv-turn-ink);
+}
+.tv-turn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--tv-turn-bg);
+  opacity: 0;
+}
+.tv-turn[aria-current]::before { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  [data-motion="full"] .tv-turn::before { transition: opacity var(--dur-turn) var(--ease-out); }
+}
+.tv-turn-name {
+  font: 600 calc(15 * var(--tv-u))/1.2 var(--font);
+  max-width: calc(120 * var(--tv-u));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: auto;
+}
+.tv-more {
+  display: grid;
+  place-items: center;
+  min-width: calc(40 * var(--tv-u));
+  height: calc(40 * var(--tv-u));
+  padding: 0 calc(8 * var(--tv-u));
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--tv-chip-ink) 12%, transparent);
+  font: 600 calc(14 * var(--tv-u))/1 var(--font);
+}
+
+/* Keep chips in screen pixels while the board zooms. */
+.board-player { --ov-mark-u: calc(var(--tv-u) / var(--zoom, 1)); }
+.tv-marks {
+  --ov-health-width: 0;
+  --ov-turn-width: 0;
+  --ov-outer: calc(7 + var(--ov-health-width));
+  --ov-health: transparent;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.tv-marks.bloodied { --ov-health: var(--tv-hs-bloodied); }
+.tv-marks.downed { --ov-health: var(--tv-hs-downed); background: color-mix(in srgb, var(--black) 45%, transparent); }
+.tv-marks.dead { --ov-health: var(--tv-hs-dead); background: color-mix(in srgb, var(--black) 60%, transparent); }
+.tv-marks:is(.bloodied, .downed, .dead) { --ov-health-width: 3; }
+.tv-marks.active { --ov-turn-width: 1; }
+.tv-marks:is(.bloodied, .downed, .dead, .active) {
+  box-shadow: var(--ov-mark-shadow);
+  --ov-mark-shadow:
+    0 0 0 calc(3 * var(--ov-mark-u)) var(--tv-chip-ink),
+    0 0 0 calc(7 * var(--ov-mark-u)) var(--tv-turn-ink),
+    0 0 0 calc(var(--ov-outer) * var(--ov-mark-u)) var(--ov-health),
+    0 0 0 calc((var(--ov-outer) + 4 * var(--ov-turn-width)) * var(--ov-mark-u)) var(--tv-chip-ink),
+    0 0 0 calc((var(--ov-outer) + 7 * var(--ov-turn-width)) * var(--ov-mark-u)) var(--tv-turn-ink);
+}
+.tv-health, .tv-concentration, .tv-conditions > span {
+  display: grid;
+  place-items: center;
+  border: var(--ov-mark-u) solid var(--tv-chip-edge);
+  border-radius: 50%;
+  background: var(--tv-chip-bg);
+  color: var(--tv-chip-ink);
+}
+.tv-health, .tv-concentration {
+  position: absolute;
+  top: calc(-7 * var(--ov-mark-u));
+  width: calc(32 * var(--ov-mark-u));
+  height: calc(32 * var(--ov-mark-u));
+}
+.tv-health { right: calc(-7 * var(--ov-mark-u)); color: var(--ov-health); }
+.tv-concentration { left: calc(-7 * var(--ov-mark-u)); color: var(--tv-conc); }
+.tv-marks svg { width: calc(18 * var(--ov-mark-u)); height: calc(18 * var(--ov-mark-u)); }
+.tv-conditions {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 20 * var(--ov-mark-u));
+  transform: translateX(-50%);
+  display: flex;
+  gap: calc(4 * var(--ov-mark-u));
+}
+.tv-conditions > span {
+  width: calc(30 * var(--ov-mark-u));
+  height: calc(30 * var(--ov-mark-u));
+  font: 700 calc(13 * var(--ov-mark-u))/1 var(--font);
+}
+.board-player .vehicle-token:has(.tv-marks) { overflow: visible; }
+
+/* Clip the hex artwork, leaving the name and combat chips outside its bounds. */
+.board-player .map-token.hex50-token {
+  --ov-hex-clip: polygon(50% 0%, 93% 25%, 93% 75%, 50% 100%, 7% 75%, 7% 25%);
+  clip-path: none;
+  box-shadow: none;
+}
+.board-player .hex50-token > img { clip-path: var(--ov-hex-clip); }
+.board-player .hex50-token:not(.token-image)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  clip-path: var(--ov-hex-clip);
+  background: var(--ov-hex-fill);
+}
+.board-player .hex50-token .token-initials { position: relative; }
+.board-player .hex50-token .tv-marks { border-radius: 50%; }

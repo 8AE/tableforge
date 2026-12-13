@@ -26,18 +26,21 @@ const conditions = [...CONDITION_IDS, 'invisible'].sort();
 
 function HpNumber({ label, value, onCommit, inputRef, disabled }) {
   const [draft, setDraft] = useState(null);
+  const amount = Number(draft);
+  const invalid = draft !== null && draft !== '' && (!Number.isSafeInteger(amount) || amount < 0);
   return <label>{label}
-    <input ref={inputRef} type="number" min="0" className="field num" placeholder="-" disabled={disabled}
+    <input ref={inputRef} type="number" min="0" aria-label={label} aria-invalid={invalid} className="field num" placeholder="-" disabled={disabled}
       value={draft ?? value ?? ''} onChange={(event) => setDraft(event.target.value)}
-      onBlur={(event) => {
-        const amount = Number(draft);
-        if (draft !== null && (draft || label === 'Max') && event.target.validity.valid && Number.isSafeInteger(amount) && amount !== value) onCommit(amount);
+      onBlur={() => {
+        if (invalid) return;
+        if (draft && amount !== value) onCommit(amount);
         setDraft(null);
       }}
       onKeyDown={(event) => {
         if (event.key === 'Enter') event.currentTarget.blur();
         if (event.key === 'Escape') { event.preventDefault(); setDraft(null); }
       }} />
+    {invalid && <span className="hp-error">Use 0 or a positive whole number.</span>}
   </label>;
 }
 
@@ -55,7 +58,7 @@ export function TokenCombatFields({ token, board, onUpdate, onDamage, onEnd, sho
   return <div className="token-combat">
     <div className="token-combat-row">
       <strong>Hit points</strong>
-      {hp && <span className="combat-health" style={{ '--health': `var(--hs-${health})`, '--health-soft': `var(--hs-${health}-soft)` }}>
+      {health !== 'none' && <span className="combat-health" style={{ '--health': `var(--hs-${health})`, '--health-soft': `var(--hs-${health}-soft)` }}>
         {health[0].toUpperCase() + health.slice(1)}
       </span>}
     </div>

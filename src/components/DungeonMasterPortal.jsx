@@ -1,5 +1,5 @@
 import { ConcentrationChecks, TokenCombatFields } from './TokenCombatFields.jsx';
-import { addCombatants, concentrationDc, withBestiaryHp, endCombat, nextTurn, previousTurn, startCombat, turnAvailability } from '../lib/combat.js';
+import { addCombatants, concentrationDc, manualDeath, withBestiaryHp, endCombat, nextTurn, previousTurn, startCombat, turnAvailability } from '../lib/combat.js';
 import { useSpellMotion } from '../hooks/useSpellMotion.js';
 import { CombatTracker } from './CombatTracker.jsx';
 import { useFileDrop } from '../lib/useFileDrop';
@@ -1358,7 +1358,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
             onLiveMeasurement={updateLiveMeasurement}
             onSelectMultiple={selectMultiple}
             onToggleDoor={toggleDoor}
-            onSetDead={(id, dead) => updateToken(id, { dead, autoDead: false })}
+            onSetDead={(token, dead) => updateToken(token.id, manualDeath(token, dead))}
             onDeleteSelection={deleteSelection}
             onDuplicateSelection={duplicateSelection}
             onChangeSelectionLayer={changeSelectionLayer}

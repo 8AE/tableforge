@@ -48,13 +48,19 @@ function EffectToggle({ label, hint, checked, onChange }) {
   </label>;
 }
 
+function endedByGm(effect, spell) {
+  return spell && spell.duration.kind !== 'instant' && spellDuration(spell) === undefined
+    && effect.roundsLeft === 0 && effect.concentration === false;
+}
+
 function EffectRow({ effect, selected, onSelect, onEdit }) {
   const spell = spellById(effect.spellId);
   const name = spell?.name ?? effect.spellId;
   const family = spell ? spellFamily(effect, spell) : 'force';
   const visible = spell ? spellVisible(effect, spell) : Boolean(effect.visibleToPlayers);
   const rounds = roundsRemaining(effect, spell);
-  const chip = rounds === undefined ? (effect.pinned && 'Pinned') : spellEnded(effect, spell) ? 'Ended' : `${rounds} ${rounds === 1 ? 'round' : 'rounds'}`;
+  const chip = spellEnded(effect, spell) || endedByGm(effect, spell) ? 'Ended'
+    : rounds === undefined ? (effect.pinned && 'Pinned') : `${rounds} ${rounds === 1 ? 'round' : 'rounds'}`;
   return <li className={selected ? 'selected' : undefined}>
     <button type="button" className="spell-inspector-row" aria-current={selected || undefined}
       style={familyColors(family)} onClick={() => onSelect(effect.id)}>
@@ -93,7 +99,9 @@ export function SpellEffectInspector({ board, projectId, effect, onEdit, onChang
     <div className="inspector-section-body spell-inspector-fields" key={`fields-${effect.id}`}>
       <header className="spell-placement-heading" style={familyColors(family)}>
         <span className="spell-placement-icon"><FamilyIcon size={22} className="spell-family-icon" aria-hidden="true" /></span>
-        <div><h2>{spell.name}</h2><small>Placed effect · {familyLabel(family)} · {spell.level ? `Level ${spell.level}` : 'Cantrip'}</small></div>
+        <div><h2>{spell.name}</h2><small>Placed effect · {familyLabel(family)} · {spell.level ? `Level ${spell.level}` : 'Cantrip'}</small>
+          {endedByGm(effect, spell) && <span className="spell-inspector-chip">Ended</span>}
+        </div>
         <button type="button" className="btn btn-icon btn-sm" aria-label="Duplicate effect" title="Duplicate (Ctrl+D)" onClick={onDuplicate}><Copy size={16} /></button>
       </header>
       <label>Spell

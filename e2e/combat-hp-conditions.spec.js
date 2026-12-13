@@ -146,3 +146,67 @@ test('library import starts with parsed bestiary HP', async ({ page, request }) 
   await expect.poll(async () => (await stored(request, project))?.tokens?.find((item) => item?.label === 'Ogre')?.hp)
     .toEqual({ cur: 45, max: 45, temp: 0 });
 });
+
+test('HP fields reject negatives and an empty Max keeps tracking', async ({ page, request }) => {
+  const project = await seed(request, 'HP validation', (board) => {
+    board.tokens = [token('Kara', 4, 5, { hp: { cur: 9, max: 20, temp: 3 } })];
+  });
+  await openGm(page, project);
+  await select(page);
+  for (const name of ['Current', 'Max', 'Temp']) {
+    const input = field(page, name);
+    await input.fill('-1');
+    await input.press('Enter');
+    await expect(input).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.locator('.hp-grid .hp-error')).toBeVisible();
+    await input.fill('');
+    await input.blur();
+    await expect(input).toHaveAttribute('aria-invalid', 'false');
+  }
+  const max = field(page, 'Max');
+  await max.fill('');
+  await max.press('Enter');
+  await expect(max).toHaveValue('20');
+  await expect(field(page, 'Current')).toHaveValue('9');
+  await expect(field(page, 'Temp')).toHaveValue('3');
+});
+
+test('the GM can revive a fallen foe or keep it dead after healing', async ({ page, request }) => {
+  const project = await seed(request, 'Revival', (board) => {
+    board.tokens = [token('Kara', 4, 5, { side: 'foe' })];
+    board.combat = { order: [{ tokenId: 'Kara' }] };
+  });
+  await openGm(page, project);
+  const mark = async (name) => {
+    await page.locator('[data-drag-item="token:Kara"]').click({ button: 'right' });
+    await page.getByRole('menuitem', { name, exact: true }).click();
+  };
+  await mark('Mark dead');
+  await page.keyboard.press('c');
+  await expect(page.locator('.combat-row .combat-health')).toHaveText('Dead');
+  await mark('Mark alive');
+  await select(page);
+  await page.keyboard.press('a');
+  await field(page, 'Max').fill('10');
+  await field(page, 'Max').press('Enter');
+  await adjust(page, '=0');
+  await mark('Mark alive');
+  await expect(field(page, 'Current')).toHaveValue('1');
+  await adjust(page, '=0');
+  await mark('Mark dead');
+  await adjust(page, '+2');
+  await expect(page.locator('.token-combat .combat-health')).toHaveText('Dead');
+});
+
+test('ending Hallow concentration leaves an Ended chip in the effect inspector', async ({ page, request }) => {
+  const project = await seed(request, 'Untimed spell', (board) => {
+    board.tokens = [token('Kara', 4, 5)];
+    board.effects = [{ id: 'holy', spellId: 'hallow', x: 11, y: 8, concentration: true, casterId: 'Kara' }];
+  });
+  await openGm(page, project);
+  await select(page);
+  await page.getByRole('button', { name: 'End concentration' }).click();
+  const box = await page.locator('.board-gm > .drawing-layer').boundingBox();
+  await page.mouse.click(box.x + 11 * box.width / 20, box.y + 8 * box.height / 14);
+  await expect(page.locator('.spell-placement-heading .spell-inspector-chip')).toHaveText('Ended');
+});

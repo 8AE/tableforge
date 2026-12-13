@@ -150,3 +150,18 @@ test('Combat returns to Assets and rolls only unscored eligible foes', async ({ 
   await page.keyboard.press('c');
   await expect(assets).toHaveAttribute('aria-selected', 'true');
 });
+
+test('a busy combat row keeps the health word and overflow count in view', async ({ page, request }) => {
+  const project = await seed(request, 'Crowded combat row', (board) => {
+    board.tokens = [token('Kara', 4, 5, { hp: { cur: 0, max: 20 }, conditions: ['prone', 'stunned', 'unconscious'] })];
+    board.effects = [{ id: 'cloud', spellId: 'fog-cloud', x: 14, y: 8, concentration: true, casterId: 'Kara' }];
+    board.combat = { order: [{ tokenId: 'Kara' }] };
+  });
+  await openGm(page, project);
+  await page.keyboard.press('c');
+  const status = page.locator('.combat-row .combat-status');
+  await expect(status.locator('.combat-health')).toHaveText('Downed');
+  await expect(status.locator('.combat-concentration')).toBeVisible();
+  await expect(status.locator('.combat-more')).toBeVisible();
+  expect(await status.evaluate((node) => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
+});

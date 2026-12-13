@@ -9,11 +9,20 @@ export const HEALTH_STATES = Object.freeze(['none', 'healthy', 'bloodied', 'down
 export const showStatusOnTv = (token) => token.showStatusOnTv !== false;
 
 export function healthState(token) {
+  if (token.dead === true) return 'dead';
   const hp = normalizeHp(token.hp);
   if (!hp) return 'none';
-  if (token.dead === true) return 'dead';
   if (hp.cur === 0) return tokenSide(token) === 'foe' ? 'dead' : 'downed';
   return hp.cur * 2 <= hp.max ? 'bloodied' : 'healthy';
+}
+
+// A foe at zero would still be dead and skip turns after clearing the flag.
+export function manualDeath(token, dead) {
+  const patch = { dead, autoDead: false };
+  if (!dead && tokenSide(token) === 'foe' && token.hp?.cur === 0) {
+    patch.hp = { ...token.hp, cur: 1 };
+  }
+  return patch;
 }
 
 function editHp(token, amount, update) {
@@ -93,13 +102,15 @@ export function canRollFoe(entry, token) {
   return entry.initiative == null && tokenSide(token) === 'foe' && !skipsTurn(entry, token);
 }
 
+export function activeConcentration(effect) {
+  if (!effect?.casterId || effect.concentration !== true) return false;
+  const spell = spellById(effect.spellId);
+  return Boolean(spell && spell.duration.kind !== 'instant' && !spellEnded(effect, spell));
+}
+
 export function concentratingSpells(board, tokenId) {
   if (!tokenId) return [];
-  return (board.effects || []).filter((effect) => {
-    if (effect?.casterId !== tokenId || effect.concentration !== true) return false;
-    const spell = spellById(effect.spellId);
-    return spell && spell.duration.kind !== 'instant' && !spellEnded(effect, spell);
-  });
+  return (board.effects || []).filter((effect) => effect?.casterId === tokenId && activeConcentration(effect));
 }
 
 export const isConcentrating = (board, tokenId) => concentratingSpells(board, tokenId).length > 0;
