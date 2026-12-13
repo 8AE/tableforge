@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test, { after, before } from 'node:test';
-import { strToU8, zipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { makeProject } from '../src/lib/board.js';
 
 let dataDir, child, url;
@@ -127,4 +127,41 @@ test('GET omits malformed boards from old project files', async () => {
     state: { ...project.state, boards: [null, ...project.state.boards] },
   }));
   assert.deepEqual((await getProject(project.id)).state.boards, project.state.boards);
+});
+
+test('combat survives PUT, GET and ZIP transfer with invalid fields removed', async () => {
+  const project = makeProject('Combat');
+  assert.equal((await sendProject(project)).status, 201);
+  const [board] = project.state.boards;
+  board.round = 7;
+  board.combat = {
+    active: true, turnIndex: 1, showOnTv: false,
+    order: [{ tokenId: 'a', initiative: 12 }, { tokenId: 'deleted' }, { tokenId: 'b', initiative: 'bad' }, { tokenId: 'a' }],
+  };
+  board.tokens = [
+    { id: 'a', hp: { cur: 15, max: 10, temp: 3 }, conditions: ['prone', 'invisible', 'prone', 'poisoned'],
+      exhaustion: 8, side: 'party', dead: false, showStatusOnTv: false, invisible: true },
+    { id: 'b', hp: { max: -2 }, side: 'invalid', dead: 'false', showStatusOnTv: 1 },
+  ];
+  function checkCombat(saved) {
+    assert.equal(saved.round, 7);
+    assert.deepEqual(saved.combat, {
+      active: true, turn: 1, showOnTv: false,
+      order: [{ tokenId: 'a', initiative: 12 }, { tokenId: 'b', initiative: null }],
+    });
+    assert.deepEqual(saved.tokens, [
+      { ...board.tokens[0], hp: { cur: 10, max: 10, temp: 3 }, conditions: ['poisoned', 'prone'], exhaustion: 6 },
+      { id: 'b' },
+    ]);
+  }
+  assert.equal((await sendProject(project, 'PUT')).status, 200);
+  checkCombat((await getProject(project.id)).state.boards[0]);
+  const response = await fetch(`${url}/${project.id}/export`);
+  assert.equal(response.status, 200);
+  const files = unzipSync(new Uint8Array(await response.arrayBuffer()));
+  checkCombat(JSON.parse(strFromU8(files['project.json'])).state.boards[0]);
+
+  const incoming = { ...project, id: makeProject().id };
+  assert.equal((await importProject(incoming)).status, 201);
+  checkCombat((await getProject(incoming.id)).state.boards[0]);
 });
