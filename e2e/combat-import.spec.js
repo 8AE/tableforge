@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
-import { normalizeBoard } from '../src/lib/board.js';
+import { CHANNEL_KEY, normalizeBoard } from '../src/lib/board.js';
 import { openGm, seed, token } from './spellHelpers.js';
 
 const fixture = (name) => fileURLToPath(new URL('../test/fixtures/initiative/' + name, import.meta.url));
@@ -58,14 +58,62 @@ test('upload a DM Screen, keep a private turn off the TV, place it and undo both
   await expect(mage).toContainText('3721/9353');
   await expect(mage.getByLabel('stunned')).toBeVisible();
 
+  const privateId = board.combat.combatants[0].id;
+  const assertPrivate = (text) => {
+    expect(text).not.toMatch(/PrivateMage|\b3721\b|\b9353\b/i);
+    expect(text).not.toContain(privateId);
+  };
+  const gm = await request.get('/api/projects');
+  const payload = await gm.json();
+  const project = payload.projects.find(({ id }) => id === payload.openProjectId);
+  expect(project.state.boards[0].combat.combatants[0]).toMatchObject({
+    id: privateId, name: 'PrivateMage', hp: { cur: 3721, max: 9353 },
+  });
+  const direct = await request.get('/api/projects', {
+    headers: { 'X-Tableforge-Player-Id': 'a'.repeat(32), 'If-None-Match': gm.headers().etag },
+  });
+  expect(direct.status()).toBe(200);
+  assertPrivate(await direct.text());
+
   const tv = await context.newPage();
+  const polls = [];
+  tv.on('response', (response) => {
+    if (new URL(response.url()).pathname === '/api/projects' && response.request().method() === 'GET') {
+      polls.push(response);
+    }
+  });
   await tv.goto('/?view=player');
-  await expect(tv.locator('.tv-round')).toHaveText('Round 4');
-  await expect(tv.locator('.tv-turn')).toHaveCount(1);
-  await expect(tv.locator('.tv-turn[aria-current]')).toHaveCount(0);
-  const html = await tv.locator('body').evaluate((body) => body.outerHTML);
-  expect(html).not.toMatch(/PrivateMage|SecretOgre|SecretScout|\b3721\b|\b9353\b|stunned/i);
-  expect(html).not.toContain(board.combat.combatants[0].id);
+  const checkTv = async (round) => {
+    await expect(tv.locator('.tv-round')).toHaveText(`Round ${round}`);
+    await expect(tv.locator('.tv-turn')).toHaveCount(1);
+    await expect(tv.locator('.tv-turn[aria-current]')).toHaveCount(0);
+    const html = await tv.locator('body').evaluate((body) => body.outerHTML);
+    assertPrivate(html);
+    expect(html).not.toMatch(/SecretOgre|SecretScout|stunned/i);
+  };
+  await checkTv(4);
+
+  // Simulate an older GM tab. A changed round proves the TV applied the message.
+  project.updatedAt = new Date(Date.parse(project.updatedAt) + 1).toISOString();
+  project.state.boards[0].round = 5;
+  const broadcast = (message) => page.evaluate(({ key, message }) => {
+    const channel = new BroadcastChannel(key);
+    channel.postMessage(message);
+    channel.close();
+  }, { key: CHANNEL_KEY, message });
+  await broadcast({ type: 'projects', payload });
+  await checkTv(5);
+  await broadcast({ type: 'refresh' });
+  await checkTv(4);
+  expect(polls.length).toBeGreaterThanOrEqual(2);
+  expect(polls[0].status()).toBe(200);
+  for (const poll of polls) {
+    expect(poll.request().headers()['x-tableforge-player-id']).toMatch(/^[a-f0-9]{32}$/);
+    if (poll.status() !== 304) {
+      expect(poll.status()).toBe(200);
+      assertPrivate(await poll.text());
+    }
+  }
   await tv.close();
 
   await button(page, 'Actions for PrivateMage').click();

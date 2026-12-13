@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { ZipArchive } from 'archiver';
 import multer from 'multer';
 import unzipper from 'unzipper';
+import { projectForPlayer } from './src/lib/projectSync.js';
 import { makeProject, normalizeBoard, normalizeLibraryToken } from './src/lib/board.js';
 import { makeFiveEToolsMapBoard, normalizeFiveEToolsBaseUrl } from './src/lib/fiveETools.js';
 import { ImportError } from './src/lib/importErrors.js';
@@ -668,7 +669,7 @@ async function projectFileVersion(file) {
   return stat && [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':');
 }
 
-async function projectsETag() {
+async function projectsETag(player) {
   const ids = await listProjectIds();
   const files = ids.length ? [...ids.map(projectFile), openProjectFile] : [legacyDataFile];
   // All response data comes from these files. Metadata detects atomic replacements
@@ -676,7 +677,7 @@ async function projectsETag() {
   // also advance each changed project's updatedAt for client identity reuse.
   const versions = await Promise.all(files.map(projectFileVersion));
   const signature = createHash('sha256').update(JSON.stringify([ids, versions])).digest('hex');
-  return `W/"${signature}"`;
+  return `W/"${player ? 'player-' : ''}${signature}"`;
 }
 
 const playerPresence = createPlayerPresence();
@@ -733,10 +734,12 @@ app.put('/api/settings', async (request, response) => {
 });
 
 app.get('/api/projects', async (request, response) => {
-  if (request.get('X-Tableforge-Player-Id')) {
+  const playerId = request.get('X-Tableforge-Player-Id');
+  const player = playerId !== undefined;
+  if (playerId) {
     try {
       const boardId = request.get('X-Tableforge-Player-Board');
-      reportPlayer(request.get('X-Tableforge-Player-Id'),
+      reportPlayer(playerId,
         request.get('X-Tableforge-Player-Project') || null,
         boardId ? decodeURIComponent(boardId) : null, Number(request.get('X-Tableforge-Player-Version')));
     } catch {
@@ -745,7 +748,8 @@ app.get('/api/projects', async (request, response) => {
   }
   // Capture the validator before reading the body so a racing write is checked
   // again on the next poll.
-  const etag = await projectsETag();
+  const etag = await projectsETag(player);
+  response.vary('X-Tableforge-Player-Id');
   response.set('ETag', etag);
   response.vary('X-Tableforge-GM-Presence');
   const includePresence = request.get('X-Tableforge-GM-Presence') === '1';
@@ -758,7 +762,9 @@ app.get('/api/projects', async (request, response) => {
     response.status(304).end();
     return;
   }
-  response.json(await readProjects());
+  const payload = await readProjects();
+  if (player) payload.projects = payload.projects.map(projectForPlayer);
+  response.json(payload);
 });
 
 // The client decodes a map backup and prepares an image before this request. Commit the
@@ -840,6 +846,30 @@ app.post('/api/projects', async (request, response) => {
   const savedProject = await writeProject({ ...project, assets: Array.isArray(project.assets) ? project.assets : [] });
   await writeOpenProjectId(savedProject.id);
   response.status(201).json(await readProjects(savedProject, { appendSaved: true }));
+});
+
+// A player has only a projection of the project. Apply door clicks to the
+// latest stored board so a player never writes that projection back.
+app.post('/api/projects/:id/player-door', async (request, response) => {
+  const { id } = request.params;
+  const { boardId, doorId } = request.body || {};
+  if (!isProjectId(id) || !boardId || !doorId) return response.sendStatus(400);
+  const status = await withProjectWrite(id, async () => {
+    const project = await readProject(id);
+    const state = project?.state;
+    if (!hasProjectBoards(state)) return 404;
+    const playerBoardId = state.playerBoardId || state.activeBoardId;
+    const board = state.boards.find((item) => item.id === playerBoardId) || state.boards[0];
+    if (board?.id !== boardId) return 404;
+    const doors = board.doors || board.dungeonMetadata?.doors;
+    const door = Array.isArray(doors) && doors.find((item) => item?.id === doorId);
+    if (!door) return 404;
+    if (door.isLocked || door.state === 'locked') return 409;
+    door.state = door.state === 'open' ? 'closed' : 'open';
+    await writeProjectUnqueued(project);
+    return 204;
+  });
+  response.sendStatus(status);
 });
 
 app.put('/api/projects/:id', async (request, response) => {

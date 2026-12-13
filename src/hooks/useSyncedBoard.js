@@ -19,21 +19,22 @@ export function useSyncedBoard(mode) {
   const [spellDispelNotices, setSpellDispelNotices] = useState([]);
   const dispelNoticeId = useRef(0);
   const checkedDispelState = useRef(null);
-  const playerClientIdRef = useRef(null);
+  // A duplicated tab gets its own presence identity, including on its first poll.
+  const [playerClientId] = useState(() => mode === 'player'
+    ? Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('')
+    : null);
 
   const reportPlayerBoard = useCallback((projectId, boardId) => {
-    // A duplicated tab gets its own document and its own presence identity.
-    const clientId = playerClientIdRef.current ??= Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
     // A delayed heartbeat or POST must not overwrite a newer rendered board.
     const version = Math.max(Date.now(), (playerReportRef.current?.version || 0) + 1);
-    playerReportRef.current = { clientId, projectId, boardId, version };
+    playerReportRef.current = { clientId: playerClientId, projectId, boardId, version };
     fetch('/api/players', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(playerReportRef.current),
       signal: AbortSignal.timeout(2500),
     }).catch(() => {});
-  }, []);
+  }, [playerClientId]);
   useEffect(() => {
     if (mode !== 'player') return;
     const leave = () => {
@@ -101,7 +102,7 @@ export function useSyncedBoard(mode) {
 
   const applyProjectPayload = useCallback((payload) => {
     if (!isProjectPayload(payload)) return false;
-    const nextProjects = mergeProjects(projectsRef.current, payload.projects, pendingSaveRef.current);
+    const nextProjects = mergeProjects(projectsRef.current, payload.projects, pendingSaveRef.current, mode);
     if (nextProjects !== projectsRef.current) {
       projectsRef.current = nextProjects;
       setProjects(nextProjects);
@@ -113,7 +114,7 @@ export function useSyncedBoard(mode) {
     }
     finishLoading();
     return true;
-  }, [finishLoading]);
+  }, [finishLoading, mode]);
 
   const invalidateProjectPoll = useCallback(() => {
     payloadRevisionRef.current += 1;
@@ -137,9 +138,9 @@ export function useSyncedBoard(mode) {
     const etag = pollRequestEtag(pollValidatorRef.current, pendingSaveRef.current);
     const headers = etag ? { 'If-None-Match': etag } : {};
     if (mode === 'dm') headers['X-Tableforge-GM-Presence'] = '1';
+    if (mode === 'player') headers['X-Tableforge-Player-Id'] = playerClientId;
     const report = playerReportRef.current;
     if (report) {
-      headers['X-Tableforge-Player-Id'] = report.clientId;
       headers['X-Tableforge-Player-Version'] = String(report.version);
       if (report.projectId) headers['X-Tableforge-Player-Project'] = report.projectId;
       if (report.boardId) headers['X-Tableforge-Player-Board'] = encodeURIComponent(report.boardId);
@@ -169,7 +170,7 @@ export function useSyncedBoard(mode) {
         pollProjects().catch(() => {});
       }
     }
-  }, [applyProjectPayload, mode, updateLocations]);
+  }, [applyProjectPayload, mode, playerClientId, updateLocations]);
 
   useEffect(() => {
     const channel = new BroadcastChannel(CHANNEL_KEY);
@@ -200,7 +201,8 @@ export function useSyncedBoard(mode) {
   }, [acceptProjectPayload, fetchProjects, finishLoading, invalidateProjectPoll, mode]);
 
   const commitPayload = (payload) => {
-    if (acceptProjectPayload(payload)) channelRef.current?.postMessage({ type: 'projects', payload });
+    // Other tabs fetch their own role's representation.
+    if (acceptProjectPayload(payload)) channelRef.current?.postMessage({ type: 'refresh' });
   };
 
   const saveProject = (snapshot, { onFailure, latest = false, timeoutMs = 10000 } = {}) => {
@@ -433,14 +435,20 @@ export function useSyncedBoard(mode) {
     return { ok: true };
   };
 
-  const updateProjectState = (projectId, updater) => {
-    const project = projectsRef.current.find((item) => item.id === projectId);
-    if (!project) return;
-    const nextState = migrateState(typeof updater === 'function' ? updater(project.state) : updater);
-    const updatedProject = { ...project, state: nextState, updatedAt: editedAt(project) };
-    projectsRef.current = projectsRef.current.map((item) => item.id === updatedProject.id ? updatedProject : item);
-    setProjects(projectsRef.current);
-    persistProject(updatedProject);
+  const togglePlayerDoor = async (projectId, boardId, doorId) => {
+    try {
+      const result = await fetch(`/api/projects/${encodeURIComponent(projectId)}/player-door`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ boardId, doorId }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (result.ok) channelRef.current?.postMessage({ type: 'refresh' });
+    } catch {
+      // The next poll reconciles a click if the response was lost.
+    }
+    invalidateProjectPoll();
+    fetchProjects(true).catch(() => {});
   };
 
   const importProject = async (file, options = {}) => {
@@ -596,7 +604,7 @@ export function useSyncedBoard(mode) {
     importDungeonScrawl,
     importInkarnate,
     publishProjectToPlayers,
-    updateProjectState,
+    togglePlayerDoor,
     undo,
     redo,
     canUndo: past.length > 0,

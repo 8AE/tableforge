@@ -13,7 +13,38 @@ export function pollRequestEtag(validator, pendingProjectId) {
   return validator && validator.pendingProjectId === pendingProjectId ? validator.etag : null;
 }
 
-export function mergeProjects(current, incoming, pendingProjectId) {
+function playerBoard(board) {
+  if (!board?.combat) return board;
+  const { combatants, order, turn, turnIndex, ...combat } = board.combat;
+  const entries = Array.isArray(order) ? order : [];
+  const current = entries[turn ?? turnIndex ?? 0];
+  const tokenOrder = entries.filter((entry) => entry?.tokenId && entry.combatantId == null);
+  // -1 keeps the round strip up without highlighting a replacement token.
+  return { ...board, combat: { ...combat, order: tokenOrder, turn: tokenOrder.indexOf(current) } };
+}
+
+export function projectForPlayer(project) {
+  const state = { ...project.state };
+  if (Array.isArray(state.boards)) state.boards = state.boards.map(playerBoard);
+  if (state.board) state.board = playerBoard(state.board);
+  return { ...project, state };
+}
+
+function migratePlayerState(project) {
+  const { state } = projectForPlayer(project);
+  const migrated = migrateState(state);
+  // GM migration repairs missing turns by selecting another combatant.
+  const boards = state.boards?.length ? state.boards : [state.board];
+  migrated.boards.forEach((board, index) => {
+    const source = boards[index]?.combat;
+    if (!source) return;
+    const activeId = source.order[source.turn]?.tokenId;
+    if (!activeId || board.combat.order[board.combat.turn]?.tokenId !== activeId) board.combat.turn = -1;
+  });
+  return migrated;
+}
+
+export function mergeProjects(current, incoming, pendingProjectId, mode = 'dm') {
   const byId = new Map(current.map((project) => [project.id, project]));
   const next = incoming.map((project) => {
     const local = byId.get(project.id);
@@ -28,7 +59,7 @@ export function mergeProjects(current, incoming, pendingProjectId) {
         assets: Array.isArray(project.assets) ? project.assets : local.assets,
       };
     }
-    return { ...project, state: migrateState(project.state) };
+    return { ...project, state: mode === 'player' ? migratePlayerState(project) : migrateState(project.state) };
   });
   return next.length === current.length && next.every((project, index) => project === current[index])
     ? current

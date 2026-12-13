@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test, { after, before } from 'node:test';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
-import { makeProject } from '../src/lib/board.js';
+import { makeBoard, makeProject } from '../src/lib/board.js';
 
 let dataDir, child, url;
 
@@ -164,4 +164,71 @@ test('combat survives PUT, GET and ZIP transfer with invalid fields removed', as
   const incoming = { ...project, id: makeProject().id };
   assert.equal((await importProject(incoming)).status, 201);
   checkCombat((await getProject(incoming.id)).state.boards[0]);
+});
+
+test('player polls isolate validators and player door clicks preserve the GM tracker', async () => {
+  const project = makeProject('Private tracker');
+  const board = project.state.boards[0];
+  board.doors = [{ id: 'gate', state: 'closed' }, { id: 'vault', state: 'locked' }];
+  board.combat = {
+    active: true, turn: 0, order: [{ combatantId: 'private-mage' }],
+    combatants: [{ id: 'private-mage', name: 'PrivateMage', hp: { cur: 3721, max: 9353 } }],
+  };
+  assert.equal((await sendProject(project)).status, 201);
+  const poll = (headers) => fetch(url, { headers });
+  const gm = await poll({});
+  const gmTag = gm.headers.get('etag');
+  const playerHeaders = { 'X-Tableforge-Player-Id': 'a'.repeat(32) };
+  const player = await poll({ ...playerHeaders, 'If-None-Match': gmTag });
+  assert.equal(player.status, 200);
+  assert.match(player.headers.get('vary'), /X-Tableforge-Player-Id/i);
+  const playerTag = player.headers.get('etag');
+  assert.notEqual(playerTag, gmTag);
+  const readBoard = async (response) => (await response.json()).projects.find(({ id }) => id === project.id).state.boards[0];
+  const before = await readBoard(gm);
+  assert.equal(before.combat.combatants[0].name, 'PrivateMage');
+  assert.doesNotMatch(JSON.stringify(await readBoard(player)), /combatant|PrivateMage|private-mage|\b3721\b|\b9353\b/);
+  assert.equal((await poll({ ...playerHeaders, 'If-None-Match': playerTag })).status, 304);
+  const other = await poll({ 'If-None-Match': playerTag });
+  assert.equal(other.status, 200);
+  assert.deepEqual(await readBoard(other), before);
+
+  const click = (doorId) => fetch(`${url}/${project.id}/player-door`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ boardId: board.id, doorId }),
+  });
+  assert.equal((await click('vault')).status, 409);
+  assert.equal((await click('gate')).status, 204);
+  const after = await readBoard(await poll({}));
+  assert.equal(after.doors[0].state, 'open');
+  assert.deepEqual(after.combat, before.combat);
+});
+
+test('player door clicks only toggle an unlocked door on the displayed board', async () => {
+  const project = makeProject('Player door scope');
+  const [gmBoard] = project.state.boards;
+  gmBoard.doors = [{ id: 'gate', state: 'closed' }];
+  const displayed = makeBoard('Player room');
+  delete displayed.doors;
+  displayed.dungeonMetadata = { doors: [
+    { id: 'gate', state: 'open' },
+    { id: 'vault', state: 'closed', isLocked: true },
+  ] };
+  project.state.boards.push(displayed);
+  project.state.playerBoardId = displayed.id;
+  assert.equal((await sendProject(project)).status, 201);
+  const before = await getProject(project.id);
+  const click = (boardId, doorId) => fetch(`${url}/${project.id}/player-door`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ boardId, doorId, name: 'Changed', state: { boards: [] }, isLocked: false }),
+  });
+  assert.equal((await click(gmBoard.id, 'gate')).status, 404);
+  assert.equal((await click(displayed.id, 'missing')).status, 404);
+  assert.equal((await click(displayed.id, 'vault')).status, 409);
+  assert.deepEqual(await getProject(project.id), before);
+
+  assert.equal((await click(displayed.id, 'gate')).status, 204);
+  const after = await getProject(project.id);
+  before.state.boards[1].dungeonMetadata.doors[0].state = 'closed';
+  assert.deepEqual(after, { ...before, updatedAt: after.updatedAt });
 });
