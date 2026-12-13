@@ -151,6 +151,11 @@ export function editSpellEffect(effect, board, field, value) {
     case 'family':
       return !fixedSpellFamily(spell) && (!value || spellFamilies.includes(value)) ? { family: value || undefined } : {};
     case 'roundsLeft':
+      // Until-dispelled effects have no countdown. A GM can still opt them into
+      // concentration, so explicitly switch it off when ending that check.
+      if (value === 0 && effect.concentration && spell.duration.kind !== 'instant' && spellDuration(spell) === undefined) {
+        return { roundsLeft: 0, endedRound: undefined, concentration: false };
+      }
       return Number.isSafeInteger(value) && value >= 0 && value <= spellDuration(spell)
         ? { roundsLeft: value, endedRound: undefined } : {};
     case 'casterId': {

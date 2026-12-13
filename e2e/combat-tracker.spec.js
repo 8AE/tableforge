@@ -14,7 +14,7 @@ async function encounter(page, request, name) {
   await expect(page.getByRole('tab', { name: 'Combat' })).toHaveAttribute('aria-selected', 'true');
   return async () => {
     const { projects } = await (await request.get('/api/projects')).json();
-    return projects.find(({ id }) => id === project.id).state.boards[0];
+    return projects?.find(({ id }) => id === project.id)?.state?.boards?.[0];
   };
 }
 
@@ -72,10 +72,10 @@ test('initiative, two rounds, undo, shortcuts, and end combat', async ({ page, r
   await panel.getByRole('button', { name: /Next turn/ }).click();
   await turn(2, 'Brom');
   await expect(page.getByText('Fog Cloud ended', { exact: true })).toBeVisible();
-  await expect.poll(async () => (await stored()).effects[0].roundsLeft).toBe(0);
+  await expect.poll(async () => (await stored())?.effects?.[0]?.roundsLeft).toBe(0);
   await page.keyboard.press('Control+z');
   await turn(1, 'Kara');
-  await expect.poll(async () => (await stored()).effects[0].roundsLeft).toBe(1);
+  await expect.poll(async () => (await stored())?.effects?.[0]?.roundsLeft).toBe(1);
   await page.keyboard.press('n');
   await turn(2, 'Brom');
   await page.keyboard.press('n');
@@ -83,14 +83,14 @@ test('initiative, two rounds, undo, shortcuts, and end combat', async ({ page, r
   await page.keyboard.press('n');
   await turn(3, 'Brom');
   await panel.getByRole('switch').click();
-  await expect.poll(async () => (await stored()).combat.showOnTv).toBe(false);
+  await expect.poll(async () => (await stored())?.combat?.showOnTv).toBe(false);
   await chip.click();
   await expect(page.getByRole('dialog').getByText('Next round')).toHaveCount(0);
   await page.getByRole('button', { name: 'End combat' }).click();
   await page.keyboard.press('n');
   await expect(chip).toHaveText('Round 3');
   await expect(start).toBeEnabled();
-  await expect.poll(async () => (await stored()).combat.active).toBe(false);
+  await expect.poll(async () => (await stored())?.combat?.active).toBe(false);
   expect((await stored()).tokens[0]).toMatchObject({ hp: { cur: 5 }, conditions: ['prone'] });
 });
 
@@ -114,8 +114,39 @@ test('pick on board, dice, keyboard selection, skip and removal', async ({ page,
   await expect(rows.last()).not.toHaveClass(/selected/);
   await page.keyboard.press('Shift+F10');
   await page.getByRole('menuitem', { name: 'Skip turn' }).click();
-  await expect.poll(async () => (await stored()).combat?.order?.[1]?.skip).toBe(true);
+  await expect.poll(async () => (await stored())?.combat?.order?.[1]?.skip).toBe(true);
   await page.getByRole('button', { name: 'Actions for Brom' }).click();
   await page.getByRole('menuitem', { name: 'Remove from combat' }).click();
   await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toBeFocused();
+  await page.keyboard.press('Shift+F10');
+  await page.getByRole('menuitem', { name: 'Remove from combat' }).click();
+  await expect(page.getByRole('button', { name: 'Add tokens' }).first()).toBeFocused();
+});
+
+test('Combat returns to Assets and rolls only unscored eligible foes', async ({ page, request }) => {
+  const project = await seed(request, 'Foe rolls', (board) => {
+    board.tokens = [
+      token('One', 4, 5, { side: 'foe', hp: { cur: 3, max: 10 }, conditions: ['prone', 'restrained', 'stunned', 'unconscious'] }),
+      token('Two', 7, 5, { layer: 'dm' }),
+    ];
+    board.effects = [{ id: 'fog', spellId: 'fog-cloud', x: 12, y: 8, roundsLeft: 2, concentration: true, casterId: 'One' }];
+    board.combat = { order: [{ tokenId: 'One', initiative: 33 }, { tokenId: 'Two' }] };
+  });
+  await openGm(page, project);
+  const assets = page.getByRole('tab', { name: 'Assets' });
+  await assets.click();
+  await page.keyboard.press('Shift+c');
+  await expect(assets).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('c');
+  const roll = page.getByRole('button', { name: 'Roll all foes' });
+  await roll.click();
+  await expect(page.getByLabel('Initiative for One', { exact: true })).toHaveValue('33');
+  await expect(page.getByLabel('Initiative for Two', { exact: true })).toHaveValue(/^\d+$/);
+  await expect(roll).toBeDisabled();
+  const badge = page.locator('.combat-more');
+  await expect(badge).toHaveAttribute('title', /2 more conditions: stunned, unconscious/);
+  expect(await badge.evaluate((node) => node.getBoundingClientRect().right <= node.parentElement.getBoundingClientRect().right + 1)).toBe(true);
+  await page.keyboard.press('c');
+  await expect(assets).toHaveAttribute('aria-selected', 'true');
 });

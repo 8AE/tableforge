@@ -1,19 +1,13 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ArrowLeft, ChevronDown, Dices, Ellipsis, EllipsisVertical, EyeOff, GripVertical, Plus, Sparkles, Swords,
-  EarOff, Heart, Ghost, Link, Moon, Skull, Zap, Shield, ArrowDown, Lock, Star, BatteryLow,
 } from 'lucide-react';
 import {
   addCombatants, healthState, isConcentrating, moveCombatant, parseInitiativeEntry, removeCombatant,
-  rollInitiative, setInitiative, skipsTurn, sortCombatOrder, tokenSide,
+  rollInitiative, setInitiative, skipsTurn, sortCombatOrder, canRollFoe,
 } from '../lib/combat.js';
 import { TokenAvatar } from './TokenAvatar.jsx';
-
-const glyphs = {
-  blinded: EyeOff, charmed: Heart, deafened: EarOff, frightened: Ghost, grappled: Link, incapacitated: Moon,
-  invisible: EyeOff, paralyzed: Zap, petrified: Shield, poisoned: Skull, prone: ArrowDown, restrained: Lock,
-  stunned: Star, unconscious: Moon, exhaustion: BatteryLow,
-};
+import { conditionIcons } from './conditionIcons.js';
 
 function CombatMenu({ label, children, items, className, tabIndex, triggerRef }) {
   const [open, setOpen] = useState(false);
@@ -67,22 +61,24 @@ function TokenStatus({ token, health, concentrating }) {
   const conditions = [...(token.conditions || [])];
   if (token.invisible) conditions.push('invisible');
   if (token.exhaustion) conditions.push('exhaustion');
+  const hidden = conditions.slice(2);
+  const summary = `${hidden.length} more conditions: ${hidden.join(', ')}`;
   return <div className="combat-name">
     <b><span title={token.label}>{token.label}</span>
       {(!token.visible || token.layer === 'dm') && <EyeOff size={14} aria-label="Hidden from players" />}</b>
     <div className="combat-status" title={conditions.join(', ')}>
-      {health !== 'none' && <span className="combat-health">{health[0].toUpperCase() + health.slice(1)}</span>}
+      {health !== 'none' && <span className="combat-health" title={health}>{health[0].toUpperCase() + health.slice(1)}</span>}
       {concentrating && <span className="combat-concentration" title="Concentrating"><Sparkles size={12} aria-label="Concentrating" /></span>}
       {conditions.slice(0, 2).map((id) => {
-        const Glyph = glyphs[id];
+        const Glyph = conditionIcons[id];
         return <Glyph key={id} size={13} aria-label={id} />;
       })}
-      {conditions.length > 2 && <span>+{conditions.length - 2}</span>}
+      {hidden.length > 0 && <span className="combat-more" title={summary} aria-label={summary}>+{hidden.length}</span>}
     </div>
   </div>;
 }
 
-function InitiativeRow({ token, entry, active, selected, concentrating, updateBoard, onSelect, onNavigate, tabIndex, onFocus, drag }) {
+function InitiativeRow({ token, entry, active, selected, concentrating, updateBoard, onSelect, onRemove, onNavigate, tabIndex, onFocus, drag }) {
   const [draft, setDraft] = useState(null);
   const [invalid, setInvalid] = useState(false);
   const input = useRef(null);
@@ -161,7 +157,7 @@ function InitiativeRow({ token, entry, active, selected, concentrating, updateBo
         [entry.skip ? 'Stop skipping' : 'Skip turn', () => updateBoard(({ combat }) => ({
           combat: { ...combat, order: combat.order.map((item) => item.tokenId === token.id ? { ...item, skip: !item.skip } : item) },
         }))],
-        ['Remove from combat', () => updateBoard((board) => removeCombatant(board, token.id))],
+        ['Remove from combat', onRemove],
       ]}><EllipsisVertical size={16} /></CombatMenu>
   </li>;
 }
@@ -176,6 +172,14 @@ export function CombatTracker({ board, currentToken, canAdvance, canGoBack, onRo
   const focusIndex = Math.max(0, order.findIndex(({ tokenId }) => tokenId === focusId));
   const [drag, setDrag] = useState(null);
   const [announcement, setAnnouncement] = useState('');
+  const addButton = useRef(null);
+  const removedIndex = useRef(null);
+  useLayoutEffect(() => {
+    if (removedIndex.current === null) return;
+    const next = list.current.children[removedIndex.current] || list.current.lastElementChild;
+    (next || addButton.current)?.focus();
+    removedIndex.current = null;
+  }, [order]);
   const moved = useRef(null);
   useEffect(() => {
     if (currentToken) list.current?.querySelector('[aria-current]')?.scrollIntoView({ block: 'nearest', behavior: mode === 'full' ? 'smooth' : 'instant' });
@@ -227,12 +231,12 @@ export function CombatTracker({ board, currentToken, canAdvance, canGoBack, onRo
     },
     end: () => setDrag(null),
   });
-  const add = (primary) => <CombatMenu className={`btn ${primary ? 'btn-primary' : 'btn-secondary btn-sm'}`} label="Add tokens"
+  const add = (primary) => <CombatMenu triggerRef={primary ? undefined : addButton} className={`btn ${primary ? 'btn-primary' : 'btn-secondary btn-sm'}`} label="Add tokens"
     items={[
       ['All tokens on board', () => updateBoard((current) => addCombatants(current, [...tokens.keys()]))],
       ['Pick on board', onPick],
     ]}><Plus size={15} />Add tokens<ChevronDown size={14} /></CombatMenu>;
-  const foes = order.filter(({ tokenId }) => tokenSide(tokens.get(tokenId)) === 'foe');
+  const foes = order.filter((entry) => canRollFoe(entry, tokens.get(entry.tokenId)));
   const rollFoes = () => {
     const scores = new Map(foes.map(({ tokenId }) => [tokenId, rollInitiative()]));
     updateBoard((current) => {
@@ -256,7 +260,7 @@ export function CombatTracker({ board, currentToken, canAdvance, canGoBack, onRo
         </> : <button className="btn btn-primary" disabled={!order.length} onClick={() => onRoundChange('start')}>Start combat</button>}
       </div>
       <div className="combat-tools">
-        {picking ? <button className="btn btn-secondary btn-sm" onClick={onDone}>Done</button> : add(false)}
+        {picking ? <button className="btn btn-secondary btn-sm" ref={addButton} onClick={onDone}>Done</button> : add(false)}
         <button className="btn btn-secondary btn-sm" disabled={!foes.length} onClick={rollFoes}><Dices size={15} />Roll all foes</button>
       </div>
       {picking && <small>Click tokens on the board to add them. Press Esc or Done to finish.</small>}
@@ -278,6 +282,10 @@ export function CombatTracker({ board, currentToken, canAdvance, canGoBack, onRo
           selected={selection.some((item) => item?.type === 'token' && item.id === entry.tokenId)}
           active={active && turn === index} concentrating={isConcentrating(board, entry.tokenId)}
           tabIndex={index === focusIndex ? 0 : -1} onFocus={() => setFocusId(entry.tokenId)} drag={dragProps(index)}
+          onRemove={() => {
+            removedIndex.current = index;
+            updateBoard((current) => removeCombatant(current, entry.tokenId));
+          }}
           onNavigate={(delta, reorder) => navigate(index, index + delta, reorder)}
           onSelect={onSelect} updateBoard={updateBoard} />)}
       </ol>

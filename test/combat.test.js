@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { makeBoard, migrateState, normalizeBoard, normalizeBoardToken } from '../src/lib/board.js';
 import {
+  adjustHp, canRollFoe, parseHpAdjust, toggleCondition, withBestiaryHp,
   addCombatants, applyDamage, applyHealing, concentratingSpells, concentrationDc, endCombat,
   healthState, isConcentrating, nextTurn, normalizeCombat, normalizeTokenCombat, parseHpValue,
   previousTurn, removeCombatant, rollInitiative, setInitiative, setTempHp, showStatusOnTv,
   moveCombatant, parseInitiativeEntry, sortCombatOrder, sortOrder, startCombat, tokenSide, turnAvailability,
 } from '../src/lib/combat.js';
 import { fiveEToolsMonsterResult, monsterResultToLibraryToken } from '../src/lib/fiveEToolsMonsters.js';
-import { advanceSpellRound, previousSpellRound } from '../src/lib/spellInspector.js';
+import { advanceSpellRound, editSpellEffect, previousSpellRound } from '../src/lib/spellInspector.js';
 
 const hero = { id: 'hero', hp: { cur: 6, max: 10, temp: 3 }, conditions: ['prone'] };
 const down = { id: 'down', hp: { cur: 0, max: 10, temp: 0 } };
@@ -238,4 +239,76 @@ test('turn controls reflect eligible rows before the current turn and across rou
   assert.equal(turnAvailability(second).canGoBack, false);
   second.combat.order[2].skip = true;
   assert.deepEqual(turnAvailability(second), { canAdvance: false, canGoBack: false });
+});
+
+test('HP adjustment syntax requires a nonnegative integer after the optional operator', () => {
+  for (const [text, kind, amount] of [
+    ['-7', 'damage', 7], ['+5', 'heal', 5], ['=20', 'set', 20], ['20', 'set', 20], [' -3 ', 'damage', 3],
+  ]) assert.deepEqual(parseHpAdjust(text), { kind, amount });
+  for (const text of ['', 'abc', '+', '=-1', '1.2', '2e3', '9007199254740992']) assert.equal(parseHpAdjust(text), null);
+});
+
+test('adjustments use total damage for checks and distinguish manual and automatic deaths', () => {
+  const hit = (token, text) => adjustHp(token, parseHpAdjust(text));
+  const shielded = setTempHp(hero, 27);
+  const { patch, damage } = hit(shielded, '-29');
+  assert.equal(concentrationDc(damage), 14);
+  assert.deepEqual(patch.hp, { cur: 4, max: 10, temp: 0 });
+  assert.equal(hit(hero, '=2').damage, 4);
+  assert.equal(hit(hero, '=7').damage, 0);
+  assert.deepEqual(hit(hero, '+50').patch.hp, { cur: 10, max: 10, temp: 3 });
+  for (const text of ['-10', '=0']) {
+    assert.equal(healthState({ ...hero, ...hit(hero, text).patch }), 'downed');
+    const enemy = { ...hero, side: 'foe' };
+    const fallen = normalizeTokenCombat({ ...enemy, ...hit(enemy, text).patch });
+    assert.equal(fallen.dead, true);
+    assert.equal(healthState(fallen), 'dead');
+    assert.equal(healthState({ ...fallen, ...hit(fallen, '+1').patch }), 'bloodied');
+    const manual = { ...enemy, dead: true };
+    assert.equal(healthState({ ...manual, ...hit(manual, '+1').patch }), 'dead');
+  }
+});
+
+test('bestiary prefill respects existing HP and skips non-numeric metadata', () => {
+  for (const hp of ['45', '45 (6d10+12)']) {
+    assert.deepEqual(withBestiaryHp({ meta: { hp } }).hp, { cur: 45, max: 45, temp: 0 });
+    assert.equal(withBestiaryHp({ ...hero, meta: { hp } }).hp, hero.hp);
+  }
+  for (const hp of ['—', '']) assert.equal(withBestiaryHp({ meta: { hp } }).hp, undefined);
+  assert.equal(withBestiaryHp({}).hp, undefined);
+});
+
+test('Invisible and condition toggles have separate storage', () => {
+  const invisible = { ...hero, ...toggleCondition(hero, 'invisible') };
+  assert.equal(invisible.invisible, true);
+  assert.deepEqual(invisible.conditions, ['prone']);
+  assert.deepEqual(toggleCondition(invisible, 'prone'), { conditions: [] });
+  assert.deepEqual(toggleCondition(invisible, 'stunned'), { conditions: ['prone', 'stunned'] });
+  assert.deepEqual(toggleCondition(invisible, 'invisible'), { invisible: false });
+});
+
+test('roll all foes excludes party, scored, skipped and dead entries', () => {
+  const enemy = { ...hero, side: 'foe' };
+  assert.equal(canRollFoe({ initiative: null }, enemy), true);
+  assert.equal(canRollFoe({ initiative: 0 }, enemy), false);
+  assert.equal(canRollFoe({ skip: true }, enemy), false);
+  for (const token of [hero, foe, { ...enemy, dead: true }]) assert.equal(canRollFoe({}, token), false);
+});
+
+test('missing board tokens leave no available turns', () => {
+  const board = { combat: { active: true, order: [{ tokenId: 'unknown' }], turn: 0 } };
+  assert.deepEqual(turnAvailability(board), { canAdvance: false, canGoBack: false });
+  assert.deepEqual(startCombat(board).combat.order, []);
+});
+
+test('ending concentration uses manual spell edits for timed and untimed effects', () => {
+  const board = encounter();
+  for (const spellId of ['fog-cloud', 'hallow']) {
+    const effect = { ...spell, spellId };
+    assert.equal(isConcentrating({ effects: [effect] }, hero.id), true);
+    const ended = { ...effect, ...editSpellEffect(effect, board, 'roundsLeft', 0) };
+    assert.equal(ended.roundsLeft, 0);
+    assert.equal(ended.endedRound, undefined);
+    assert.equal(isConcentrating({ effects: [ended] }, hero.id), false);
+  }
 });

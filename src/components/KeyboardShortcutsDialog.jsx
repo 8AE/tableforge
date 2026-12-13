@@ -78,6 +78,7 @@ export function KeyboardShortcutsDialog({ onClose }) {
       <h3>Combat</h3>
       <dl className="shortcut-list">
         <div className="shortcut-row"><dt>Toggle Combat tab</dt><dd><kbd>C</kbd></dd></div>
+        <div className="shortcut-row"><dt>Adjust HP of selected token</dt><dd><kbd>A</kbd></dd></div>
         <div className="shortcut-row"><dt>Next turn</dt><dd><kbd>N</kbd></dd></div>
         <div className="shortcut-row"><dt>Previous turn</dt><dd><kbd>Shift+N</kbd></dd></div>
       </dl>
