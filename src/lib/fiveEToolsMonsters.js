@@ -152,39 +152,66 @@ export function parseFiveEToolsMonsterUrl(value) {
 
 export async function fetchFiveEToolsMonsterFromUrl(creatureUrl, options = {}) {
   const { baseUrl, name, source, hasScaling } = parseFiveEToolsMonsterUrl(creatureUrl);
-  const { index, dataBase } = await fetchBestiaryIndex(baseUrl, options);
-  const filesBySource = new Map(Object.entries(index).map(([book, file]) => [book.toLowerCase(), file]));
-  const loadedFiles = new Set();
-  const monsters = new Map();
-  const loadSource = async (book) => {
-    const file = filesBySource.get(book.toLowerCase());
-    if (!file) throw new ImportError('MONSTER_SOURCE_NOT_FOUND', `This installation does not contain the ${book} bestiary source. Check the creature URL or update its data.`);
-    if (loadedFiles.has(file)) return;
-    const data = await fetchFiveEToolsJson(`${dataBase}data/bestiary/${file}`, { signal: options.signal });
-    if (!Array.isArray(data?.monster)) throw new ImportError('INVALID_BESTIARY_DATA', `${file} is not a bestiary data file. Update the source installation.`);
-    for (const monster of data.monster) monsters.set(key(monster), monster);
-    loadedFiles.add(file);
-  };
-  await loadSource(source);
-  const monster = monsters.get(key({ name, source }));
-  if (!monster) throw new ImportError('MONSTER_NOT_FOUND', `No creature named "${name}" from ${source} was found at this site. Copy the URL again or update the installation's bestiary data.`);
-  // Load just this book and any books referenced by its copy chain.
-  let parent = monster;
-  const visited = new Set();
-  while (parent?._copy && !visited.has(key(parent))) {
-    visited.add(key(parent));
-    const reference = parent._copy;
-    if (!monsters.has(key(reference))) await loadSource(reference.source);
-    parent = monsters.get(key(reference));
-  }
-  const templates = monster._copy ? await fetchFiveEToolsJson(`${dataBase}data/bestiary/template.json`, { signal: options.signal }) : {};
-  const result = fiveEToolsMonsterResult(resolveFiveEToolsMonster(monster, monsters, templates.monsterTemplate || []), baseUrl);
+  const lookup = await bestiaryLookup(baseUrl, options);
+  const result = await lookup({ name, source });
   if (hasScaling) options.onNotice?.('This link includes creature scaling. The imported quick stats use the original creature.');
   return result;
 }
 
+// URL imports and initiative rows know the book. Share in-flight book reads
+// across the encounter, including parent books needed for copied stat blocks.
+async function bestiaryLookup(baseUrl, options) {
+  const { index, dataBase } = await fetchBestiaryIndex(baseUrl, options);
+  const filesBySource = new Map(Object.entries(index).map(([book, file]) => [book.toLowerCase(), file]));
+  const files = new Map();
+  const monsters = new Map();
+  const read = (file) => {
+    if (!files.has(file)) files.set(file, fetchFiveEToolsJson(`${dataBase}data/bestiary/${file}`, { signal: options.signal }));
+    return files.get(file);
+  };
+  const loaded = new Set();
+  const loadSource = async (book) => {
+    const file = filesBySource.get(book.toLowerCase());
+    if (!file) throw new ImportError('MONSTER_SOURCE_NOT_FOUND', `This installation does not contain the ${book} bestiary source. Check the creature URL or update its data.`);
+    const data = await read(file);
+    if (loaded.has(file)) return;
+    if (!Array.isArray(data?.monster)) throw new ImportError('INVALID_BESTIARY_DATA', `${file} is not a bestiary data file. Update the source installation.`);
+    for (const monster of data.monster) monsters.set(key(monster), monster);
+    loaded.add(file);
+  };
+  return async ({ name, source }) => {
+    await loadSource(source);
+    const monster = monsters.get(key({ name, source }));
+    if (!monster) throw new ImportError('MONSTER_NOT_FOUND', `No creature named "${name}" from ${source} was found at this site. Copy the URL again or update the installation's bestiary data.`);
+    // Load just this book and any books referenced by its copy chain.
+    let parent = monster;
+    const visited = new Set();
+    while (parent?._copy && !visited.has(key(parent))) {
+      visited.add(key(parent));
+      const reference = parent._copy;
+      if (!monsters.has(key(reference))) await loadSource(reference.source);
+      parent = monsters.get(key(reference));
+    }
+    const templates = monster._copy ? await read('template.json') : {};
+    return fiveEToolsMonsterResult(resolveFiveEToolsMonster(monster, monsters, templates.monsterTemplate || []), baseUrl);
+  };
+}
+
 export async function searchFiveEToolsMonsters(query, baseUrl, options = {}) {
   const base = normalizeFiveEToolsBaseUrl(baseUrl);
+  if (Array.isArray(query)) {
+    const lookup = await bestiaryLookup(base, options);
+    const results = [];
+    let cursor = 0;
+    await Promise.all(Array.from({ length: Math.min(6, query.length) }, async () => {
+      while (cursor < query.length && !options.signal?.aborted) {
+        const row = query[cursor++];
+        try { results.push(await lookup(row)); }
+        catch { /* Missing or unsupported entries use plain tokens. */ }
+      }
+    }));
+    return results;
+  }
   const { index, dataBase } = await fetchBestiaryIndex(base, options);
   const files = [...new Set(Object.values(index))];
   const controller = new AbortController();
@@ -226,4 +253,33 @@ export function monsterResultToLibraryToken(result, color = '#df5d52') {
     lightingRules: '5e', darkvisionFeet: result.visionFeet || 0, blindsightFeet: result.blindsightFeet || 0, truesightFeet: result.truesightFeet || 0, tremorsenseFeet: result.tremorsenseFeet || 0, visionEnabled: false,
     meta: { cr: result.cr, type: result.type, sizeName: result.sizeName, ac: result.ac, hp: result.hp, source: result.source, origin: result.origin, importKey: result.key },
   });
+}
+
+// One catalog search per encounter, including duplicates and custom display names.
+export async function initiativeTemplates(rows, baseUrl, signal) {
+  const requests = new Map();
+  const keys = rows.map((row) => {
+    if (!row?.source) return null;
+    const request = { name: row.baseName, source: row.source };
+    requests.set(key(request), request);
+    return key(request);
+  });
+  if (!requests.size || signal?.aborted) return [];
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  signal?.addEventListener('abort', cancel, { once: true });
+  const timer = setTimeout(cancel, 5000);
+  try {
+    const results = await Promise.race([
+      searchFiveEToolsMonsters([...requests.values()], baseUrl, { signal: controller.signal }),
+      new Promise((resolve) => controller.signal.addEventListener('abort', () => resolve([]), { once: true })),
+    ]);
+    const templates = new Map(results.map((result) => [key(result), monsterResultToLibraryToken(result)]));
+    return keys.map((id) => templates.get(id));
+  } catch {
+    return [];
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', cancel);
+  }
 }

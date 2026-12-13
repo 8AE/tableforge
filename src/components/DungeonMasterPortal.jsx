@@ -1,5 +1,8 @@
 import { ConcentrationChecks, TokenCombatFields } from './TokenCombatFields.jsx';
-import { addCombatants, concentrationDc, manualDeath, withBestiaryHp, endCombat, nextTurn, previousTurn, startCombat, turnAvailability } from '../lib/combat.js';
+import { InitiativeImportDialog, InitiativeNotice } from './InitiativeImportDialog.jsx';
+import { applyInitiative, placeCombatant } from '../lib/fiveEToolsInitiative.js';
+import { initiativeTemplates } from '../lib/fiveEToolsMonsters.js';
+import { addCombatants, combatMembers, entryId, concentrationDc, manualDeath, withBestiaryHp, endCombat, nextTurn, previousTurn, startCombat, turnAvailability } from '../lib/combat.js';
 import { useSpellMotion } from '../hooks/useSpellMotion.js';
 import { CombatTracker } from './CombatTracker.jsx';
 import { useFileDrop } from '../lib/useFileDrop';
@@ -135,6 +138,11 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
   const [boardDeleteTarget, setBoardDeleteTarget] = useState(null);
   const [boardDeleteError, setBoardDeleteError] = useState('');
   const board = getBoard(state, state.activeBoardId);
+  const [importBoard, setImportBoard] = useState(null);
+  const [importNotice, setImportNotice] = useState(null);
+  const dismissImport = useCallback(() => setImportNotice(null), []);
+  const viewportRef = useRef(null);
+  const importing = importBoard === board.id;
   const motion = useSpellMotion(settings.spellMotion, true);
   const [pickBoard, setPickBoard] = useState(null);
   const picking = pickBoard === board.id && activeSidebarTab === 'combat' && !isInspectorHidden && tool === 'select';
@@ -233,7 +241,31 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
     reset: resetSpellRound,
   }[action]);
   const { active, order, turn } = board.combat;
-  const currentToken = active && board.tokens.find(({ id }) => id === order[turn]?.tokenId);
+  const currentToken = active && combatMembers(board.tokens, board.combat).get(entryId(order[turn]));
+  const importInitiative = (tracker, plan, mode) => {
+    const viewport = viewportRef.current();
+    let summary;
+    setState((current) => updateActiveBoard(current, (target) => {
+      if (target.id !== board.id || (mode === 'replace' && target.combat.active && !active)) {
+        throw new Error('Combat changed during import. Check the preview and try again.');
+      }
+      const result = applyInitiative(target, tracker, plan, mode, viewport);
+      summary = result.summary;
+      return result.board;
+    }));
+    setImportNotice({ boardId: board.id, summary, id: uid('notice') });
+    setImportBoard(null);
+  };
+  const placeRow = async (row) => {
+    const [template] = await initiativeTemplates([row], state.fiveEToolsBaseUrl);
+    const viewport = viewportRef.current?.();
+    if (!viewport) return;
+    setState((current) => {
+      const target = getBoard(current, current.activeBoardId);
+      if (target.id !== board.id || !target.combat.combatants?.some(({ id }) => id === row.id)) return current;
+      return updateActiveBoard(current, () => placeCombatant(target, row.id, { id: uid('token'), template }, viewport));
+    });
+  };
   const roundControls = {
     board, currentToken, onRoundChange: changeRound,
     ...turnAvailability(board),
@@ -1048,7 +1080,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
   useLayoutEffect(() => {
     keyboardHandler.current = (event) => {
       const mod = event.metaKey || event.ctrlKey;
-      if (event.defaultPrevented || isSpellLibraryOpen) return;
+      if (event.defaultPrevented || isSpellLibraryOpen || importing) return;
       if (event.key === 'Escape') {
         const openMenus = shellRef.current?.querySelectorAll('.project-sidebar details[open]');
         if (openMenus?.length && event.target?.closest?.('.project-sidebar')) {
@@ -1222,7 +1254,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
           <ImportFeedback feedback={assetAttempts.feedback} />
         </div>
       )}
-      <div className={`gm-shell${isInspectorHidden ? ' inspector-hidden' : ''}`} data-motion={motion.mode} style={sidebarStyle} ref={shellRef} inert={isSettingsOpen}>
+      <div className={`gm-shell${isInspectorHidden ? ' inspector-hidden' : ''}`} data-motion={motion.mode} style={sidebarStyle} ref={shellRef} inert={isSettingsOpen || importing}>
         <ProjectSidebar
           name={projects.find((project) => project.id === openProjectId)?.name}
           boards={state.boards}
@@ -1274,10 +1306,11 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
         <div className="map-viewport">
           <div className="spell-effect-notice" role="status">{effectNotice && <span key={effectNotice.id}>{effectNotice.message}</span>}</div>
           {layerNotice && <div className="layer-notice" role="status">{layerNotice}</div>}
-          <BoardCanvas
+          <BoardCanvas viewportRef={viewportRef}
             spellNotices={<EndedSpellNotices key={JSON.stringify([openProjectId, board.id])} board={board}
               dispels={spellDispelNotices.filter((notice) => notice.projectId === openProjectId && notice.boardId === board.id)}
               onRemove={removeEndedEffects}>
+              {importNotice?.boardId === board.id && <InitiativeNotice key={importNotice.id} summary={importNotice.summary} onDismiss={dismissImport} />}
               <ConcentrationChecks board={board} checks={checks} onDismiss={dismissCheck} onEnd={endConcentration} />
             </EndedSpellNotices>}
             onPickToken={picking ? (id) => {
@@ -1418,6 +1451,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
         <div className="inspector-scroll">
           {activeSidebarTab === 'combat' && <CombatTracker key={board.id} {...roundControls}
             mode={motion.mode} selected={selected} onSelect={selectTarget} updateBoard={updateBoard}
+            onImport={() => { setPickBoard(null); setImportBoard(board.id); }} onPlace={placeRow}
             picking={picking} onPick={() => { activateTool('select'); setPickBoard(board.id); }}
             onDone={() => setPickBoard(null)} />}
           {sidebarTabs.filter(([id]) => id !== activeSidebarTab).map(([id]) => (
@@ -1907,6 +1941,8 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
       </aside>
       </div>
 
+      {importing && <InitiativeImportDialog board={board} baseUrl={state.fiveEToolsBaseUrl}
+        onClose={() => setImportBoard(null)} onImport={importInitiative} />}
       {isSettingsOpen && (
         <SettingsDialog settings={settings} onChange={updateSettings} error={settingsError}
           onClose={() => setIsSettingsOpen(false)} returnFocusTo={settingsOpenerRef.current} updates={desktopUpdates} />

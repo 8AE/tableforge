@@ -50,6 +50,7 @@ const hexTokenRingPoints = '50,0 93,25 93,75 50,100 7,75 7,25';
 const STROKE_ZOOM_SETTLE_MS = 200;
 
 export function BoardCanvas({
+  viewportRef,
   board,
   view,
   toolbar,
@@ -504,6 +505,17 @@ export function BoardCanvas({
       py: local.y,
     };
   };
+
+  useImperativeHandle(viewportRef, () => () => {
+    const bounds = boardRef.current.getBoundingClientRect();
+    const shell = shellRef.current.getBoundingClientRect();
+    const unit = (hexBoard ? hexCellMetrics(board).width : tile) * scale;
+    return {
+      x: (shell.left - bounds.left) / unit,
+      y: (shell.top - bounds.top) / (tile * scale * (hexBoard ? 0.75 : 1)),
+      right: (shell.left + shellRef.current.clientWidth - bounds.left) / unit,
+    };
+  });
 
   const tokenHitTest = (tokens, point) => [...tokens]
     .filter((token) => {

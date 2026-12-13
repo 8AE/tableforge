@@ -28,7 +28,7 @@ export function playerCombat(combat, visibleTokens, sight, effects = []) {
     });
   }
   if (!combat.active || !combat.showOnTv) return { marks, strip: null };
-  const order = combat.order.map(({ tokenId }) => marks.get(tokenId)).filter(Boolean);
+  const order = combat.order.filter((entry) => entry.tokenId).map(({ tokenId }) => marks.get(tokenId)).filter(Boolean);
   const current = order.findIndex(({ active }) => active);
   const before = Math.max(0, Math.min(current - Math.floor(windowSize / 2), order.length - windowSize));
   const items = order.slice(before, before + windowSize);
