@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { CHANNEL_KEY, makeProject, migrateState } from '../lib/board';
 import { importFiveEToolsSelection, normalizeFiveEToolsBaseUrl } from '../lib/fiveETools';
@@ -8,7 +9,7 @@ import { makeInkarnateBoard } from '../lib/inkarnate';
 import { renderInkarnateImage } from '../lib/inkarnateImage';
 import { parsePlayerLocations, restorePlayerBoard, sameLocations } from '../lib/playerPresence';
 import { applyBoardSpellDispels } from '../lib/spellDispels.js';
-import { isProjectPayload, mergeProjects, pollRequestEtag } from '../lib/projectSync';
+import { shouldFadeStage, historySnapshot, restoreSnapshot, isProjectPayload, mergeProjects, pollRequestEtag } from '../lib/projectSync';
 
 function editedAt(project) {
   return new Date(Math.max(Date.now(), (Date.parse(project.updatedAt) || 0) + 1)).toISOString();
@@ -92,7 +93,7 @@ export function useSyncedBoard(mode) {
   }, [selectedProjectId]);
 
   const state = projects.find((project) => project.id === selectedProjectId)?.state || null;
-  const playerState = projects.find((project) => project.id === playerProjectId)?.state || null;
+  const playerProject = projects.find((project) => project.id === playerProjectId);
 
   const finishLoading = useCallback(() => {
     if (!loadingRef.current) return;
@@ -160,9 +161,22 @@ export function useSyncedBoard(mode) {
       const payload = await response.json();
       // A poll started before an import/save must not replace its newer result.
       if (revision !== payloadRevisionRef.current) return;
-      if (applyProjectPayload(payload)) {
-        pollValidatorRef.current = { etag: response.headers.get('ETag'), pendingProjectId: pendingSaveRef.current };
+      const apply = () => {
+        if (revision === payloadRevisionRef.current && applyProjectPayload(payload)) {
+          pollValidatorRef.current = { etag: response.headers.get('ETag'), pendingProjectId: pendingSaveRef.current };
+        }
+      };
+      // Blend snapshots without retaining a live BoardCanvas. Blackout cuts
+      // immediately, even when the previous stage was a splash.
+      if (mode === 'player' && document.startViewTransition && isProjectPayload(payload)) {
+        const current = projectsRef.current.find(({ id }) => id === playerProjectIdRef.current)?.state.tvStage;
+        const next = payload.projects.find(({ id }) => id === payload.openProjectId)?.state?.tvStage;
+        if (shouldFadeStage(current, next) && document.querySelector('.player-screen[data-motion="full"]')) {
+          await document.startViewTransition(() => flushSync(apply)).updateCallbackDone;
+          return;
+        }
       }
+      apply();
     } finally {
       pollInFlightRef.current = false;
       if (refreshQueuedRef.current) {
@@ -334,7 +348,7 @@ export function useSyncedBoard(mode) {
     const previousState = project.state;
     const result = await importMapsIntoProject(project, maps, options);
     if (result.ok) {
-      setPast((items) => [...items.slice(-39), previousState]);
+      setPast((items) => [...items.slice(-39), historySnapshot(previousState)]);
       setFuture([]);
     }
     return result;
@@ -370,7 +384,7 @@ export function useSyncedBoard(mode) {
       pendingSaveRef.current = null;
       commitPayload(payload);
       setSelectedProjectId(payload.importedProjectId);
-      setPast((items) => previousState ? [...items.slice(-39), previousState] : []);
+      setPast((items) => previousState ? [...items.slice(-39), historySnapshot(previousState)] : []);
       setFuture([]);
       return { ok: true, assets: payload.assets, boardId: payload.importedBoardId };
     } catch (importError) {
@@ -435,12 +449,12 @@ export function useSyncedBoard(mode) {
     return { ok: true };
   };
 
-  const togglePlayerDoor = async (projectId, boardId, doorId) => {
+  const togglePlayerDoor = async (projectId, boardId, doorId, player) => {
     try {
       const result = await fetch(`/api/projects/${encodeURIComponent(projectId)}/player-door`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ boardId, doorId }),
+        body: JSON.stringify({ boardId, doorId, player }),
         signal: AbortSignal.timeout(10000),
       });
       if (result.ok) channelRef.current?.postMessage({ type: 'refresh' });
@@ -541,7 +555,7 @@ export function useSyncedBoard(mode) {
       ...notices,
     ].slice(-16));
     if (!options.skipHistory) {
-      setPast((items) => [...items.slice(-39), current]);
+      setPast((items) => [...items.slice(-39), historySnapshot(current)]);
       setFuture([]);
     }
     publishProjectState(next);
@@ -563,8 +577,8 @@ export function useSyncedBoard(mode) {
     setPast((items) => {
       if (!items.length || !state) return items;
       const previous = items[items.length - 1];
-      setFuture((futureItems) => [state, ...futureItems.slice(0, 39)]);
-      publishProjectState(previous);
+      setFuture((futureItems) => [historySnapshot(state), ...futureItems.slice(0, 39)]);
+      publishProjectState(restoreSnapshot(previous, state));
       return items.slice(0, -1);
     });
   };
@@ -573,15 +587,16 @@ export function useSyncedBoard(mode) {
     setFuture((items) => {
       if (!items.length || !state) return items;
       const next = items[0];
-      setPast((pastItems) => [...pastItems.slice(-39), state]);
-      publishProjectState(next);
+      setPast((pastItems) => [...pastItems.slice(-39), historySnapshot(state)]);
+      publishProjectState(restoreSnapshot(next, state));
       return items.slice(1);
     });
   };
 
   return {
     state,
-    playerState,
+    playerState: playerProject?.state || null,
+    playerAssets: playerProject?.assets,
     reportPlayerBoard,
     locations,
     updateLocations,

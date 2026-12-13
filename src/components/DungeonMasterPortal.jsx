@@ -1,3 +1,6 @@
+import { setTvStage } from '../lib/projectSync.js';
+import { ImagePickerGrid } from './ImagePickerGrid.jsx';
+import { SplashDialog } from './SplashDialog.jsx';
 import { ConcentrationChecks, TokenCombatFields } from './TokenCombatFields.jsx';
 import { InitiativeImportDialog, InitiativeNotice } from './InitiativeImportDialog.jsx';
 import { applyInitiative, placeCombatant } from '../lib/fiveEToolsInitiative.js';
@@ -93,6 +96,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
   const [drawingsExpanded, setDrawingsExpanded] = useState(true);
   const [activeSidebarTab, setActiveSidebarTab] = useState('journal');
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
+  const [splashOpen, setSplashOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const settingsOpenerRef = useRef(null);
   const { settings, update: updateSettings, error: settingsError } = useSettings();
@@ -1076,11 +1080,13 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
   useLayoutEffect(() => {
     if (activeSidebarTab !== 'combat') previousTab.current = activeSidebarTab;
   }, [activeSidebarTab]);
+  const showStage = (mode, splash) => setTvStage(setState, mode, splash);
+
   const keyboardHandler = useRef(null);
   useLayoutEffect(() => {
     keyboardHandler.current = (event) => {
       const mod = event.metaKey || event.ctrlKey;
-      if (event.defaultPrevented || isSpellLibraryOpen || importing) return;
+      if (event.defaultPrevented || isSpellLibraryOpen || splashOpen || importing) return;
       if (event.key === 'Escape') {
         const openMenus = shellRef.current?.querySelectorAll('.project-sidebar details[open]');
         if (openMenus?.length && event.target?.closest?.('.project-sidebar')) {
@@ -1110,8 +1116,13 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
       if (isSettingsOpen) return;
       if (!isSpellShortcutTarget(event.target)) return;
       if (isShortcutsOpen || isCreateTokenOpen || libraryMode || mapImportKind || isFiveEToolsMapImportOpen || boardDeleteTarget || event.target?.closest?.('[role=dialog], dialog, [role=menu]')) return;
-      if (!mod && !event.altKey && ['a', 'c', 'n'].includes(event.key.toLowerCase())) {
+      if (!mod && !event.altKey && ['a', 'c', 'n', 'k'].includes(event.key.toLowerCase())) {
         if (event.repeat || document.querySelector('dialog[open], [role="dialog"]')) return;
+        if (event.key.toLowerCase() === 'k') {
+          event.preventDefault();
+          showStage(state.tvStage.mode === 'board' ? 'blackout' : 'board');
+          return;
+        }
         if (event.shiftKey && event.key.toLowerCase() !== 'n') return;
         if (event.key.toLowerCase() === 'a') {
           if (!selectedToken) return;
@@ -1254,7 +1265,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
           <ImportFeedback feedback={assetAttempts.feedback} />
         </div>
       )}
-      <div className={`gm-shell${isInspectorHidden ? ' inspector-hidden' : ''}`} data-motion={motion.mode} style={sidebarStyle} ref={shellRef} inert={isSettingsOpen || importing}>
+      <div className={`gm-shell${isInspectorHidden ? ' inspector-hidden' : ''}`} data-motion={motion.mode} style={sidebarStyle} ref={shellRef} inert={isSettingsOpen || splashOpen || importing}>
         <ProjectSidebar
           name={projects.find((project) => project.id === openProjectId)?.name}
           boards={state.boards}
@@ -1287,6 +1298,9 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
           canPublish={!playerMove.busy}
         />
         <Topbar
+          stage={state.tvStage.mode}
+          onStage={showStage}
+          onSplash={() => setSplashOpen(true)}
           {...roundControls}
           revealBoardNavigation={revealBoardNavigation}
           action={playerMove.action}
@@ -1819,14 +1833,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
                   {imageAssets.length > 0 && (
                     <details className="asset-picker">
                       <summary>Pick image from project assets</summary>
-                      <div className="asset-picker-grid">
-                        {imageAssets.map((asset) => (
-                          <button key={asset.id} title={`Use ${asset.name} for this token`} onClick={() => useAssetForSelectedToken(asset)}>
-                            <img decoding="async" loading="lazy" src={asset.thumbnail || asset.path} onError={(event) => { if (event.currentTarget.getAttribute('src') !== asset.path) event.currentTarget.src = asset.path; }} alt="" />
-                            <span>{asset.name}</span>
-                          </button>
-                        ))}
-                      </div>
+                      <ImagePickerGrid images={imageAssets} title={(asset) => `Use ${asset.name} for this token`} onPick={useAssetForSelectedToken} />
                     </details>
                   )}
                 </section>
@@ -1943,6 +1950,9 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
 
       {importing && <InitiativeImportDialog board={board} baseUrl={state.fiveEToolsBaseUrl}
         onClose={() => setImportBoard(null)} onImport={importInitiative} />}
+      {splashOpen && <SplashDialog stage={state.tvStage} images={imageAssets} textSize={settings.tvTextSize}
+        upload={uploadProjectAsset} onClose={() => setSplashOpen(false)}
+        onShow={(splash) => { showStage('splash', splash); setSplashOpen(false); }} />}
       {isSettingsOpen && (
         <SettingsDialog settings={settings} onChange={updateSettings} error={settingsError}
           onClose={() => setIsSettingsOpen(false)} returnFocusTo={settingsOpenerRef.current} updates={desktopUpdates} />

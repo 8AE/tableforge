@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { builtinModules } from 'node:module';
 
@@ -56,6 +57,7 @@ function runtimeImports(entries = entryPoints) {
     files.add(file);
     for (const specifier of specifiers(fs.readFileSync(file, 'utf8'))) {
       if (specifier.startsWith('.')) queue.push(resolveLocal(file, specifier));
+      else if (specifier.startsWith('#')) queue.push(fileURLToPath(import.meta.resolve(specifier)));
       else if (!specifier.startsWith('node:') && !runtimeProvided.has(packageName(specifier))) packages.set(packageName(specifier), path.relative(root, file));
     }
   }

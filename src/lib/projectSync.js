@@ -1,4 +1,4 @@
-import { migrateState } from './board.js';
+import { migrateState, normalizeTvStage } from './board.js';
 
 export function isProjectPayload(payload) {
   return Array.isArray(payload?.projects);
@@ -23,8 +23,30 @@ function playerBoard(board) {
   return { ...board, combat: { ...combat, order: tokenOrder, turn: tokenOrder.indexOf(current) } };
 }
 
+export function setTvStage(setState, mode, splash) {
+  setState((current) => ({
+    ...current, tvStage: { ...current.tvStage, mode, splash: splash ?? current.tvStage.splash },
+  }), { skipHistory: true });
+}
+
+export function shouldFadeStage(current, next) {
+  if (!current || !next || current.mode === 'blackout' || next.mode === 'blackout') return false;
+  if (current.mode !== next.mode) return current.mode === 'splash' || next.mode === 'splash';
+  return next.mode === 'splash' && ['title', 'subtitle', 'assetId'].some((key) => current.splash[key] !== next.splash[key]);
+}
+
+export function historySnapshot({ tvStage, ...snapshot }) {
+  return snapshot;
+}
+
+export function restoreSnapshot(snapshot, current) {
+  return { ...snapshot, tvStage: current.tvStage };
+}
+
 export function projectForPlayer(project) {
   const state = { ...project.state };
+  const { mode, splash } = normalizeTvStage(state.tvStage, project.assets ?? []);
+  state.tvStage = mode === 'splash' ? { mode, splash } : { mode };
   if (Array.isArray(state.boards)) state.boards = state.boards.map(playerBoard);
   if (state.board) state.board = playerBoard(state.board);
   return { ...project, state };
@@ -32,7 +54,7 @@ export function projectForPlayer(project) {
 
 function migratePlayerState(project) {
   const { state } = projectForPlayer(project);
-  const migrated = migrateState(state);
+  const migrated = migrateState(state, project.assets ?? []);
   // GM migration repairs missing turns by selecting another combatant.
   const boards = state.boards?.length ? state.boards : [state.board];
   migrated.boards.forEach((board, index) => {
@@ -59,7 +81,7 @@ export function mergeProjects(current, incoming, pendingProjectId, mode = 'dm') 
         assets: Array.isArray(project.assets) ? project.assets : local.assets,
       };
     }
-    return { ...project, state: mode === 'player' ? migratePlayerState(project) : migrateState(project.state) };
+    return { ...project, state: mode === 'player' ? migratePlayerState(project) : migrateState(project.state, project.assets ?? []) };
   });
   return next.length === current.length && next.every((project, index) => project === current[index])
     ? current

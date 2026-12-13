@@ -11,6 +11,14 @@ files:
   - server.js
   - server/**/*
   - src/lib/board.js
+  - src/lib/lighting5e.js
+  - src/lib/originNudge.js
+  - src/lib/wallSignature.js
+  - src/lib/spellOccluders.js
+  - src/lib/spellEffects.js
+  - src/lib/spellGeometry.js
+  - src/lib/spellPlacement.js
+  - src/lib/spellMotion.js
   - src/lib/projectSync.js
   - src/lib/combatState.js
   - src/lib/spellState.js

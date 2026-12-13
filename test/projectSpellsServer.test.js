@@ -232,3 +232,47 @@ test('player door clicks only toggle an unlocked door on the displayed board', a
   before.state.boards[1].dungeonMetadata.doors[0].state = 'closed';
   assert.deepEqual(after, { ...before, updatedAt: after.updatedAt });
 });
+
+test('player door rejects darkness, covered boards and oversized JSON without writing', async () => {
+  const project = makeProject('Hidden player doors');
+  const [board] = project.state.boards;
+  board.lighting = { ...board.lighting, enabled: true, ambient: 'dark' };
+  board.tokens = [];
+  board.doors = [{ id: 'gate', state: 'closed', position: { x: 5, y: 4 } }];
+  assert.equal((await sendProject(project)).status, 201);
+  const click = (extra) => fetch(`${url}/${project.id}/player-door`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ boardId: board.id, doorId: 'gate', extra }),
+  });
+  const before = await getProject(project.id);
+  assert.equal((await click()).status, 404);
+  assert.deepEqual(await getProject(project.id), before);
+  board.lighting.enabled = false;
+  assert.equal((await sendProject(project, 'PUT')).status, 200);
+  const visible = await getProject(project.id);
+  assert.equal((await click('a'.repeat(1024))).status, 413);
+  assert.deepEqual(await getProject(project.id), visible);
+  project.state.tvStage.mode = 'blackout';
+  assert.equal((await sendProject(project, 'PUT')).status, 200);
+  const covered = await getProject(project.id);
+  assert.equal((await click()).status, 404);
+  assert.deepEqual(await getProject(project.id), covered);
+});
+
+test('a burst from one IP throttles even a valid player door click without a write', async () => {
+  const project = makeProject('Door throttle');
+  const [board] = project.state.boards;
+  board.doors = [{ id: 'gate', state: 'closed' }];
+  assert.equal((await sendProject(project)).status, 201);
+  const before = await getProject(project.id);
+  const click = (doorId) => fetch(`${url}/${project.id}/player-door`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ boardId: board.id, doorId }),
+  });
+  const burst = await Promise.all(Array.from({ length: 24 }, () => click('missing')));
+  assert.ok(burst.some(({ status }) => status === 429));
+  const blocked = await click('gate');
+  assert.equal(blocked.status, 429);
+  assert.equal(blocked.headers.get('retry-after'), '1');
+  assert.deepEqual(await getProject(project.id), before);
+});

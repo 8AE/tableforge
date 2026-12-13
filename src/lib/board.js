@@ -91,6 +91,7 @@ export function makeBoard(name = 'Blackstone Crossing', gridMode = GRID_SQUARE_5
 const firstBoard = makeBoard();
 
 export const defaultState = {
+  tvStage: normalizeTvStage(),
   boards: [firstBoard],
   activeBoardId: firstBoard.id,
   playerBoardId: firstBoard.id,
@@ -104,6 +105,7 @@ export function makeProject(name = 'New Campaign') {
     id: uid('project'),
     name,
     state: {
+      tvStage: normalizeTvStage(),
       boards: [board],
       activeBoardId: board.id,
       playerBoardId: board.id,
@@ -115,10 +117,36 @@ export function makeProject(name = 'New Campaign') {
   };
 }
 
-export function migrateState(raw) {
+// Assets live beside state. Local edits can precede the next asset poll, so
+// validate references when loading a project with its authoritative list.
+export function normalizeTvStage(input, assets) {
+  const own = (object, key) => object && Object.hasOwn(object, key) ? object[key] : undefined;
+  const field = (object, key, length) => {
+    const value = own(object, key);
+    return typeof value === 'string' ? value.slice(0, length) : '';
+  };
+  const assetId = (object) => {
+    const id = own(object, 'assetId');
+    if (typeof id !== 'string' || !id.trim()) return null;
+    return assets === undefined || (Array.isArray(assets) && assets.some((asset) => asset?.id === id)) ? id : null;
+  };
+  const splash = own(input, 'splash');
+  const handout = own(input, 'handout');
+  const handoutId = assetId(handout);
+  const mode = own(input, 'mode');
+  return {
+    mode: mode === 'blackout' || mode === 'splash' || (mode === 'handout' && handoutId) ? mode : 'board',
+    splash: { title: field(splash, 'title', 80), subtitle: field(splash, 'subtitle', 160), assetId: assetId(splash) },
+    handout: { assetId: handoutId, caption: field(handout, 'caption', 200) },
+  };
+}
+
+export function migrateState(raw, assets = raw?.assets) {
+  const tvStage = normalizeTvStage(raw && Object.hasOwn(raw, 'tvStage') ? raw.tvStage : null, assets);
   if (raw?.boards?.length) {
     return {
       ...raw,
+      tvStage,
       fiveEToolsBaseUrl: raw.fiveEToolsBaseUrl || 'https://5e.tools/',
       tokenLibrary: (raw.tokenLibrary || []).map((token) => normalizeLibraryToken(token)),
       boards: raw.boards.map(normalizeBoard),
@@ -151,7 +179,7 @@ export function migrateState(raw) {
       combat: normalizeCombat(raw.board.combat, tokens),
       drawings: (raw.drawings || []).map((drawing) => normalizeDrawing(drawing)),
     };
-    return { boards: [migrated], activeBoardId: migrated.id, playerBoardId: migrated.id, tokenLibrary: [], fiveEToolsBaseUrl: 'https://5e.tools/' };
+    return { tvStage, boards: [migrated], activeBoardId: migrated.id, playerBoardId: migrated.id, tokenLibrary: [], fiveEToolsBaseUrl: 'https://5e.tools/' };
   }
 
   return defaultState;

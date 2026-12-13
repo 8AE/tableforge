@@ -1,10 +1,16 @@
 {
   "name": "tableforge",
-  "version": "1.13.5",
+  "version": "1.13.6",
   "description": "Desktop-ready Dungeons & Dragons table display.",
   "author": "Tableforge",
   "private": true,
   "type": "module",
+  "imports": {
+    "#spell-library": {
+      "browser": "./src/lib/spellLibrary.js",
+      "default": "./server/spellCatalog.js"
+    }
+  },
   "main": "desktop/main.js",
   "scripts": {
     "dev": "vite --host 127.0.0.1",

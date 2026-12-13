@@ -389,3 +389,57 @@ body.dark .app-player .player-screen { --ov-tv-black: var(--onprimary); }
 }
 .board-player .hex50-token .token-initials { position: relative; }
 .board-player .hex50-token .tv-marks { border-radius: 50%; }
+
+.app-player .player-screen[data-stage="loading"],
+.app-player .player-screen[data-stage="blackout"] { background: var(--tv-blackout); cursor: none; }
+.app-player .player-screen[data-stage="splash"] { cursor: none; }
+
+/* The browser blends snapshots, so the live canvas can unmount at the swap. */
+::view-transition-old(root), ::view-transition-new(root) {
+  animation-duration: var(--dur-stage);
+  animation-timing-function: linear;
+}
+
+.tv-splash {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  overflow: hidden;
+  text-align: center;
+  padding: 5%;
+  background: var(--tv-splash-bg);
+  color: var(--tv-splash-ink);
+}
+.tv-splash img, .tv-splash:has(img)::after {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tv-splash:has(img) { background: var(--tv-blackout); color: var(--tv-chip-ink); }
+.tv-splash:has(img)::after { content: ""; background: var(--tv-splash-scrim); }
+.splash-text { position: relative; z-index: 1; max-width: 70%; overflow-wrap: anywhere; text-wrap: balance; }
+.tv-splash h1 {
+  margin: 0;
+  font-size: calc(72 * var(--tv-u));
+  line-height: 1.05;
+  font-weight: 600;
+  letter-spacing: -.02em;
+}
+.tv-splash p {
+  margin: 0;
+  white-space: pre-line;
+  font-size: calc(32 * var(--tv-u));
+  line-height: 1.35;
+  color: var(--tv-splash-ink2);
+}
+.tv-splash h1 + p { margin-top: calc(20 * var(--tv-u)); }
+.tv-splash img + .splash-text p { color: color-mix(in srgb, var(--tv-chip-ink) 84%, transparent); }
+.tv-splash .logo-mark { width: auto; height: calc(120 * var(--tv-u)); color: var(--tv-splash-ink2); opacity: .6; }
+
+.sp-prev .tv-splash { --tv-u: calc(100cqw / 1920 * var(--tv-text, 1)); font-weight: 400; }
+.sp-prev[data-tv-text="small"] { --tv-text: .85; }
+.sp-prev[data-tv-text="large"] { --tv-text: 1.35; }

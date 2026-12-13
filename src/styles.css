@@ -529,6 +529,58 @@ label {
 .gm-topbar .top-actions { gap: 8px; }
 .gm-topbar .btn:not(.btn-icon) { min-height: 36px; padding-block: 7px; }
 
+.stage-control {
+  display: inline-flex;
+  height: 36px;
+  white-space: nowrap;
+  border-radius: var(--r-pill);
+}
+.stage-control > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 12px 0 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: inherit;
+  background: var(--surface);
+  color: var(--ink);
+  font: 500 14px var(--font);
+}
+.stage-trigger:hover { background: var(--hover); }
+.stage-trigger[aria-expanded="true"] { background: var(--selected); }
+.stage-control[data-covered="true"] { background: var(--covered-bg); }
+.stage-control[data-covered="true"] > button {
+  border: 0;
+  font-weight: 600;
+  color: var(--covered-ink);
+  background: transparent;
+}
+.stage-control .stage-return { border-radius: var(--r-pill) 0 0 var(--r-pill); }
+.stage-return span { width: 1px; height: 16px; background: var(--covered-ink); opacity: .4; }
+.stage-control[data-covered="true"] .stage-trigger {
+  width: 34px;
+  padding: 0;
+  border-radius: 0 var(--r-pill) var(--r-pill) 0;
+  border-left: 1px solid color-mix(in srgb, var(--covered-ink) 30%, transparent);
+}
+.stage-control[data-covered="true"] > button:hover { background: var(--covered-hover); }
+.stage-control[data-covered="true"] > button:active { background: var(--covered-pressed); }
+.stage-control .combat-menu { min-width: min(280px, 100vw - 16px); border-radius: 14px; box-shadow: var(--shadow-lg); }
+.stage-control h3 { margin: 0; padding: 6px 10px 4px; color: var(--ink3); font-size: 12px; }
+.stage-control .combat-menu button { justify-content: flex-start; gap: 10px; min-height: 36px; font-size: 14px; }
+.stage-control kbd { margin-left: auto; padding: 2px 6px; background: var(--sunken); border: 1px solid var(--border-strong); border-radius: 5px; }
+.stage-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+@media (max-width: 480px) {
+  .gm-topbar .board-grid-meta { display: none; }
+  .stage-control .stage-return { padding-inline: 7px; gap: 5px; font-size: 13px; }
+  .stage-return svg { display: none; }
+}
+@media (max-width: 359px) {
+  .stage-control .stage-return { padding-inline: 5px; gap: 4px; font-size: 11px; }
+}
+
 .history-actions {
   display: inline-flex;
   gap: 8px;

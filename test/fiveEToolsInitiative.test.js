@@ -183,3 +183,12 @@ test('the bestiary timeout also releases an import if a request ignores abort', 
   timeout.callback();
   assert.deepEqual(await pending, [undefined]);
 });
+
+test('skip nameless rows and count them in the import summary', () => {
+  for (const missing of [[{ n: '  ' }], [null, {}, { n: { n: '' } }]]) {
+    const tracker = bare([...missing, { n: 'Kara', i: 12 }]);
+    assert.deepEqual(tracker.rows.map(({ name }) => name), ['Kara']);
+    const { summary } = applyInitiative(makeBoard(), tracker, [{ tokenId: 'hero-1' }]);
+    assert.ok(summary.includes(missing.length === 1 ? 'Skipped 1 row with no name.' : 'Skipped 3 rows with no name.'));
+  }
+});
