@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { makeBoard, migrateState, normalizeBoard, normalizeBoardToken } from '../src/lib/board.js';
+import {
+  addCombatants, applyDamage, applyHealing, concentratingSpells, concentrationDc, endCombat,
+  healthState, isConcentrating, nextTurn, normalizeCombat, normalizeTokenCombat, parseHpValue,
+  previousTurn, removeCombatant, rollInitiative, setInitiative, setTempHp, showStatusOnTv,
+  sortOrder, startCombat, tokenSide,
+} from '../src/lib/combat.js';
+import { fiveEToolsMonsterResult, monsterResultToLibraryToken } from '../src/lib/fiveEToolsMonsters.js';
+import { advanceSpellRound, previousSpellRound } from '../src/lib/spellInspector.js';
+
+const hero = { id: 'hero', hp: { cur: 6, max: 10, temp: 3 }, conditions: ['prone'] };
+const down = { id: 'down', hp: { cur: 0, max: 10, temp: 0 } };
+const foe = { ...down, id: 'foe', layer: 'dm' };
+const spell = { id: 'cloud', spellId: 'fog-cloud', casterId: 'hero', concentration: true, roundsLeft: 1, x: 2, y: 3 };
+
+function encounter(tokens = [hero, foe, down]) {
+  return addCombatants({ tokens, round: 4, effects: [spell] }, tokens.map(({ id }) => id));
+}
+
+test('legacy and multi-board projects default combat without writing token defaults', () => {
+  const tokens = makeBoard().tokens.map(normalizeBoardToken);
+  for (const state of [{ board: { id: 'old' }, tokens }, { boards: [{ id: 'old', tokens }] }]) {
+    const [board] = migrateState(state).boards;
+    assert.deepEqual(board.combat, { active: false, turn: 0, order: [], showOnTv: true });
+    assert.deepEqual(board.tokens, tokens);
+    for (const token of board.tokens) {
+      for (const key of ['hp', 'side', 'conditions', 'dead', 'exhaustion', 'showStatusOnTv']) {
+        assert.equal(Object.hasOwn(token, key), false);
+      }
+      assert.equal(showStatusOnTv(token), true);
+    }
+  }
+});
+
+test('legacy migration cleans combat fields and leaves invisibility independent', () => {
+  const token = { id: 'a', invisible: false, conditions: ['prone', 'invisible', 'prone', 'unknown', 'blinded'],
+    hp: { cur: 20, max: 8.9, temp: -4 }, exhaustion: 9, side: 'npc', dead: 'yes', showStatusOnTv: false };
+  const [board] = migrateState({ board: { combat: { order: [{ tokenId: 'a' }] } }, tokens: [token] }).boards;
+  assert.equal(board.combat.order[0].tokenId, 'a');
+  const [saved] = board.tokens;
+  assert.deepEqual(saved.conditions, ['blinded', 'prone']);
+  assert.equal(saved.invisible, false);
+  assert.deepEqual(saved.hp, { cur: 8, max: 8, temp: 0 });
+  assert.equal(saved.exhaustion, 6);
+  assert.equal(showStatusOnTv(saved), false);
+  assert.equal(saved.side, undefined);
+  assert.equal(saved.dead, undefined);
+  assert.deepEqual(normalizeTokenCombat({ hp: { max: 0 }, conditions: 'prone', exhaustion: -5 }), { exhaustion: 0 });
+  assert.deepEqual(normalizeTokenCombat({ hp: { max: 12, cur: -5 } }).hp, { max: 12, cur: 0, temp: 0 });
+});
+
+test('HP changes are immutable, consume temp first and cap healing', () => {
+  assert.deepEqual(applyDamage(hero, 2).hp, { cur: 6, max: 10, temp: 1 });
+  assert.deepEqual(applyDamage(hero, 5).hp, { cur: 4, max: 10, temp: 0 });
+  assert.equal(applyDamage(hero, 50).hp.cur, 0);
+  assert.deepEqual(applyHealing(hero, 10).hp, { cur: 10, max: 10, temp: 3 });
+  assert.equal(setTempHp(hero, 1).hp.temp, 1);
+  assert.deepEqual(hero.hp, { cur: 6, max: 10, temp: 3 });
+  const untracked = { id: 'x' };
+  for (const edit of [applyDamage, applyHealing, setTempHp]) assert.equal(edit(untracked, 5), untracked);
+});
+
+test('health thresholds, manual death and side overrides', () => {
+  assert.equal(healthState({ dead: true }), 'none');
+  assert.equal(healthState(hero), 'healthy');
+  assert.equal(healthState(applyDamage(hero, 4)), 'bloodied');
+  assert.equal(healthState({ ...hero, dead: true }), 'dead');
+  assert.equal(healthState(down), 'downed');
+  assert.equal(healthState(foe), 'dead');
+  assert.equal(healthState({ ...foe, side: 'party' }), 'downed');
+  assert.equal(tokenSide({ meta: { importKey: '5etools-MM-Guard' } }), 'foe');
+});
+
+test('positive bestiary HP values include averages and dice annotations', () => {
+  for (const value of [45, '45', '45 (6d8+18)', '45 (6d8 + 18)']) assert.equal(parseHpValue(value), 45);
+  for (const value of [0, -4, '—', '', '6d8', '2 per level', null]) assert.equal(parseHpValue(value), null);
+  for (const [hp, expected] of [[{ average: 11 }, 11], [{ special: '—' }, null]]) {
+    const result = fiveEToolsMonsterResult({ name: 'Guard', source: 'MM', hp });
+    assert.equal(parseHpValue(monsterResultToLibraryToken(result).meta.hp), expected);
+  }
+});
+
+test('only linked, ongoing non-instant effects concentrate', () => {
+  const board = { effects: [spell, ...[
+    { spellId: 'fireball', pinned: true }, { casterId: undefined }, { casterId: 'other' },
+    { concentration: false }, { roundsLeft: 0 }, { roundsLeft: 0, endedRound: 2 },
+  ].map((fields) => ({ ...spell, ...fields }))] };
+  assert.deepEqual(concentratingSpells(board, 'hero'), [spell]);
+  assert.equal(isConcentrating(board, undefined), false);
+  assert.equal(isConcentrating(board, 'hero'), true);
+  assert.equal(concentrationDc(5), 10);
+  assert.equal(concentrationDc(25), 12);
+});
+
+test('initiative is stable for ties, with unrolled entries last', () => {
+  assert.equal(rollInitiative(-1, () => 0), 0);
+  assert.equal(rollInitiative(2, () => 0.999), 22);
+  let board = addCombatants(encounter([...encounter().tokens, { id: 'extra' }]), ['hero', 'missing']);
+  for (const [id, value] of [['hero', -1], ['foe', 15], ['down', 15]]) board = setInitiative(board, id, value);
+  assert.deepEqual(sortOrder(board.combat.order).map(({ tokenId }) => tokenId), ['foe', 'down', 'hero', 'extra']);
+  assert.equal(board.combat.order[0].tokenId, 'hero');
+});
+
+test('turns skip dead foes, retain downed party and wrap through the shared round controls', () => {
+  const first = startCombat(encounter());
+  assert.equal(first.round, 4);
+  const last = nextTurn(first);
+  assert.equal(last.combat.turn, 2);
+  assert.equal(last.round, 4);
+  assert.deepEqual(previousTurn(last), first);
+  const wrapped = nextTurn(last);
+  assert.equal(wrapped.round, 5);
+  assert.equal(wrapped.combat.turn, 0);
+  assert.deepEqual(wrapped.effects, [{ ...spell, roundsLeft: 0, endedRound: 5 }]);
+  assert.deepEqual(wrapped.effects, advanceSpellRound(last).effects);
+  assert.equal(isConcentrating(wrapped, 'hero'), false);
+  assert.deepEqual(previousTurn(wrapped).effects, previousSpellRound(wrapped).effects);
+  assert.deepEqual(previousTurn(wrapped), last);
+  assert.deepEqual(endCombat(first), encounter());
+});
+
+test('round one, inactive, empty and all-dead orders stay put', () => {
+  const first = startCombat({ ...encounter([foe, hero]), round: 1 });
+  assert.equal(first.combat.turn, 1);
+  assert.equal(previousTurn(first), first);
+  assert.equal(nextTurn(first).round, 2);
+  for (const board of [encounter(), startCombat(encounter([])), startCombat(encounter([foe, { id: 'x', dead: true }]))]) {
+    assert.equal(nextTurn(board), board);
+    assert.equal(previousTurn(board), board);
+  }
+});
+
+test('pruning uses original positions, accepts turnIndex, clamps and wraps without ticking spells', () => {
+  const tokens = [hero, down];
+  const order = ['missing', 'hero', 'hero', null, 'down'].map((tokenId) => ({ tokenId, initiative: Infinity }));
+  const combat = normalizeCombat({ order, active: true, turnIndex: 2, showOnTv: false }, tokens);
+  assert.deepEqual(combat, { active: true, turn: 1, showOnTv: false,
+    order: [{ tokenId: 'hero', initiative: null }, { tokenId: 'down', initiative: null }] });
+  assert.equal(normalizeCombat({ order, turn: 99 }, tokens).turn, 1);
+  assert.equal(normalizeCombat({ order, turn: 1 }, tokens).turn, 0);
+  const board = startCombat(encounter([hero, down, { id: 'last' }]));
+  const middle = nextTurn(board);
+  const deleted = normalizeBoard({ ...middle, tokens: [hero, { id: 'last' }] });
+  assert.equal(deleted.combat.order[deleted.combat.turn].tokenId, 'last');
+  assert.equal(deleted.round, 4);
+  assert.equal(removeCombatant(middle, 'hero').combat.turn, 0);
+  const wrapped = removeCombatant(nextTurn(middle), 'last');
+  assert.equal(wrapped.combat.turn, 0);
+  assert.equal(wrapped.round, 4);
+  assert.deepEqual(wrapped.effects, [spell]);
+  assert.equal(wrapped.tokens.length, 3);
+});

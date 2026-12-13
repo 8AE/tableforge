@@ -63,3 +63,19 @@ test('project persistence strips invalid expiration rounds and stamps on active 
   });
   assert.deepEqual(boards[0].effects, [...invalid.map(() => ({ roundsLeft: 0 })), { roundsLeft: 1 }, {}]);
 });
+
+test('server combat normalization is stable across JSON saves and preserves legacy token fields', () => {
+  const legacy = { id: 'hero', meta: { hp: '45' }, invisible: true };
+  const board = {
+    round: 3, tokens: [legacy, { id: 'npc', hp: { max: 7, cur: -1 }, conditions: ['invisible', 'prone'] }],
+    combat: { active: true, turn: 1, order: [{ tokenId: 'hero' }, { tokenId: 'gone' }, { tokenId: 'npc' }] },
+  };
+  const saved = normalizeProjectSpells({ boards: [board] });
+  assert.deepEqual(saved.boards[0], {
+    round: 3, tokens: [legacy, { id: 'npc', hp: { max: 7, cur: 0, temp: 0 }, conditions: ['prone'] }],
+    combat: { active: true, turn: 1, showOnTv: true, order: [
+      { tokenId: 'hero', initiative: null }, { tokenId: 'npc', initiative: null },
+    ] },
+  });
+  assert.deepEqual(normalizeProjectSpells(JSON.parse(JSON.stringify(saved))), saved);
+});

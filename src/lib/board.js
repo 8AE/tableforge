@@ -1,3 +1,4 @@
+import { normalizeCombat, normalizeTokenCombat } from './combatState.js';
 import { normalizeSpellInspectorFields, normalizeSpellRound } from './spellState.js';
 
 export const STORAGE_KEY = 'tableforge-board-state';
@@ -63,6 +64,7 @@ export function makeBoard(name = 'Blackstone Crossing', gridMode = GRID_SQUARE_5
     doors: [],
     effects: [],
     round: 1,
+    combat: normalizeCombat(),
     spellTemplates: normalizeSpellTemplates(),
     tokens: [
       { id: 'hero-1', x: 5, y: 7, label: 'Kara', color: '#3ea7ff', layer: 'player', size: 1, visible: true, visionEnabled: true },
@@ -125,6 +127,7 @@ export function migrateState(raw) {
   }
 
   if (raw?.board) {
+    const tokens = (raw.tokens || raw.board.tokens || []).map(normalizeBoardToken);
     const migrated = {
       id: uid('board'),
       ...raw.board,
@@ -144,7 +147,8 @@ export function migrateState(raw) {
       effects: normalizeEffects(raw.board.effects),
       round: normalizeSpellRound(raw.board.round),
       spellTemplates: normalizeSpellTemplates(raw.board.spellTemplates),
-      tokens: (raw.tokens || []).map((token) => normalizeBoardToken(token)),
+      tokens,
+      combat: normalizeCombat(raw.board.combat, tokens),
       drawings: (raw.drawings || []).map((drawing) => normalizeDrawing(drawing)),
     };
     return { boards: [migrated], activeBoardId: migrated.id, playerBoardId: migrated.id, tokenLibrary: [], fiveEToolsBaseUrl: 'https://5e.tools/' };
@@ -335,7 +339,7 @@ export function normalizeBoardToken(input) {
   return {
     ...entityBase('token', token),
     visionEnabled: true,
-    ...withoutLegacyVision(token),
+    ...normalizeTokenCombat(withoutLegacyVision(token)),
     ...migrateTokenLighting(token),
     tokenKind,
     vehicle: normalizeVehicleToken(token.vehicle, token),
@@ -427,6 +431,7 @@ function normalizeEffects(effects) {
 }
 
 export function normalizeBoard(board = {}) {
+  const tokens = (board.tokens || []).map(normalizeBoardToken);
   return {
     ...board,
     grid: normalizeGrid(board.grid || { mode: board.gridMode }),
@@ -435,7 +440,8 @@ export function normalizeBoard(board = {}) {
     effects: normalizeEffects(board.effects),
     round: normalizeSpellRound(board.round),
     spellTemplates: normalizeSpellTemplates(board.spellTemplates),
-    tokens: (board.tokens || []).map((token) => normalizeBoardToken(token)),
+    tokens,
+    combat: normalizeCombat(board.combat, tokens),
     drawings: (board.drawings || []).map((drawing) => normalizeDrawing(drawing)),
     doors: normalizeDoors(board.doors || board.dungeonMetadata?.doors || []),
   };
