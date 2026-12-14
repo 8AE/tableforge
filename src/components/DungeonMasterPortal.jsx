@@ -411,6 +411,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
     }
     setArmedSpell(null);
     setSpellPicker(null);
+    if (nextTool === 'pointer') setSelected(null);
     const nextLayer = toolLayer[nextTool];
     if (nextLayer && nextLayer !== activeLayer) switchActiveLayer(nextLayer, nextTool);
     setTool(nextTool);
@@ -1160,7 +1161,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
         spellController.current?.key(spellAction, event);
         return;
       }
-      if (selectedEffect && !placement && !mod && !event.altKey) {
+      if (selectedEffect && tool !== 'pointer' && !placement && !mod && !event.altKey) {
         const key = event.key.toLowerCase();
         if (key === 'r' || key === 'p') {
           event.preventDefault();
@@ -1187,6 +1188,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
         return;
       }
       if (!mod && !event.altKey && toolByKey[event.key.toLowerCase()]) {
+        if (document.querySelector('dialog[open], [role="dialog"]')) return;
         event.preventDefault();
         activateTool(toolByKey[event.key.toLowerCase()]);
         return;
@@ -1198,9 +1200,9 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
         arrowright: [1, 0],
       };
       const arrowDelta = arrowDeltas[event.key.toLowerCase()];
-      const canEditSelection = selected?.type === 'effect'
+      const canEditSelection = tool !== 'pointer' && (selected?.type === 'effect'
         ? isEffectEditShortcutTarget(event.target)
-        : !event.target?.closest?.('.sidebar, .topbar, .project-sidebar, .layer-switcher');
+        : !event.target?.closest?.('.sidebar, .topbar, .project-sidebar, .layer-switcher'));
       if (arrowDelta && selected && !mod && !event.altKey && canEditSelection) {
         event.preventDefault();
         if (selected.type === 'multi') moveSelection(selected.items, arrowDelta[0], arrowDelta[1]);

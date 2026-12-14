@@ -65,9 +65,11 @@ test('disconnects, failed writes and shutdown release subscriptions', () => {
   const second = subscribe(relay);
   for (const event of [ping, laser, end]) relay.publish(event, 'a');
   assert.equal(relay.size, 2);
-  assert.deepEqual(first.frames, ['retry: 2000\n\n', ...[ping, laser, end].map((event) =>
-    `event: pointer\ndata: ${JSON.stringify(event)}\n\n`)]);
-  assert.deepEqual(second.frames, first.frames);
+  for (const { frames } of [first, second]) {
+    assert.match(frames[0], /^retry: 2[0-4]\d{2}\n\n$/);
+    assert.deepEqual(frames.slice(1), [ping, laser, end].map((event) =>
+      `event: pointer\ndata: ${JSON.stringify(event)}\n\n`));
+  }
   relay.close();
   assert.equal(relay.size, 0);
   assert.ok(first.response.writableEnded && second.response.writableEnded);
@@ -163,10 +165,10 @@ test('pings share the rate budget and a pending release survives saturation', as
   publisher.publish(laser);
   publisher.publish(end);
   timer.tick(999);
-  assert.equal(sent.length, 30);
+  assert.equal(sent.length, 25);
   timer.tick(1);
   await settle();
-  assert.deepEqual(sent.slice(30), [laser, end]);
+  assert.deepEqual(sent.slice(25), [laser, end]);
   publisher.close();
 });
 
@@ -182,13 +184,14 @@ test('controller filters events, defers to native retries and backs off only on 
     close() { this.closed = true; }
   }
   const client = createLiveChannelClient({
-    ...timer, boardId: 'b', EventSourceImpl: Source,
+    ...timer, boardId: 'b', EventSourceImpl: Source, random: () => 0.5,
     onEvent: (event) => received.push(event), onConnected: (state) => states.push(state),
     fetchImpl: async (...args) => { posts.push(args); throw new Error('offline'); },
   });
   client.publish(ping);
   await settle();
   assert.equal(posts[0][0], '/api/live/pointer');
+  assert.ok(posts[0][1].signal instanceof AbortSignal);
   assert.equal(posts[0][1].method, 'POST');
   assert.equal(posts[0][1].body, JSON.stringify(ping));
   source.onopen();
@@ -205,7 +208,7 @@ test('controller filters events, defers to native retries and backs off only on 
     if (delay === 500) source.onopen();
     source.readyState = 2;
     source.onerror();
-    timer.tick(delay - 1);
+    timer.tick(delay + 125 - 1);
     assert.equal(source, old);
     assert.ok(old.closed);
     timer.tick(1);
@@ -233,4 +236,23 @@ test('release cancels a scheduled frame and sends the latest position immediatel
   publisher.publish(laser);
   publisher.close();
   assert.equal(timer.count, 0);
+});
+
+test('client ids share an IP budget and expire with their last accepted event', () => {
+  let now = 0;
+  const relay = createLiveChannel({ now: () => now });
+  for (let i = 0; i < 8; i++) assert.equal(relay.publish(ping, 'a', String(i)).status, 204);
+  assert.equal(relay.publish(ping, 'a', 'new').status, 429);
+  assert.equal(relay.publish(ping, 'b', 'new').status, 204);
+  assert.equal(relay.publish(ping, 'a', '0').status, 204);
+  now = 1000;
+  for (let i = 0; i < 120; i++) assert.equal(relay.publish(ping, 'a', String(i % 4)).status, 204);
+  assert.equal(relay.publish(ping, 'a', 'new').status, 429);
+  now = 2000;
+  assert.equal(relay.publish(ping, 'a', 'new').status, 204);
+});
+
+test('wire coordinates round to thousandths of a cell', () => {
+  const { data } = validateLiveEvent({ ...laser, x: 1.234567, y: -0.87654 });
+  assert.deepEqual(JSON.parse(data), { ...laser, x: 1.235, y: -0.877 });
 });

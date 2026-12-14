@@ -86,7 +86,7 @@ async function subscribe(t) {
   assert.equal(response.headers.get('connection'), 'keep-alive');
   assert.equal(response.headers.get('x-accel-buffering'), 'no');
   const stream = frames(response.body);
-  assert.equal((await stream.next()).value, 'retry: 2000\n\n');
+  assert.match((await stream.next()).value, /^retry: 2[0-4]\d{2}\n\n$/);
   return {
     close,
     async expect(event) {
@@ -133,6 +133,9 @@ test('invalid bodies return JSON, oversized bodies are rejected before parsing',
   assert.equal(chunked.status, 413);
   assert.ok((await chunked.json()).error);
   assert.equal((await post({ ...ping, boardId: '界'.repeat(64) })).status, 413);
+  const head = await fetch(`${api}/live`, { method: 'HEAD' });
+  assert.equal(head.status, 405);
+  assert.equal(head.headers.get('allow'), 'GET');
   assert.equal((await fetch(`${api}/live/pointer`)).status, 404);
   assert.equal((await fetch(`${api}/live`, { method: 'POST' })).status, 404);
 });

@@ -1,5 +1,5 @@
 import React from 'react';
-import { BrickWall, Brush, DoorOpen, Hand, Keyboard, Lightbulb, MousePointer2, Plus, Ruler, WandSparkles } from 'lucide-react';
+import { BrickWall, Brush, DoorOpen, Hand, Keyboard, Lightbulb, LocateFixed, MousePointer2, Plus, Ruler, WandSparkles } from 'lucide-react';
 
 const tools = [
   ['select', MousePointer2, 'Select', 'V'],
@@ -11,6 +11,7 @@ const tools = [
   ['door', DoorOpen, 'Place interactive door'],
   ['light', Lightbulb, 'Lighting & Vision', 'L'],
   ['ruler', Ruler, 'Ruler / Measurement', 'M'],
+  ['pointer', LocateFixed, 'Pointer', 'G'],
 ];
 
 export const toolByKey = Object.fromEntries(tools.filter(([, , , key]) => key)

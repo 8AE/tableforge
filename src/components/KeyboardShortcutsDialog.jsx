@@ -21,6 +21,8 @@ const shortcuts = [
   ['Place spell at preview', 'Enter'],
   ['Close spell picker / Cancel placement', 'Esc'],
   ['Measure distance', 'M'],
+  ['Pointer (click to ping, hold for laser)', 'G'],
+  ['Ping at last pointer position on focused board', 'Enter'],
   ['Lighting / reveal', 'L'],
   ['Hide area with reveal tool', 'Right drag'],
   ['Add / subtract selection', 'Shift / Alt + drag'],
