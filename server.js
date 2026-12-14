@@ -172,7 +172,7 @@ function getAssetBucket(file, requestedType = '') {
 
 function getAssetCategory(file, fallback = '') {
   const normalized = String(fallback || '').trim().toLowerCase();
-  if (['map', 'token', 'token-thumbnail', 'map-thumbnail', 'music', 'audio', 'image', 'video'].includes(normalized)) return normalized;
+  if (['map', 'token', 'handout', 'token-thumbnail', 'map-thumbnail', 'music', 'audio', 'image', 'video'].includes(normalized)) return normalized;
   if (file.mimetype?.startsWith('video/')) return 'video';
   return file.mimetype?.startsWith('audio/') ? 'audio' : 'image';
 }
@@ -208,9 +208,24 @@ function remoteAssetOriginalName(displayName, remotePathname, extension) {
   return sanitizeFilename(`${rawName}${extension && !supportedAssetExtension(rawName) ? extension : ''}`);
 }
 
+async function isHandoutImage(file) {
+  const type = mimeTypeForExtension(path.extname(file.originalname).toLowerCase());
+  if (file.mimetype !== type) return false;
+  if (file.buffer) return detectImageFormat(file.buffer)?.[1] === type;
+  const handle = await fs.open(file.path, 'r');
+  try {
+    const { buffer } = await handle.read(Buffer.alloc(12), 0, 12, 0);
+    return detectImageFormat(buffer)?.[1] === type;
+  } finally {
+    await handle.close();
+  }
+}
+
 async function saveProjectAsset(project, file, fields = {}) {
   const bucket = getAssetBucket(file, fields.assetType);
-  if (!bucket || !isAllowedAsset(file, bucket)) {
+  const category = getAssetCategory(file, fields.category || fields.assetType);
+  if (!bucket || !isAllowedAsset(file, bucket)
+    || (category === 'handout' && (bucket !== 'images' || !await isHandoutImage(file)))) {
     const error = new ImportError('ASSET_UNSUPPORTED_FORMAT', 'Unsupported asset format. Use PNG, JPEG, WebP, MP3, WAV, MP4, WebM, or MOV.');
     error.status = 400;
     throw error;
@@ -242,7 +257,7 @@ async function saveProjectAsset(project, file, fields = {}) {
     originalName: file.originalname,
     bucket,
     type: bucket === 'images' ? 'image' : bucket === 'videos' ? 'video' : 'audio',
-    category: getAssetCategory(file, fields.category || fields.assetType),
+    category,
     mimeType,
     size: file.size,
     path: `/api/projects/${encodeURIComponent(project.id)}/assets/${bucket}/${encodeURIComponent(storedName)}`,
@@ -427,6 +442,11 @@ async function writeProjectUnqueued(project) {
     updatedAt: nextProjectUpdatedAt(project.id),
     assets: hasAssets ? project.assets : existing?.assets || [],
   };
+  // Validate against the committed assets even if a stale autosave follows a deletion.
+  const stage = nextProject.state.tvStage;
+  if (stage?.mode === 'handout' || stage?.mode === 'splash') {
+    nextProject.state.tvStage = normalizeTvStage(stage, nextProject.assets);
+  }
   await ensureProjectFolders(project.id);
   await writeJsonAtomic(projectFile(project.id), nextProject);
   lastProjectWriteMs.set(project.id, Date.parse(nextProject.updatedAt));
@@ -465,7 +485,7 @@ async function pruneBoardAssets(project, removedBoard) {
     remainingRefs.add(token.vehicle?.backgroundImage);
   }
   for (const asset of project.assets || []) {
-    if (asset.id === project.state?.tvStage?.splash?.assetId) remainingRefs.add(asset.path);
+    if (asset.category === 'handout' || asset.id === project.state?.tvStage?.splash?.assetId) remainingRefs.add(asset.path);
     if (asset.thumbnail && remainingRefs.has(asset.path)) remainingRefs.add(asset.thumbnail);
   }
   // A removed background takes its picker thumbnail with it.
@@ -898,7 +918,8 @@ app.put('/api/projects/:id', async (request, response) => {
   }
   const stage = project.state.tvStage;
   if (stage && typeof stage === 'object' && !Array.isArray(stage)) {
-    const { splash } = stage;
+    const { splash, handout } = stage;
+    if (typeof handout?.caption === 'string') handout.caption = handout.caption.trim().slice(0, 200);
     if (typeof splash?.title === 'string') splash.title = splash.title.trim().slice(0, 80);
     if (typeof splash?.subtitle === 'string') splash.subtitle = splash.subtitle.trim().slice(0, 160);
   }
@@ -1061,8 +1082,48 @@ app.get('/api/projects/:projectId/assets', async (request, response) => {
   response.json({ assets: player ? stageForPlayer(project).assets : project.assets || [] });
 });
 
+const handoutRoute = '/api/projects/:projectId/assets/:assetId';
+
+async function editHandout(request, response) {
+  const { projectId, assetId } = request.params;
+  const rename = request.method === 'PATCH';
+  const name = typeof request.body?.name === 'string' ? request.body.name.trim() : '';
+  if (rename && (!name || name.length > 120)) {
+    response.status(400).json({ error: 'Use a handout name between 1 and 120 characters.' });
+    return;
+  }
+  const saved = await withProjectWrite(projectId, async () => {
+    const project = await readProject(projectId);
+    const handout = project?.assets?.find((asset) => asset.id === assetId && asset.category === 'handout');
+    if (!handout) return null;
+    if (rename) {
+      handout.name = name;
+      return writeProjectUnqueued(project);
+    }
+    const removed = project.assets.filter((asset) => asset === handout
+      || (handout.thumbnail && asset.category === 'map-thumbnail' && asset.path === handout.thumbnail));
+    project.assets = project.assets.filter((asset) => !removed.includes(asset));
+    if (project.state.tvStage) project.state.tvStage = normalizeTvStage(project.state.tvStage, project.assets);
+    const result = await writeProjectUnqueued(project);
+    // Imported metadata must never be able to remove files outside this image directory.
+    for (const { filename, bucket } of removed) {
+      if (bucket === 'images' && typeof filename === 'string' && path.basename(filename) === filename
+        && imageExtensions.has(path.extname(filename).toLowerCase())
+        && !project.assets.some((asset) => asset.filename === filename)) {
+        await fs.rm(path.join(projectAssetDir(projectId, bucket), filename), { force: true });
+      }
+    }
+    return result;
+  });
+  if (!saved) return response.status(404).json({ error: 'Handout not found.' });
+  response.json({ assets: saved.assets });
+}
+
+app.patch(handoutRoute, editHandout);
+app.delete(handoutRoute, editHandout);
+
 // Small previews for asset pickers, keyed by the category of the full image.
-const thumbnailCategories = { token: 'token-thumbnail', map: 'map-thumbnail', image: 'map-thumbnail' };
+const thumbnailCategories = { token: 'token-thumbnail', map: 'map-thumbnail', handout: 'map-thumbnail', image: 'map-thumbnail' };
 
 app.post('/api/projects/:projectId/assets', uploadProjectAssetFile, async (request, response) => {
   const uploadedFile = request.file?.path;

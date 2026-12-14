@@ -29,7 +29,7 @@ async function expectStageAboveLayers(page) {
 async function editor(page, covered = false) {
   await button(page, covered ? 'TV stage' : 'TV: Board').click();
   const menu = page.getByRole('menu', { name: 'Show on TV' });
-  await expect(menu.getByText(/Handout/)).toHaveCount(0);
+  await expect(menu.getByRole('menuitem', { name: 'Handout...' })).toBeVisible();
   await menu.getByRole('menuitem', { name: 'Splash card...' }).click();
   return page.getByRole('dialog', { name: 'Splash card' });
 }

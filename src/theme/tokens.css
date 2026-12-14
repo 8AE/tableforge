@@ -9,6 +9,7 @@
   --tv-hs-bloodied:#FBBF24; --tv-hs-downed:#FB8A8A; --tv-hs-dead:#ECECEC; --tv-conc:#22D3EE;
   --dur-turn:150ms; --ease-out:cubic-bezier(.16,1,.3,1);
   --tv-blackout:#000000; --tv-splash-scrim:rgba(0,0,0,.55); --dur-stage:200ms;
+  --tv-handout-bg:#0A0A0C; --tv-caption-bg:rgba(10,10,12,.86); --tv-caption-ink:#FFFFFF;
 }
 body.light{
   --bg:#FFFFFF; --side:#F9F9F9; --surface:#FFFFFF; --sunken:#F4F4F5; --canvas:#F7F7F8; --hover:#F0F0F0; --selected:#ECECEC;

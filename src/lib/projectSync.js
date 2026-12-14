@@ -23,15 +23,24 @@ function playerBoard(board) {
   return { ...board, combat: { ...combat, order: tokenOrder, turn: tokenOrder.indexOf(current) } };
 }
 
-export function setTvStage(setState, mode, splash) {
+export function setTvStage(setState, mode, card) {
   setState((current) => ({
-    ...current, tvStage: { ...current.tvStage, mode, splash: splash ?? current.tvStage.splash },
+    ...current, tvStage: { ...current.tvStage, mode, ...(card && { [mode]: card }) },
   }), { skipHistory: true });
+}
+
+export function pushHandout(setState, assetId, caption) {
+  setTvStage(setState, 'handout', { assetId, caption: caption.trim().slice(0, 200) });
+}
+
+export function dismissHandout(setState) {
+  setTvStage(setState, 'board');
 }
 
 export function shouldFadeStage(current, next) {
   if (!current || !next || current.mode === 'blackout' || next.mode === 'blackout') return false;
-  if (current.mode !== next.mode) return current.mode === 'splash' || next.mode === 'splash';
+  if (current.mode !== next.mode) return true;
+  if (next.mode === 'handout') return ['assetId', 'caption'].some((key) => current.handout[key] !== next.handout[key]);
   return next.mode === 'splash' && ['title', 'subtitle', 'assetId'].some((key) => current.splash[key] !== next.splash[key]);
 }
 
@@ -46,12 +55,15 @@ export function restoreSnapshot(snapshot, current) {
 export function stageForPlayer(project) {
   const stage = project.state?.tvStage;
   const assets = Array.isArray(project.assets) ? project.assets : [];
-  const { mode, splash } = normalizeTvStage(stage, assets);
-  const shown = mode === 'splash' && splash.assetId && assets.find((asset) => asset?.id === splash.assetId);
-  // A projected handout has already lost the private reference used to validate its mode.
-  const projectedHandout = assets.length === 0 && stage?.mode === 'handout' && Object.keys(stage).length === 1;
-  const tvStage = mode === 'splash' ? { mode, splash } : { mode: projectedHandout ? 'handout' : mode };
-  return { tvStage, assets: shown ? [shown] : [] };
+  const normalized = normalizeTvStage(stage, assets);
+  const { mode } = normalized;
+  if (mode !== 'handout' && mode !== 'splash') return { tvStage: { mode }, assets: [] };
+  const card = normalized[mode];
+  const shown = card.assetId && assets.find((asset) => asset?.id === card.assetId);
+  const tvStage = { mode, [mode]: card };
+  if (!shown) return { tvStage, assets: [] };
+  const { thumbnail, ...image } = shown;
+  return { tvStage, assets: [image] };
 }
 
 export function projectForPlayer(project) {
