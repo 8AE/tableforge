@@ -56,6 +56,68 @@ async function getProject(id) {
   return (await response.json()).projects.find((project) => project.id === id);
 }
 
+test('PUT trims and caps splash text on disk without changing the rest of the stage', async () => {
+  const project = makeProject('Splash text on save');
+  delete project.state.tvStage;
+  assert.equal((await sendProject(project)).status, 201);
+  assert.equal((await sendProject(project, 'PUT')).status, 200);
+  assert.ok(!Object.hasOwn((await getProject(project.id)).state, 'tvStage'));
+
+  const stage = { mode: 'board', handout: { caption: '  Private  ' } };
+  for (const length of [5, 200]) {
+    const splash = { title: '  ' + 'x'.repeat(length) + '  ', subtitle: '  ' + 'y'.repeat(length) + '  ', assetId: 'art' };
+    project.state.tvStage = { ...stage, splash };
+    assert.equal((await sendProject(project, 'PUT')).status, 200);
+    const stored = JSON.parse(await fs.readFile(path.join(dataDir, project.id, 'project.json'), 'utf8'));
+    assert.deepEqual(stored.state.tvStage, {
+      ...stage, splash: { title: 'x'.repeat(Math.min(length, 80)), subtitle: 'y'.repeat(Math.min(length, 160)), assetId: 'art' },
+    });
+  }
+});
+
+test('player asset lists expose only the current splash background', async () => {
+  const project = makeProject('Private splash backgrounds');
+  const endpoint = `${url}/${project.id}/assets`;
+  const player = { 'X-Tableforge-Player-Id': 'b'.repeat(32) };
+  assert.equal((await fetch(endpoint, { headers: player })).status, 404);
+  assert.equal((await sendProject(project)).status, 201);
+
+  async function upload(name) {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
+    const form = new FormData();
+    form.append('assetType', 'image');
+    form.append('file', new Blob([png], { type: 'image/png' }), name);
+    const response = await fetch(endpoint, { method: 'POST', body: form });
+    assert.equal(response.status, 201);
+    return (await response.json()).asset;
+  }
+
+  async function list(headers) {
+    const response = await fetch(endpoint, { headers });
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('vary'), /X-Tableforge-Player-Id/i);
+    assert.equal(response.headers.get('cache-control'), 'no-cache');
+    return (await response.json()).assets;
+  }
+
+  const hidden = await upload('night.png');
+  const shown = await upload('dawn.png');
+  project.state.tvStage = { mode: 'board', splash: { assetId: shown.id } };
+  assert.equal((await sendProject(project, 'PUT')).status, 200);
+  assert.deepEqual(await list(player), []);
+  assert.deepEqual(await list({ 'X-Tableforge-Player-Id': '' }), []);
+  assert.deepEqual(await list(), [hidden, shown]);
+
+  project.state.tvStage.mode = 'splash';
+  assert.equal((await sendProject(project, 'PUT')).status, 200);
+  assert.deepEqual(await list(player), [shown]);
+  assert.deepEqual(await list(), [hidden, shown]);
+
+  project.state.tvStage.mode = 'blackout';
+  assert.equal((await sendProject(project, 'PUT')).status, 200);
+  assert.deepEqual(await list(player), []);
+});
+
 function setBadSpellFields(board) {
   board.spellTemplates = { metric: 'bogus', rule: 7 };
   board.effects = [{ x: 1, y: 2 }, null, [], { x: '1', y: 2 }, { x: 1 }]

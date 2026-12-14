@@ -7,9 +7,23 @@ const screen = (tv) => tv.locator('.player-screen');
 const boardContent = '.map-token, canvas, .board-player, .tv-turns, .player-hud, .spell-effects-layer, .map-viewport';
 const playerHeaders = { 'X-Tableforge-Player-Id': 'b'.repeat(32) };
 
-async function readState(request, project, headers) {
+async function readProject(request, project, headers) {
   const { projects } = await (await request.get('/api/projects', { headers })).json();
-  return projects?.find(({ id }) => id === project.id)?.state;
+  return projects?.find(({ id }) => id === project.id);
+}
+
+async function readState(request, project, headers) {
+  return (await readProject(request, project, headers))?.state;
+}
+
+async function expectStageAboveLayers(page) {
+  const topbar = await page.locator('.gm-topbar').boundingBox();
+  const pill = await page.locator('.stage-control').boundingBox();
+  const layers = await page.locator('.layer-switcher').boundingBox();
+  expect(pill.x).toBeGreaterThanOrEqual(0);
+  expect(pill.x + pill.width).toBeLessThanOrEqual(page.viewportSize().width);
+  expect(pill.y + pill.height).toBeLessThanOrEqual(layers.y);
+  expect(topbar.y + topbar.height).toBeLessThanOrEqual(layers.y);
 }
 
 async function editor(page, covered = false) {
@@ -53,6 +67,10 @@ test('old saves start on board, K respects focus, cover survives reload and undo
   await expect(label).toHaveValue('Beforek');
   await label.blur();
   await expect(board).toBeVisible();
+  for (const key of ['Shift+K', 'Control+k', 'Meta+k', 'Alt+k']) {
+    await page.keyboard.press(key);
+    await expect(board).toBeVisible();
+  }
   await page.keyboard.press('k');
   await expect(resume(page, 'Blackout')).toBeVisible();
   await page.keyboard.press('Control+z');
@@ -151,6 +169,11 @@ for (const motion of ['low-power', 'reduced']) {
     const tv = await context.newPage();
     await tv.goto('/?view=player&motion=' + motion);
     await expect(tv.locator('.board-player')).toBeVisible();
+    await expectStageAboveLayers(page);
+    await page.keyboard.press('k');
+    await expect(resume(page, 'Blackout')).toBeVisible();
+    await expectStageAboveLayers(page);
+    await resume(page, 'Blackout').click();
     await tv.evaluate(() => {
       window.transitions = 0;
       const start = document.startViewTransition?.bind(document);
@@ -164,8 +187,7 @@ for (const motion of ['low-power', 'reduced']) {
       await expect(node).toHaveCSS('transition-duration', '0s');
       await expect(node).toHaveCSS('animation-name', 'none');
     }
-    const pill = await page.locator('.stage-control').boundingBox();
-    expect(pill.x + pill.width).toBeLessThanOrEqual(380);
+    await expectStageAboveLayers(page);
     await resume(page, 'Splash').click();
     await expect(tv.locator('.board-player')).toBeVisible();
     expect(await tv.evaluate(() => window.transitions)).toBe(0);
@@ -187,13 +209,25 @@ test('splash backgrounds use project images and Remove applies on Update TV', as
     canvas.getContext('2d').fillRect(0, 0, 4, 4);
     return canvas.toDataURL().split(',')[1];
   });
+  const upload = await request.post(`/api/projects/${project.id}/assets`, {
+    multipart: { assetType: 'image', file: { name: 'dawn.png', mimeType: 'image/png', buffer: Buffer.from(buffer, 'base64') } },
+  });
+  expect(upload.status()).toBe(201);
+  const { asset } = await upload.json();
   await file.setInputFiles({ name: 'night.png', mimeType: 'image/png', buffer: Buffer.from(buffer, 'base64') });
   await expect(dialog.locator('.sp-prev img')).toBeVisible();
   await button(dialog, 'Remove').click();
+  const player = () => readProject(request, project, playerHeaders);
+  const playerAssets = async () => (await request.get(`/api/projects/${project.id}/assets`, { headers: playerHeaders })).json();
+  expect(await player()).toMatchObject({ assets: [], state: { tvStage: { mode: 'board' } } });
+  expect(await playerAssets()).toEqual({ assets: [] });
   await button(dialog, 'Choose image').click();
-  await dialog.locator('.asset-picker-grid button').first().click();
+  await button(dialog, 'dawn.png').click();
   await button(dialog, 'Show on TV').click();
   const image = tv.locator('.tv-splash img');
+  await expect.poll(async () => (await player()).assets).toEqual([asset]);
+  expect(await playerAssets()).toEqual({ assets: [asset] });
+  await expect(image).toHaveAttribute('src', asset.path);
   await expect(image).toHaveCSS('object-fit', 'cover');
   await expect.poll(() => image.evaluate((node) => node?.naturalWidth)).toBe(4);
   await editor(page, true);

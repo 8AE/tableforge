@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { ZipArchive } from 'archiver';
 import multer from 'multer';
 import unzipper from 'unzipper';
-import { projectForPlayer } from './src/lib/projectSync.js';
+import { projectForPlayer, stageForPlayer } from './src/lib/projectSync.js';
 import { makeProject, normalizeTvStage, normalizeBoard, normalizeLibraryToken } from './src/lib/board.js';
 import { makeFiveEToolsMapBoard, normalizeFiveEToolsBaseUrl } from './src/lib/fiveETools.js';
 import { ImportError } from './src/lib/importErrors.js';
@@ -896,6 +896,12 @@ app.put('/api/projects/:id', async (request, response) => {
     response.status(409).json({ error: 'A project with that name already exists.' });
     return;
   }
+  const stage = project.state.tvStage;
+  if (stage && typeof stage === 'object' && !Array.isArray(stage)) {
+    const { splash } = stage;
+    if (typeof splash?.title === 'string') splash.title = splash.title.trim().slice(0, 80);
+    if (typeof splash?.subtitle === 'string') splash.subtitle = splash.subtitle.trim().slice(0, 160);
+  }
   // Asset uploads maintain this list independently of board autosaves, so the
   // PUT drops the client's copy and the write re-reads the stored list.
   const savedProject = await withProjectWrite(request.params.id, async () => {
@@ -1049,7 +1055,10 @@ app.get('/api/projects/:projectId/assets', async (request, response) => {
     response.status(404).json({ error: 'Project not found.' });
     return;
   }
-  response.json({ assets: project.assets || [] });
+  const player = request.get('X-Tableforge-Player-Id') !== undefined;
+  response.vary('X-Tableforge-Player-Id');
+  response.set('Cache-Control', 'no-cache');
+  response.json({ assets: player ? stageForPlayer(project).assets : project.assets || [] });
 });
 
 // Small previews for asset pickers, keyed by the category of the full image.

@@ -1118,12 +1118,12 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
       if (isShortcutsOpen || isCreateTokenOpen || libraryMode || mapImportKind || isFiveEToolsMapImportOpen || boardDeleteTarget || event.target?.closest?.('[role=dialog], dialog, [role=menu]')) return;
       if (!mod && !event.altKey && ['a', 'c', 'n', 'k'].includes(event.key.toLowerCase())) {
         if (event.repeat || document.querySelector('dialog[open], [role="dialog"]')) return;
+        if (event.shiftKey && event.key.toLowerCase() !== 'n') return;
         if (event.key.toLowerCase() === 'k') {
           event.preventDefault();
           showStage(state.tvStage.mode === 'board' ? 'blackout' : 'board');
           return;
         }
-        if (event.shiftKey && event.key.toLowerCase() !== 'n') return;
         if (event.key.toLowerCase() === 'a') {
           if (!selectedToken) return;
           event.preventDefault();

@@ -5,7 +5,7 @@ import { historySnapshot, mergeProjects, projectForPlayer, restoreSnapshot, setT
 
 const splash = { title: 'Intermission', subtitle: 'Back at eight', assetId: 'art' };
 const handout = { assetId: 'letter', caption: 'Private' };
-const assets = [{ id: 'art' }, { id: 'letter' }];
+const assets = [{ id: 'art', path: '/art.png' }, { id: 'letter', name: 'Secret', path: '/letter.png' }];
 
 test('old saves, invalid modes and missing assets', () => {
   const { state } = makeProject();
@@ -64,15 +64,32 @@ test('history skips the stage on undo and redo, including a change between the t
 
 test('player polls and older same-browser project messages omit private stage fields', () => {
   const project = { ...makeProject(), assets };
-  for (const mode of ['board', 'blackout', 'splash']) {
+  for (const mode of ['board', 'blackout', 'handout', 'splash']) {
     project.state.tvStage = { mode, splash: { ...splash, private: 'secret' }, handout };
     const copy = projectForPlayer(project);
     assert.deepEqual(copy.state.tvStage, mode === 'splash' ? { mode, splash } : { mode });
+    const visible = mode === 'splash' ? [assets[0]] : [];
+    assert.deepEqual(copy.assets, visible);
     assert.deepEqual(projectForPlayer(copy), copy);
-    const [player] = mergeProjects([], [project], null, 'player');
-    assert.equal(player.state.tvStage.handout.caption, '');
-    assert.equal(player.state.tvStage.splash.title, mode === 'splash' ? splash.title : '');
+    for (const input of [project, copy]) {
+      const [player] = mergeProjects([], [input], null, 'player');
+      assert.deepEqual(player.assets, visible);
+      assert.equal(player.state.tvStage.handout.caption, '');
+      assert.deepEqual(player.state.tvStage.splash, mode === 'splash' ? splash : normalizeTvStage().splash);
+    }
+    assert.deepEqual(mergeProjects([], [project], null)[0].assets, assets);
     assert.equal(project.state.tvStage.handout, handout);
+  }
+});
+
+test('player splash without a matching image exposes no assets', () => {
+  for (const [assetId, list] of [[null, assets], ['missing', assets], ['art', {}]]) {
+    const project = { ...makeProject(), assets: list };
+    project.state.tvStage = { mode: 'splash', splash: { ...splash, assetId } };
+    const copy = projectForPlayer(project);
+    assert.deepEqual(copy.assets, []);
+    assert.equal(copy.state.tvStage.splash.assetId, null);
+    assert.deepEqual(projectForPlayer(copy), copy);
   }
 });
 

@@ -43,18 +43,29 @@ export function restoreSnapshot(snapshot, current) {
   return { ...snapshot, tvStage: current.tvStage };
 }
 
-export function projectForPlayer(project) {
-  const state = { ...project.state };
-  const { mode, splash } = normalizeTvStage(state.tvStage, project.assets ?? []);
-  state.tvStage = mode === 'splash' ? { mode, splash } : { mode };
-  if (Array.isArray(state.boards)) state.boards = state.boards.map(playerBoard);
-  if (state.board) state.board = playerBoard(state.board);
-  return { ...project, state };
+export function stageForPlayer(project) {
+  const stage = project.state?.tvStage;
+  const assets = Array.isArray(project.assets) ? project.assets : [];
+  const { mode, splash } = normalizeTvStage(stage, assets);
+  const shown = mode === 'splash' && splash.assetId && assets.find((asset) => asset?.id === splash.assetId);
+  // A projected handout has already lost the private reference used to validate its mode.
+  const projectedHandout = assets.length === 0 && stage?.mode === 'handout' && Object.keys(stage).length === 1;
+  const tvStage = mode === 'splash' ? { mode, splash } : { mode: projectedHandout ? 'handout' : mode };
+  return { tvStage, assets: shown ? [shown] : [] };
 }
 
-function migratePlayerState(project) {
-  const { state } = projectForPlayer(project);
-  const migrated = migrateState(state, project.assets ?? []);
+export function projectForPlayer(project) {
+  const { tvStage, assets } = stageForPlayer(project);
+  const state = { ...project.state, tvStage };
+  if (Array.isArray(state.boards)) state.boards = state.boards.map(playerBoard);
+  if (state.board) state.board = playerBoard(state.board);
+  return { ...project, state, assets };
+}
+
+function migratePlayerProject(project) {
+  const copy = projectForPlayer(project);
+  const { state } = copy;
+  const migrated = migrateState(state, copy.assets);
   // GM migration repairs missing turns by selecting another combatant.
   const boards = state.boards?.length ? state.boards : [state.board];
   migrated.boards.forEach((board, index) => {
@@ -63,7 +74,7 @@ function migratePlayerState(project) {
     const activeId = source.order[source.turn]?.tokenId;
     if (!activeId || board.combat.order[board.combat.turn]?.tokenId !== activeId) board.combat.turn = -1;
   });
-  return migrated;
+  return { ...copy, state: migrated };
 }
 
 export function mergeProjects(current, incoming, pendingProjectId, mode = 'dm') {
@@ -81,7 +92,8 @@ export function mergeProjects(current, incoming, pendingProjectId, mode = 'dm') 
         assets: Array.isArray(project.assets) ? project.assets : local.assets,
       };
     }
-    return { ...project, state: mode === 'player' ? migratePlayerState(project) : migrateState(project.state, project.assets ?? []) };
+    if (mode === 'player') return migratePlayerProject(project);
+    return { ...project, state: migrateState(project.state, project.assets ?? []) };
   });
   return next.length === current.length && next.every((project, index) => project === current[index])
     ? current

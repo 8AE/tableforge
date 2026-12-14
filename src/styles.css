@@ -1739,6 +1739,8 @@ details:not([open]) > .project-sidebar-menu { display: none; }
   .gm-shell .sidebar { margin: 8px 10px 16px; }
   .map-viewport { margin-right: 0; }
   .sidebar-resize-handle { display: none; }
+  /* Size the grid's auto header row to all wrapped actions. */
+  .gm-topbar { height: max-content; }
   .gm-topbar .top-actions { justify-content: flex-start; }
 
   .board-shell {
@@ -1759,6 +1761,15 @@ details:not([open]) > .project-sidebar-menu { display: none; }
 @media (max-width: 600px) {
   .gm-topbar {
     padding: 10px 12px;
+  }
+
+  .gm-topbar .top-actions {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+
+  .layer-switcher {
+    flex-shrink: 0;
   }
 
   .layer-switcher > span {
