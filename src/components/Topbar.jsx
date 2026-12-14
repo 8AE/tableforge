@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { ChevronDown, ExternalLink, PanelRight, Redo2, RefreshCw, Swords, Undo2, Users, X, Tv, MonitorOff, Presentation, LayoutGrid } from 'lucide-react';
+import { ChevronDown, ExternalLink, PanelRight, Redo2, RefreshCw, Swords, Undo2, Users, X, Tv, MonitorOff, Presentation, Image, LayoutGrid } from 'lucide-react';
 import { ActionMenu } from './ActionMenu.jsx';
 import { boardGridLabel } from '../lib/board';
 
@@ -30,7 +30,7 @@ export function startPlayerDrag(event) {
   event.dataTransfer.effectAllowed = 'move';
 }
 
-export function Topbar({ stage, onStage, onSplash, board, currentToken, canAdvance, canGoBack, onRoundChange, revealBoardNavigation, action, moveNotice, onDismissMoveNotice, onPublishBoard, onUndo, onRedo, canUndo, canRedo, moveBusy, inspectorHidden, onToggleInspector }) {
+export function Topbar({ stage, onStage, onHandout, onSplash, board, currentToken, canAdvance, canGoBack, onRoundChange, revealBoardNavigation, action, moveNotice, onDismissMoveNotice, onPublishBoard, onUndo, onRedo, canUndo, canRedo, moveBusy, inspectorHidden, onToggleInspector }) {
   const playerUrl = `${window.location.origin}${window.location.pathname}?view=player`;
   const pending = action === 'pending';
   const failed = action === 'failed';
@@ -53,7 +53,7 @@ export function Topbar({ stage, onStage, onSplash, board, currentToken, canAdvan
         <a className="btn btn-secondary" href={playerUrl} target="_blank" rel="noreferrer"><ExternalLink size={16} /> Open player view</a>
         <button className="btn btn-icon" type="button" title={`${inspectorLabel} (I)`} aria-label={inspectorLabel}
           aria-expanded={!inspectorHidden} onClick={onToggleInspector}><PanelRight size={16} /></button>
-        <StageControl mode={stage} onStage={onStage} onSplash={onSplash} />
+        <StageControl mode={stage} onStage={onStage} onHandout={onHandout} onSplash={onSplash} />
         <div className="player-action" aria-live="polite">
           {(action === 'confirmed' || action === 'will-start') ? (
             <span className={`players-tag${action === 'will-start' ? ' players-tag-neutral' : ''}`}>
@@ -92,13 +92,14 @@ export function Topbar({ stage, onStage, onSplash, board, currentToken, canAdvan
   );
 }
 
-function StageControl({ mode, onStage, onSplash }) {
+function StageControl({ mode, onStage, onHandout, onSplash }) {
   const covered = mode !== 'board';
   const label = mode[0].toUpperCase() + mode.slice(1);
   const resume = () => onStage('board');
   const items = [
     ['Blackout', () => onStage('blackout'), MonitorOff, !covered && 'K'],
     ['Splash card...', onSplash, Presentation],
+    ['Handout...', onHandout, Image],
   ];
   if (covered) items.unshift(['Return to board', resume, LayoutGrid, 'K']);
 

@@ -1,5 +1,6 @@
 import { setTvStage } from '../lib/projectSync.js';
 import { ImagePickerGrid } from './ImagePickerGrid.jsx';
+import { Handouts } from './HandoutDialog.jsx';
 import { SplashDialog } from './SplashDialog.jsx';
 import { ConcentrationChecks, TokenCombatFields } from './TokenCombatFields.jsx';
 import { InitiativeImportDialog, InitiativeNotice } from './InitiativeImportDialog.jsx';
@@ -96,6 +97,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
   const [drawingsExpanded, setDrawingsExpanded] = useState(true);
   const [activeSidebarTab, setActiveSidebarTab] = useState('journal');
   const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
+  const [handoutsOpen, setHandoutsOpen] = useState(false);
   const [splashOpen, setSplashOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const settingsOpenerRef = useRef(null);
@@ -186,8 +188,10 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
     publish: publishProjectToPlayers,
   });
   const tokenLibrary = state.tokenLibrary || [];
-  const imageAssets = assets.filter((asset) => asset.type === 'image' && !isThumbnailAsset(asset));
-  const backgroundAssets = assets.filter((asset) => asset.type === 'video' || (asset.type === 'image' && !isThumbnailAsset(asset)));
+  const libraryAssets = assets.filter((asset) => !isThumbnailAsset(asset) && asset.category !== 'handout');
+  const imageAssets = libraryAssets.filter((asset) => asset.type === 'image');
+  const backgroundAssets = libraryAssets.filter((asset) => asset.type === 'video' || asset.type === 'image');
+  const handouts = assets.filter((asset) => asset.category === 'handout' && asset.type === 'image');
   const audioAssets = assets.filter((asset) => asset.type === 'audio');
   const sidebarStyle = { '--dm-sidebar-width': `${sidebarWidth}px` };
   const toggleSidebar = () => {
@@ -442,13 +446,14 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
     });
   }, [board.id, board.grid?.mode]);
 
-  const uploadProjectAsset = async (file, category = assetCategory) => {
+  const uploadProjectAsset = async (file, category = assetCategory, name) => {
     if (!openProjectId || !file) return null;
     const endpoint = `/api/projects/${encodeURIComponent(openProjectId)}/assets`;
     const uploadFile = async (image, thumbnailFor) => {
       const form = new FormData();
       form.append('file', image);
       form.append('category', category);
+      if (name && !thumbnailFor) form.append('name', name);
       form.append('assetType', assetTypeForFile(image));
       if (thumbnailFor) form.append('thumbnailFor', thumbnailFor);
       const data = await requestImportJson(endpoint, { method: 'POST', body: form });
@@ -461,7 +466,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
       ? await prepareUploadedImage(file, undefined, { keepOriginal: true })
       : file;
     const { asset } = await uploadFile(upload);
-    const thumbnailEdge = { token: 192, map: 256, image: 256 }[category];
+    const thumbnailEdge = { token: 192, map: 256, image: 256, handout: 256 }[category];
     if (thumbnailEdge && asset.type === 'image') {
       try {
         const thumbnail = await prepareUploadedImage(file, thumbnailEdge);
@@ -1086,7 +1091,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
   useLayoutEffect(() => {
     keyboardHandler.current = (event) => {
       const mod = event.metaKey || event.ctrlKey;
-      if (event.defaultPrevented || isSpellLibraryOpen || splashOpen || importing) return;
+      if (event.defaultPrevented || isSpellLibraryOpen || splashOpen || handoutsOpen || importing) return;
       if (event.key === 'Escape') {
         const openMenus = shellRef.current?.querySelectorAll('.project-sidebar details[open]');
         if (openMenus?.length && event.target?.closest?.('.project-sidebar')) {
@@ -1265,7 +1270,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
           <ImportFeedback feedback={assetAttempts.feedback} />
         </div>
       )}
-      <div className={`gm-shell${isInspectorHidden ? ' inspector-hidden' : ''}`} data-motion={motion.mode} style={sidebarStyle} ref={shellRef} inert={isSettingsOpen || splashOpen || importing}>
+      <div className={`gm-shell${isInspectorHidden ? ' inspector-hidden' : ''}`} data-motion={motion.mode} style={sidebarStyle} ref={shellRef} inert={isSettingsOpen || splashOpen || handoutsOpen || importing}>
         <ProjectSidebar
           name={projects.find((project) => project.id === openProjectId)?.name}
           boards={state.boards}
@@ -1301,6 +1306,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
           stage={state.tvStage.mode}
           onStage={showStage}
           onSplash={() => setSplashOpen(true)}
+          onHandout={() => setHandoutsOpen(true)}
           {...roundControls}
           revealBoardNavigation={revealBoardNavigation}
           action={playerMove.action}
@@ -1494,7 +1500,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
                   <input type="file" multiple accept=".png,.jpg,.jpeg,.webp,.mp4,.webm,.mov,.mp3,.wav,image/png,image/jpeg,image/webp,video/mp4,video/webm,video/quicktime,audio/mpeg,audio/wav" disabled={isUploadingAsset} onChange={(event) => { const files = Array.from(event.target.files || []); event.target.value = ''; uploadProjectAssets(files); }} />
                 </label>
                 <>
-                  {assets.filter((asset) => !isThumbnailAsset(asset)).map((asset) => (
+                  {libraryAssets.map((asset) => (
                     <div className="project-asset-card" key={asset.id}>
                       <div className="project-asset-preview">
                         {asset.type === 'image' && <img decoding="async" loading="lazy" src={asset.thumbnail || asset.path} onError={(event) => { if (event.currentTarget.getAttribute('src') !== asset.path) event.currentTarget.src = asset.path; }} alt="" />}
@@ -1513,7 +1519,7 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
                       )}
                     </div>
                   ))}
-                  {!assets.some((asset) => !isThumbnailAsset(asset)) && <p className="empty-note">No project assets uploaded yet.</p>}
+                  {!libraryAssets.length && <p className="empty-note">No project assets uploaded yet.</p>}
                 </>
               </Panel>
 
@@ -1950,7 +1956,9 @@ export function DungeonMasterPortal({ state, projects = [], locations, updateLoc
 
       {importing && <InitiativeImportDialog board={board} baseUrl={state.fiveEToolsBaseUrl}
         onClose={() => setImportBoard(null)} onImport={importInitiative} />}
-      {splashOpen && <SplashDialog stage={state.tvStage} images={imageAssets} textSize={settings.tvTextSize}
+      <Handouts key={openProjectId} projectId={openProjectId} open={handoutsOpen} onClose={() => setHandoutsOpen(false)}
+        stage={state.tvStage} setState={setState} images={handouts} setAssets={setAssets} upload={uploadProjectAsset} />
+      {splashOpen && <SplashDialog stage={state.tvStage} images={[...handouts, ...imageAssets]} textSize={settings.tvTextSize}
         upload={uploadProjectAsset} onClose={() => setSplashOpen(false)}
         onShow={(splash) => { showStage('splash', splash); setSplashOpen(false); }} />}
       {isSettingsOpen && (

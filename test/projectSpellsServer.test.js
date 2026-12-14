@@ -56,7 +56,7 @@ async function getProject(id) {
   return (await response.json()).projects.find((project) => project.id === id);
 }
 
-test('PUT trims and caps splash text on disk without changing the rest of the stage', async () => {
+test('PUT trims and caps stage text on disk', async () => {
   const project = makeProject('Splash text on save');
   delete project.state.tvStage;
   assert.equal((await sendProject(project)).status, 201);
@@ -70,7 +70,7 @@ test('PUT trims and caps splash text on disk without changing the rest of the st
     assert.equal((await sendProject(project, 'PUT')).status, 200);
     const stored = JSON.parse(await fs.readFile(path.join(dataDir, project.id, 'project.json'), 'utf8'));
     assert.deepEqual(stored.state.tvStage, {
-      ...stage, splash: { title: 'x'.repeat(Math.min(length, 80)), subtitle: 'y'.repeat(Math.min(length, 160)), assetId: 'art' },
+      ...stage, handout: { caption: 'Private' }, splash: { title: 'x'.repeat(Math.min(length, 80)), subtitle: 'y'.repeat(Math.min(length, 160)), assetId: 'art' },
     });
   }
 });
@@ -337,4 +337,82 @@ test('a burst from one IP throttles even a valid player door click without a wri
   assert.equal(blocked.status, 429);
   assert.equal(blocked.headers.get('retry-after'), '1');
   assert.deepEqual(await getProject(project.id), before);
+});
+
+test('handout uploads, player projections, rename and deletion stay consistent across stage changes', async () => {
+  const project = makeProject('Handout library');
+  assert.equal((await sendProject(project)).status, 201);
+  const endpoint = `${url}/${project.id}/assets`;
+  const headers = { 'X-Tableforge-Player-Id': 'a'.repeat(32) };
+  const upload = async (name, type = 'image/png', category = 'handout', thumbnailFor) => {
+    const form = new FormData();
+    form.append('category', category);
+    if (thumbnailFor) form.append('thumbnailFor', thumbnailFor);
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
+    form.append('file', new Blob([png], { type }), name);
+    return fetch(endpoint, { method: 'POST', body: form });
+  };
+  for (const [name, mime] of [['song.mp3', 'audio/mpeg'], ['drawing.svg', 'image/svg+xml'], ['bad.png', 'image/gif']]) {
+    const result = await upload(name, mime);
+    assert.equal(result.status, 400);
+    assert.equal((await result.json()).code, 'ASSET_UNSUPPORTED_FORMAT');
+  }
+  const { asset: art } = await (await upload('splash.png', 'image/png', 'image')).json();
+  const { asset: hidden } = await (await upload('hidden.png')).json();
+  const { asset: shown } = await (await upload('letter.png')).json();
+  assert.equal(shown.category, 'handout');
+  const { asset: thumb, assets } = await (await upload('preview.png', 'image/png', 'handout', shown.id)).json();
+  assert.equal(thumb.category, 'map-thumbnail');
+  assert.equal(assets.find(({ id }) => id === shown.id).thumbnail, thumb.path);
+  const patch = (id, name) => fetch(endpoint + '/' + id, {
+    method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name }),
+  });
+  for (const name of ['', '  ', null, 123, 'x'.repeat(121)]) assert.equal((await patch(shown.id, name)).status, 400);
+  assert.equal((await patch(art.id, 'No')).status, 404);
+  assert.equal((await fetch(endpoint + '/' + art.id, { method: 'DELETE' })).status, 404);
+
+  let etag;
+  async function verify(mode, visible) {
+    const poll = await fetch(url, { headers });
+    assert.notEqual(poll.headers.get('etag'), etag);
+    etag = poll.headers.get('etag');
+    assert.notEqual(etag, (await fetch(url)).headers.get('etag'));
+    const copy = (await poll.json()).projects.find(({ id }) => id === project.id);
+    assert.equal(copy.state.tvStage.mode, mode);
+    assert.deepEqual(copy.assets, visible);
+    assert.deepEqual((await (await fetch(endpoint, { headers })).json()).assets, visible);
+    assert.doesNotMatch(JSON.stringify(copy), /hidden.png|preview.png/);
+    if (mode !== 'handout') {
+      assert.ok(!JSON.stringify(copy).includes(shown.id));
+      assert.doesNotMatch(JSON.stringify(copy), /letter.png|Secret/);
+    }
+  }
+  const stage = { splash: { assetId: art.id }, handout: { assetId: shown.id, caption: '  Secret' + 'x'.repeat(220) } };
+  for (const mode of ['board', 'blackout', 'splash', 'handout']) {
+    project.state.tvStage = { ...stage, mode };
+    assert.equal((await sendProject(project, 'PUT')).status, 200);
+    await verify(mode, mode === 'handout' ? [shown] : mode === 'splash' ? [art] : []);
+    assert.deepEqual((await getProject(project.id)).assets, assets);
+    assert.deepEqual((await (await fetch(endpoint)).json()).assets, assets);
+  }
+  assert.equal((await getProject(project.id)).state.tvStage.handout.caption, 'Secret' + 'x'.repeat(194));
+  assert.equal((await patch(shown.id, '  Renamed  ')).status, 200);
+  await verify('handout', [{ ...shown, name: 'Renamed' }]);
+  project.state.tvStage.mode = 'board';
+  assert.equal((await sendProject(project, 'PUT')).status, 200);
+  await verify('board', []);
+  for (const [mode, asset] of [['handout', shown], ['splash', hidden]]) {
+    project.state.tvStage = { mode, [mode]: { assetId: asset.id } };
+    assert.equal((await sendProject(project, 'PUT')).status, 200);
+    assert.equal((await getProject(project.id)).state.tvStage.mode, mode);
+    assert.equal((await fetch(endpoint + '/' + asset.id, { method: 'DELETE' })).status, 200);
+    assert.equal((await getProject(project.id)).state.tvStage.mode, 'board');
+    assert.equal((await sendProject(project, 'PUT')).status, 200);
+    assert.equal((await getProject(project.id)).state.tvStage.mode, 'board');
+    await verify('board', []);
+  }
+  for (const asset of [shown, thumb, hidden]) {
+    await assert.rejects(fs.stat(path.join(dataDir, project.id, 'assets/images', asset.filename)), { code: 'ENOENT' });
+  }
+  assert.deepEqual((await getProject(project.id)).assets, [art]);
 });

@@ -1,5 +1,6 @@
 import { useSpellMotion } from '../hooks/useSpellMotion.js';
 import React, { useEffect, useState } from 'react';
+import { HandoutCard } from './HandoutCard.jsx';
 import { SplashCard } from './SplashCard.jsx';
 import { BoardCanvas } from './BoardCanvas';
 import { Expand, Hand, RotateCcw, RotateCw, Shrink } from 'lucide-react';
@@ -75,7 +76,7 @@ export function PlayerViewer({ state, assets, projectId, loading, reportPlayerBo
     );
   }
 
-  const { mode, splash } = state.tvStage;
+  const { mode, splash, handout } = state.tvStage;
   const screen = {
     className: `player-screen ${isFullscreen ? 'fullscreen-active' : ''}`,
     'data-motion': spellMotion.mode,
@@ -83,6 +84,7 @@ export function PlayerViewer({ state, assets, projectId, loading, reportPlayerBo
     'data-stage': mode,
   };
   if (mode === 'blackout') return <section {...screen} />;
+  if (mode === 'handout') return <section {...screen}><HandoutCard handout={handout} images={assets} /></section>;
   if (mode === 'splash') return <section {...screen}><SplashCard splash={splash} images={assets} /></section>;
 
   const perPlayer = board?.lighting?.enabled && board.lighting.partyVision === 'per-player';

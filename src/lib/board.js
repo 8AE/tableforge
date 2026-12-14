@@ -125,18 +125,24 @@ export function normalizeTvStage(input, assets) {
     const value = own(object, key);
     return typeof value === 'string' ? value.slice(0, length) : '';
   };
-  const assetId = (object) => {
+  const assetId = (object, isHandout = false) => {
     const id = own(object, 'assetId');
     if (typeof id !== 'string' || !id.trim()) return null;
-    return assets === undefined || (Array.isArray(assets) && assets.some((asset) => asset?.id === id)) ? id : null;
+    if (assets === undefined) return id;
+    const asset = Array.isArray(assets) && assets.find((entry) => entry?.id === id);
+    if (!asset?.path || typeof asset.path !== 'string' || !asset.path.trim()) return null;
+    if (isHandout && (asset.category !== 'handout' || asset.type !== 'image')) return null;
+    return id;
   };
   const splash = own(input, 'splash');
   const handout = own(input, 'handout');
-  const handoutId = assetId(handout);
+  const handoutId = assetId(handout, true);
+  const splashId = assetId(splash);
+  const validSplash = !own(splash, 'assetId') || splashId;
   const mode = own(input, 'mode');
   return {
-    mode: mode === 'blackout' || mode === 'splash' || (mode === 'handout' && handoutId) ? mode : 'board',
-    splash: { title: field(splash, 'title', 80), subtitle: field(splash, 'subtitle', 160), assetId: assetId(splash) },
+    mode: mode === 'blackout' || (mode === 'splash' && validSplash) || (mode === 'handout' && handoutId) ? mode : 'board',
+    splash: { title: field(splash, 'title', 80), subtitle: field(splash, 'subtitle', 160), assetId: splashId },
     handout: { assetId: handoutId, caption: field(handout, 'caption', 200) },
   };
 }
