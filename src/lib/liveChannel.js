@@ -1,8 +1,10 @@
-import { LIVE_RATE_LIMIT_PER_SEC, shouldAcceptLiveEvent, validateLiveEvent } from './liveEvent.js';
+import { LIVE_PAYLOAD_MAX_BYTES, shouldAcceptLiveEvent, validateLiveEvent } from './liveEvent.js';
 
 export function createLaserPublisher({
   send, now = Date.now, schedule = setTimeout, cancel = clearTimeout,
 }) {
+  // Leave headroom under the 30/s server window for network jitter.
+  const clientLimit = 25;
   const sent = [];
   const queue = [];
   let lastLaser = -Infinity;
@@ -12,7 +14,7 @@ export function createLaserPublisher({
 
   function rateDelay(time) {
     while (sent[0] <= time - 1000) sent.shift();
-    return sent.length < LIVE_RATE_LIMIT_PER_SEC ? 0 : sent[0] + 1000 - time;
+    return sent.length < clientLimit ? 0 : sent[0] + 1000 - time;
   }
 
   async function post(frame) {
@@ -47,6 +49,9 @@ export function createLaserPublisher({
   function publish(input) {
     if (closed) return;
     const frame = validateLiveEvent(input);
+    if (frame.status === 413 && import.meta.env?.DEV) {
+      console.warn(`Dropped pointer event at or above ${LIVE_PAYLOAD_MAX_BYTES} bytes.`);
+    }
     if (frame.error) return;
     if (frame.event.kind === 'ping') {
       const time = now();
@@ -73,13 +78,14 @@ export function createLaserPublisher({
 
 export function createLiveChannelClient({
   url = '/api/live', EventSourceImpl = globalThis.EventSource, fetchImpl = globalThis.fetch,
-  onEvent, onConnected = () => {}, boardId, schedule = setTimeout, cancel = clearTimeout,
+  random = Math.random, onEvent, onConnected = () => {}, boardId, schedule = setTimeout, cancel = clearTimeout,
 }) {
   const clientId = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
   const publisher = createLaserPublisher({
     schedule, cancel,
     send: (_event, body) => fetchImpl(`${url}/pointer`, {
       method: 'POST',
+      signal: AbortSignal.timeout(1500),
       headers: { 'Content-Type': 'application/json', 'X-Live-Client': clientId },
       body,
     }),
@@ -103,7 +109,7 @@ export function createLiveChannelClient({
       if (current.readyState !== 2) return;
       source = null;
       current.close();
-      timer = schedule(connect, delay);
+      timer = schedule(connect, delay + Math.floor(random() * 250));
       delay = Math.min(5000, delay * 2);
     };
     current.addEventListener('pointer', ({ data }) => {
@@ -119,6 +125,8 @@ export function createLiveChannelClient({
     });
   }
 
+  // HTTP/1.1 typically allows six connections per origin across tabs. Only
+  // TVs need a persistent SSE connection. GM publishers pass null here.
   if (EventSourceImpl) connect();
   return {
     publish: publisher.publish,

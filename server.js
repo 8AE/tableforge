@@ -77,7 +77,7 @@ const importUpload = multer({
 
 const live = createLiveChannel();
 const pointerLimit = 512;
-app.head('/api/live', (_request, response) => response.sendStatus(405));
+app.head('/api/live', (_request, response) => response.set('Allow', 'GET').sendStatus(405));
 app.get('/api/live', live.subscribe);
 app.post('/api/live/pointer', (request, response, next) => {
   response.set('Cache-Control', 'no-store');
@@ -87,7 +87,7 @@ app.post('/api/live/pointer', (request, response, next) => {
   next();
 }, express.json({ limit: pointerLimit }), (request, response) => {
   const client = (request.get('X-Live-Client') || '').slice(0, 64);
-  const { status, error } = live.publish(request.body, `${request.socket.remoteAddress}/${client}`);
+  const { status, error } = live.publish(request.body, request.socket.remoteAddress, client);
   if (status === 429) response.set('Retry-After', '1');
   if (error) return response.status(status).json({ error });
   response.status(status).end();

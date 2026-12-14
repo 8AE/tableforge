@@ -2277,3 +2277,94 @@ body.dark .board.board-gm {
 .token-lighting-fields > .magical-darkness-fields + .check-row { margin-top: 4px; }
 .magical-darkness-presets { display: flex; flex-wrap: wrap; gap: 6px; }
 .magical-darkness-presets .chip { height: 26px; font-size: 12px; }
+
+.board.board-gm,
+.board.board-player {
+  --ov-pointer: var(--ov-light-bright, var(--light-bright));
+  --ov-pointer-edge: var(--ov-tv-black, var(--black));
+}
+
+.board-gm[data-tool="pointer"],
+.board-gm[data-tool="pointer"] * {
+  cursor: crosshair;
+}
+
+.pointer-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  pointer-events: none;
+  --pointer-edge: 0 0 0 var(--ping-edge-w) var(--ov-pointer-edge);
+}
+
+/* Center on the cell position. Inverse scale keeps marks in screen px. */
+.pointer-ping,
+.pointer-laser {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: var(--ping-d);
+  aspect-ratio: 1;
+  translate: -50% -50%;
+}
+
+.pointer-laser { width: var(--laser-d); }
+
+.pointer-dot,
+.ping-ring {
+  grid-area: 1 / 1;
+  border-radius: 50%;
+  width: var(--ping-dot-d);
+  aspect-ratio: 1;
+}
+
+.pointer-dot {
+  background: var(--ov-pointer);
+  box-shadow: var(--pointer-edge);
+}
+
+.ping-ring {
+  width: var(--ping-d);
+  border: var(--ping-ring-w) solid var(--ov-pointer);
+  box-shadow: var(--pointer-edge), inset var(--pointer-edge);
+}
+
+.ping-ring.echo { width: var(--ping-d-echo); }
+
+.pointer-laser .pointer-dot {
+  width: var(--laser-d);
+  box-shadow: var(--pointer-edge), 0 0 0 8px color-mix(in srgb, var(--ov-pointer) 38%, transparent);
+}
+
+[data-motion="full"] .pointer-laser {
+  transition: transform var(--dur-laser-ease) var(--ease-out);
+}
+
+[data-motion="full"] .pointer-laser .pointer-dot {
+  box-shadow: var(--pointer-edge), 0 0 12px 7px color-mix(in srgb, var(--ov-pointer) 60%, transparent);
+}
+
+[data-motion="full"] .ping-ring {
+  animation: ping-grow var(--dur-ping-ring) var(--ease-out) both;
+}
+
+[data-motion="full"] .ping-ring.echo { animation-delay: 120ms; }
+
+[data-motion="full"] .pointer-ping {
+  animation: ping-fade calc(var(--dur-ping) - var(--dur-ping-ring)) linear var(--dur-ping-ring) forwards;
+}
+
+[data-motion="low-power"] .pointer-ping {
+  animation: ping-fade var(--dur-ping) linear forwards;
+}
+
+@keyframes ping-grow {
+  from { transform: scale(.25); }
+  to { transform: scale(1); }
+}
+
+@keyframes ping-fade {
+  to { opacity: 0; }
+}

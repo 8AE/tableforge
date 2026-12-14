@@ -21,9 +21,10 @@ export function validateLiveEvent(input) {
     if (kind === 'laser-end' && value === undefined) continue;
     if (!Number.isFinite(value) || Math.abs(value) > 1e6) return invalid;
   }
-  const event = { kind, id, boardId, x, y, t };
-  if (x === undefined) delete event.x;
-  if (y === undefined) delete event.y;
+  const event = { kind, id, boardId };
+  if (x !== undefined) event.x = Math.round(x * 1000) / 1000;
+  if (y !== undefined) event.y = Math.round(y * 1000) / 1000;
+  event.t = t;
   const data = JSON.stringify(event);
   if (encoder.encode(data).length >= LIVE_PAYLOAD_MAX_BYTES) {
     return { status: 413, error: 'Pointer event too large.' };

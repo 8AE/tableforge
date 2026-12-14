@@ -119,7 +119,7 @@ export function PlayerViewer({ state, assets, projectId, loading, reportPlayerBo
         </label>
       )}
       <div className="map-viewport">
-        <BoardCanvas spellMotion={spellMotion} board={board} view="player" tool="viewer" fitToViewport showNavigation={showNavigation} playerRotation={rotation} onToggleDoor={toggleDoor} player={perPlayer ? player : ''} />
+        <BoardCanvas stage={mode} playerBoardId={state.playerBoardId} spellMotion={spellMotion} board={board} view="player" tool="viewer" fitToViewport showNavigation={showNavigation} playerRotation={rotation} onToggleDoor={toggleDoor} player={perPlayer ? player : ''} />
       </div>
     </section>
   );

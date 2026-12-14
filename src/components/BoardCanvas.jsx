@@ -1,3 +1,4 @@
+import { PointerOverlay } from './PointerOverlay.jsx';
 import { healthState } from '../lib/combat.js';
 import { playerCombat } from '../lib/playerCombat.js';
 import { TokenMarks, TurnStrip } from './PlayerCombat.jsx';
@@ -51,6 +52,8 @@ const STROKE_ZOOM_SETTLE_MS = 200;
 
 export function BoardCanvas({
   viewportRef,
+  stage,
+  playerBoardId,
   board,
   view,
   toolbar,
@@ -107,6 +110,7 @@ export function BoardCanvas({
   const shellRef = useRef(null);
   const backgroundVideoRef = useRef(null);
   const boardRef = useRef(null);
+  const pointer = useRef(null);
   const menuRef = useRef(null);
   const panGestureRef = useRef(null);
   const suppressContextMenuRef = useRef(false);
@@ -391,6 +395,11 @@ export function BoardCanvas({
       return;
     }
     if (event.ctrlKey || event.metaKey || event.altKey || contextMenu || tokenPrompt) return;
+    if (tool === 'pointer' && event.key === 'Enter' && event.target === shellRef.current) {
+      event.preventDefault();
+      if (!event.repeat) pointer.current?.ping();
+      return;
+    }
     if (event.key === '+' || event.key === '=') {
       event.preventDefault();
       zoomAt((current) => current * 1.2);
@@ -781,7 +790,7 @@ export function BoardCanvas({
     applyPointerMove(finalPosition || latest, rect, renderPreview);
   };
 
-  const spellPointer = (event) => {
+  const cellPoint = (event) => {
     const point = pointFromEvent(event, boardRef.current.getBoundingClientRect());
     return { x: point.px / tile, y: point.py / tile };
   };
@@ -817,13 +826,14 @@ export function BoardCanvas({
     updateDrag({
       type: 'effect', mode, originHandle: event.currentTarget.tagName === 'circle',
       pointerId: event.pointerId, effect: selectedEffect,
-      start: spellPointer(event), clientX: event.clientX, clientY: event.clientY,
+      start: cellPoint(event), clientX: event.clientX, clientY: event.clientY,
     });
   };
 
   const onPointerMove = (event) => {
+    if (tool === 'pointer') return pointer.current?.update(event, cellPoint(event));
     if (spellPlacement) {
-      spellPlacement.controller.current?.move(() => spellPointer(event), event);
+      spellPlacement.controller.current?.move(() => cellPoint(event), event);
       return;
     }
     const drag = dragRef.current;
@@ -835,6 +845,7 @@ export function BoardCanvas({
   };
 
   const onPointerCancel = (event) => {
+    pointer.current?.cancel(event.pointerId);
     spellPlacement?.controller.current?.cancel(event.pointerId);
     if (dragRef.current?.pointerId !== event.pointerId && panGestureRef.current?.pointerId !== event.pointerId) return;
     cancelInteraction();
@@ -902,11 +913,12 @@ export function BoardCanvas({
     setContextMenu(null);
     setTokenPrompt(null);
     if (view === 'player') return;
+    if (tool === 'pointer') return pointer.current?.down(event, cellPoint(event));
     if (spellPlacement || tool === 'spell') {
       if (event.button !== 0 || !event.isPrimary) return;
       event.preventDefault();
       shellRef.current?.focus({ preventScroll: true });
-      if (spellPlacement?.controller.current?.down(spellPointer(event), event)) {
+      if (spellPlacement?.controller.current?.down(cellPoint(event), event)) {
         event.currentTarget.setPointerCapture(event.pointerId);
       }
       return;
@@ -916,7 +928,7 @@ export function BoardCanvas({
 
   const onContextMenu = (event) => {
     event.preventDefault();
-    if ((view === 'dm' && tool === 'light') || suppressContextMenuRef.current) return;
+    if (tool === 'pointer' || (view === 'dm' && tool === 'light') || suppressContextMenuRef.current) return;
     if (view === 'player') {
       setContextMenu({ x: event.clientX, y: event.clientY, target: null });
       return;
@@ -934,8 +946,9 @@ export function BoardCanvas({
   };
 
   const onPointerUp = (event) => {
+    if (tool === 'pointer') return pointer.current?.update(event, cellPoint(event));
     if (spellPlacement) {
-      spellPlacement.controller.current?.up(spellPointer(event), event);
+      spellPlacement.controller.current?.up(cellPoint(event), event);
       return;
     }
     if (dragRef.current?.pointerId !== event.pointerId) return;
@@ -1426,6 +1439,8 @@ export function BoardCanvas({
           {selectionGeometry && <SpellSelectionOutline geometry={selectionGeometry} board={board} effect={{ ...selectionEffect, ...effectPatch }}
             preview={Boolean(effectPatch)} width={width} height={height} scale={scale} onDrag={beginEffectDrag} />}
           {isGm && <SpellEffectLabels board={board} tile={tile} scale={scale} strokeZoom={strokeZoom} />}
+          <PointerOverlay key={board.id} controller={pointer} boardId={board.id} isGm={isGm}
+            active={isGm && tool === 'pointer'} stage={stage} playerBoardId={playerBoardId} tile={tile} scale={scale} />
           {tokenPrompt && (
             <div className="context-menu token-prompt" style={{ left: tokenPrompt.x, top: tokenPrompt.y }} onPointerDown={(event) => event.stopPropagation()}>
               <span className="token-prompt-title">Add a token here</span>
