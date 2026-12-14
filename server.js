@@ -1094,7 +1094,7 @@ async function editHandout(request, response) {
   }
   const saved = await withProjectWrite(projectId, async () => {
     const project = await readProject(projectId);
-    const handout = project?.assets.find((asset) => asset.id === assetId && asset.category === 'handout');
+    const handout = project?.assets?.find((asset) => asset.id === assetId && asset.category === 'handout');
     if (!handout) return null;
     if (rename) {
       handout.name = name;

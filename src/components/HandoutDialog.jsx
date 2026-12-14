@@ -125,7 +125,7 @@ function HandoutDialog({ projectId, images, stage, setState, upload, setAssets, 
       <DialogHeader title="Delete this handout?" titleId="delete-handout" closeLabel="Cancel deletion" closeDisabled={busy} onClose={cancel} />
       <div className="dialog-body">It is on the TV now. The TV will return to the board.</div>
       <footer className="dialog-footer">
-        <button className="btn btn-secondary" disabled={busy} onClick={cancel}>Cancel</button>
+        <button className="btn btn-secondary" autoFocus disabled={busy} onClick={cancel}>Cancel</button>
         <button className="btn btn-danger-solid" disabled={busy} onClick={() => remove(confirm, true)}>Delete</button>
       </footer>
     </Dialog>;

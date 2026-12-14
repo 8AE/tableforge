@@ -4,6 +4,7 @@ import { fireball, openGm, seed, token } from './spellHelpers.js';
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const radio = (dialog, name) => dialog.getByRole('radio', { name, exact: true });
 const headers = { 'X-Tableforge-Player-Id': 'd'.repeat(32) };
+const unique = (name) => name + ' ' + crypto.randomUUID().slice(0, 8);
 const library = (page) => page.getByRole('dialog', { name: 'Handouts' });
 
 async function openLibrary(page, covered = false) {
@@ -35,7 +36,7 @@ async function action(dialog, name, item) {
 }
 
 test('handout formats, keyboard selection, rename, undo and picker isolation', async ({ page, request }) => {
-  const project = await seed(request, 'Handout picker', (board) => { board.tokens = [token('Kara', 6, 5)]; });
+  const project = await seed(request, unique('Handout picker'), (board) => { board.tokens = [token('Kara', 6, 5)]; });
   const endpoint = `/api/projects/${project.id}/assets`;
   const map = await picture(page, 'land.png');
   expect((await request.post(endpoint, { multipart: { category: 'map', file: map } })).status()).toBe(201);
@@ -84,7 +85,7 @@ test('handout formats, keyboard selection, rename, undo and picker isolation', a
 });
 
 test('reveal pauses spell frames, preserves history and keeps dismissed art private', async ({ page, context, request }) => {
-  const project = await seed(request, 'TV letter', (board) => {
+  const project = await seed(request, unique('TV letter'), (board) => {
     board.tokens = [token('Kara', 6, 5)];
     board.effects = [fireball];
   });
@@ -134,6 +135,10 @@ test('reveal pauses spell frames, preserves history and keeps dismissed art priv
   await expect.poll(async () => (await player())?.state?.tvStage?.handout?.caption).toBe('Royal seal');
   const revealed = await player();
   expect(revealed.assets).toHaveLength(1);
+  expect(revealed.assets[0]).toMatchObject({ category: 'handout', name: 'letter.png' });
+  expect(revealed.assets[0].thumbnail).toBeUndefined();
+  expect(await (await page.request.get(`/api/projects/${project.id}/assets`, { headers })).json())
+    .toEqual({ assets: revealed.assets });
   await tv.evaluate(() => {
     window.replayed = false;
     new MutationObserver(() => {
@@ -164,6 +169,7 @@ test('reveal pauses spell frames, preserves history and keeps dismissed art priv
   await action(dialog, 'letter.png', 'Delete');
   const confirm = page.getByRole('dialog', { name: 'Delete this handout?' });
   await expect(confirm).toContainText('It is on the TV now. The TV will return to the board.');
+  await expect(button(confirm, 'Cancel')).toBeFocused();
   await button(confirm, 'Delete').click();
   await expect(dialog.getByText(/No handouts yet/)).toBeVisible();
   await expect(tv.locator('.board-player')).toBeVisible();
@@ -171,7 +177,7 @@ test('reveal pauses spell frames, preserves history and keeps dismissed art priv
 
 for (const motion of ['low-power', 'reduced']) {
   test(`handouts swap instantly in ${motion} at narrow GM width`, async ({ page, context, request }) => {
-    const project = await seed(request, 'Handout ' + motion, () => {});
+    const project = await seed(request, unique('Handout ' + motion), () => {});
     await page.setViewportSize({ width: 380, height: 850 });
     await openGm(page, project);
     const tv = await context.newPage();
