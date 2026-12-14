@@ -125,3 +125,40 @@
 /* Optional icon before a dialog title, as in the Keyboard shortcuts header. */
 .dialog-title h2:has(> .dialog-title-icon) { display: flex; align-items: center; gap: 8px; }
 .dialog-title-icon { flex: none; }
+
+.splash-dialog { width: min(640px, 100%); }
+.splash-dialog .dialog-body {
+  grid-template-columns: minmax(0, 1fr) 264px;
+  gap: 24px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.splash-fields { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 14px; }
+.splash-fields label > span { display: flex; justify-content: space-between; }
+.splash-fields small { font-size: 12px; font-variant-numeric: tabular-nums; }
+.splash-fields input.field { height: 40px; }
+.splash-fields textarea.field { height: 64px; padding-block: 9px; line-height: 20px; font-family: inherit; resize: vertical; }
+.splash-image { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.splash-image :is(img, span) {
+  width: 64px;
+  height: 36px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--sunken);
+}
+.splash-image .btn { padding-inline: 8px; }
+.sp-prev {
+  position: relative;
+  container-type: inline-size;
+  aspect-ratio: 16 / 9;
+  margin: 6px 0 10px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--r-ctl);
+}
+.splash-dialog .segmented { display: inline-flex; }
+@media (max-width: 680px) {
+  .splash-dialog .dialog-body { grid-template-columns: minmax(0, 1fr); }
+  .splash-dialog .dialog-title { flex-basis: 0; }
+}

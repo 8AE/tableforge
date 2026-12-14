@@ -1,5 +1,5 @@
 import { spellEnded } from './spellState.js';
-import { spellAnimations } from './spellLibrary.js';
+import { spellAnimations } from '#spell-library';
 
 export const DISMISS_MS = 320;
 export const HOLD_MS = 1500;

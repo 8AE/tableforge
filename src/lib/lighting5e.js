@@ -855,6 +855,10 @@ export function doorHiddenByDarkness(door, scene, tile) {
   });
 }
 
+export function playerCanSeeDoor(door, scene, tile) {
+  return !doorHiddenByDarkness(door, scene, tile) && doorPerception(door, scene, tile).level !== 'dark';
+}
+
 export function tokenIllumination(token, board, tile, scene) {
   const center = tokenCenter(token, board);
   return illuminationAt({ x: center.x * tile, y: center.y * tile }, scene);

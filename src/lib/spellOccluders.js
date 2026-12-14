@@ -3,7 +3,7 @@ import { getLightingScene, isPartyViewer, pointInPolygon as inPolygon, tokenAwar
 import { originHitEpsilon } from './originNudge.js';
 import { clipToOutline, effectGeometry, spellGeometryCacheKey } from './spellEffects.js';
 import { pointInPolygon } from './spellGeometry.js';
-import { spellById } from './spellLibrary.js';
+import { spellById } from '#spell-library';
 import { wallHash } from './wallSignature.js';
 import { followsCaster, spellOccluderKind, spellVisibleOnTv } from './spellState.js';
 

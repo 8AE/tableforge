@@ -56,6 +56,68 @@ async function getProject(id) {
   return (await response.json()).projects.find((project) => project.id === id);
 }
 
+test('PUT trims and caps splash text on disk without changing the rest of the stage', async () => {
+  const project = makeProject('Splash text on save');
+  delete project.state.tvStage;
+  assert.equal((await sendProject(project)).status, 201);
+  assert.equal((await sendProject(project, 'PUT')).status, 200);
+  assert.ok(!Object.hasOwn((await getProject(project.id)).state, 'tvStage'));
+
+  const stage = { mode: 'board', handout: { caption: '  Private  ' } };
+  for (const length of [5, 200]) {
+    const splash = { title: '  ' + 'x'.repeat(length) + '  ', subtitle: '  ' + 'y'.repeat(length) + '  ', assetId: 'art' };
+    project.state.tvStage = { ...stage, splash };
+    assert.equal((await sendProject(project, 'PUT')).status, 200);
+    const stored = JSON.parse(await fs.readFile(path.join(dataDir, project.id, 'project.json'), 'utf8'));
+    assert.deepEqual(stored.state.tvStage, {
+      ...stage, splash: { title: 'x'.repeat(Math.min(length, 80)), subtitle: 'y'.repeat(Math.min(length, 160)), assetId: 'art' },
+    });
+  }
+});
+
+test('player asset lists expose only the current splash background', async () => {
+  const project = makeProject('Private splash backgrounds');
+  const endpoint = `${url}/${project.id}/assets`;
+  const player = { 'X-Tableforge-Player-Id': 'b'.repeat(32) };
+  assert.equal((await fetch(endpoint, { headers: player })).status, 404);
+  assert.equal((await sendProject(project)).status, 201);
+
+  async function upload(name) {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
+    const form = new FormData();
+    form.append('assetType', 'image');
+    form.append('file', new Blob([png], { type: 'image/png' }), name);
+    const response = await fetch(endpoint, { method: 'POST', body: form });
+    assert.equal(response.status, 201);
+    return (await response.json()).asset;
+  }
+
+  async function list(headers) {
+    const response = await fetch(endpoint, { headers });
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get('vary'), /X-Tableforge-Player-Id/i);
+    assert.equal(response.headers.get('cache-control'), 'no-cache');
+    return (await response.json()).assets;
+  }
+
+  const hidden = await upload('night.png');
+  const shown = await upload('dawn.png');
+  project.state.tvStage = { mode: 'board', splash: { assetId: shown.id } };
+  assert.equal((await sendProject(project, 'PUT')).status, 200);
+  assert.deepEqual(await list(player), []);
+  assert.deepEqual(await list({ 'X-Tableforge-Player-Id': '' }), []);
+  assert.deepEqual(await list(), [hidden, shown]);
+
+  project.state.tvStage.mode = 'splash';
+  assert.equal((await sendProject(project, 'PUT')).status, 200);
+  assert.deepEqual(await list(player), [shown]);
+  assert.deepEqual(await list(), [hidden, shown]);
+
+  project.state.tvStage.mode = 'blackout';
+  assert.equal((await sendProject(project, 'PUT')).status, 200);
+  assert.deepEqual(await list(player), []);
+});
+
 function setBadSpellFields(board) {
   board.spellTemplates = { metric: 'bogus', rule: 7 };
   board.effects = [{ x: 1, y: 2 }, null, [], { x: '1', y: 2 }, { x: 1 }]
@@ -231,4 +293,48 @@ test('player door clicks only toggle an unlocked door on the displayed board', a
   const after = await getProject(project.id);
   before.state.boards[1].dungeonMetadata.doors[0].state = 'closed';
   assert.deepEqual(after, { ...before, updatedAt: after.updatedAt });
+});
+
+test('player door rejects darkness, covered boards and oversized JSON without writing', async () => {
+  const project = makeProject('Hidden player doors');
+  const [board] = project.state.boards;
+  board.lighting = { ...board.lighting, enabled: true, ambient: 'dark' };
+  board.tokens = [];
+  board.doors = [{ id: 'gate', state: 'closed', position: { x: 5, y: 4 } }];
+  assert.equal((await sendProject(project)).status, 201);
+  const click = (extra) => fetch(`${url}/${project.id}/player-door`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ boardId: board.id, doorId: 'gate', extra }),
+  });
+  const before = await getProject(project.id);
+  assert.equal((await click()).status, 404);
+  assert.deepEqual(await getProject(project.id), before);
+  board.lighting.enabled = false;
+  assert.equal((await sendProject(project, 'PUT')).status, 200);
+  const visible = await getProject(project.id);
+  assert.equal((await click('a'.repeat(1024))).status, 413);
+  assert.deepEqual(await getProject(project.id), visible);
+  project.state.tvStage.mode = 'blackout';
+  assert.equal((await sendProject(project, 'PUT')).status, 200);
+  const covered = await getProject(project.id);
+  assert.equal((await click()).status, 404);
+  assert.deepEqual(await getProject(project.id), covered);
+});
+
+test('a burst from one IP throttles even a valid player door click without a write', async () => {
+  const project = makeProject('Door throttle');
+  const [board] = project.state.boards;
+  board.doors = [{ id: 'gate', state: 'closed' }];
+  assert.equal((await sendProject(project)).status, 201);
+  const before = await getProject(project.id);
+  const click = (doorId) => fetch(`${url}/${project.id}/player-door`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ boardId: board.id, doorId }),
+  });
+  const burst = await Promise.all(Array.from({ length: 24 }, () => click('missing')));
+  assert.ok(burst.some(({ status }) => status === 429));
+  const blocked = await click('gate');
+  assert.equal(blocked.status, 429);
+  assert.equal(blocked.headers.get('retry-after'), '1');
+  assert.deepEqual(await getProject(project.id), before);
 });

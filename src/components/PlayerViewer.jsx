@@ -1,12 +1,13 @@
 import { useSpellMotion } from '../hooks/useSpellMotion.js';
 import React, { useEffect, useState } from 'react';
+import { SplashCard } from './SplashCard.jsx';
 import { BoardCanvas } from './BoardCanvas';
 import { Expand, Hand, RotateCcw, RotateCw, Shrink } from 'lucide-react';
 import { boardGridLabel, getBoard } from '../lib/board';
 import { boardPlayers, nameKey } from '../lib/lighting5e';
 import { useSettings } from '../hooks/useSettings';
 
-export function PlayerViewer({ state, projectId, reportPlayerBoard, togglePlayerDoor }) {
+export function PlayerViewer({ state, assets, projectId, loading, reportPlayerBoard, togglePlayerDoor }) {
   const [isFullscreen, setIsFullscreen] = useState(Boolean(document.fullscreenElement));
   const motion = new URLSearchParams(window.location.search).get('motion')?.toLowerCase();
   const { settings } = useSettings({ poll: true });
@@ -61,6 +62,8 @@ export function PlayerViewer({ state, projectId, reportPlayerBoard, togglePlayer
     reportPlayerBoard(shownBoardId ? projectId : null, shownBoardId);
   }, [projectId, shownBoardId, reportPlayerBoard]);
 
+  // Keep a covered TV dark during reload until we know the saved stage.
+  if (loading && !state) return <section className="player-screen" data-motion={spellMotion.mode} data-stage="loading" />;
   if (!state) {
     return (
       <section data-motion={spellMotion.mode} className="player-screen empty-player">
@@ -72,12 +75,22 @@ export function PlayerViewer({ state, projectId, reportPlayerBoard, togglePlayer
     );
   }
 
+  const { mode, splash } = state.tvStage;
+  const screen = {
+    className: `player-screen ${isFullscreen ? 'fullscreen-active' : ''}`,
+    'data-motion': spellMotion.mode,
+    'data-tv-text': settings.tvTextSize,
+    'data-stage': mode,
+  };
+  if (mode === 'blackout') return <section {...screen} />;
+  if (mode === 'splash') return <section {...screen}><SplashCard splash={splash} images={assets} /></section>;
+
   const perPlayer = board?.lighting?.enabled && board.lighting.partyVision === 'per-player';
   const players = perPlayer ? boardPlayers(board) : [];
-  const toggleDoor = (id) => togglePlayerDoor(projectId, board.id, id);
+  const toggleDoor = (id) => togglePlayerDoor(projectId, board.id, id, perPlayer ? player : '');
 
   return (
-    <section className={`player-screen ${isFullscreen ? 'fullscreen-active' : ''}`} data-motion={spellMotion.mode} data-tv-text={settings.tvTextSize}>
+    <section {...screen}>
       <header className="player-controls player-hud">
         <div className="board-title-button player-pill">
           <strong>{board.name}</strong>

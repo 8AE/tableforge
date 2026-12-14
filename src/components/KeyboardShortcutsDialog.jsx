@@ -75,6 +75,10 @@ export function KeyboardShortcutsDialog({ onClose }) {
           </div>
         ))}
       </dl>
+      <h3>TV</h3>
+      <dl className="shortcut-list">
+        <div className="shortcut-row"><dt>Blackout / Return to board</dt><dd><kbd>K</kbd></dd></div>
+      </dl>
       <h3>Combat</h3>
       <dl className="shortcut-list">
         <div className="shortcut-row"><dt>Toggle Combat tab</dt><dd><kbd>C</kbd></dd></div>

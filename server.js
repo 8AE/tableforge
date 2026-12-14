@@ -9,13 +9,14 @@ import { fileURLToPath } from 'node:url';
 import { ZipArchive } from 'archiver';
 import multer from 'multer';
 import unzipper from 'unzipper';
-import { projectForPlayer } from './src/lib/projectSync.js';
-import { makeProject, normalizeBoard, normalizeLibraryToken } from './src/lib/board.js';
+import { projectForPlayer, stageForPlayer } from './src/lib/projectSync.js';
+import { makeProject, normalizeTvStage, normalizeBoard, normalizeLibraryToken } from './src/lib/board.js';
 import { makeFiveEToolsMapBoard, normalizeFiveEToolsBaseUrl } from './src/lib/fiveETools.js';
 import { ImportError } from './src/lib/importErrors.js';
 import { mergeSettings, normalizeSettings } from './src/lib/settings.js';
 import { hasProjectBoards, isPlainBoard, normalizeProjectSpells } from './server/projectSpells.js';
-import { createLiveChannel } from './server/liveChannel.js';
+import { doorVisibleToPlayer } from './server/playerDoor.js';
+import { createLiveChannel, createRateLimit } from './server/liveChannel.js';
 import { createPlayerPresence, playerLocationsHeader } from './server/playerPresence.js';
 import { detectImageFormat, fetchRemoteJson, fetchRemoteImage, remoteErrorBody } from './server/remoteContent.js';
 
@@ -93,6 +94,13 @@ app.post('/api/live/pointer', (request, response, next) => {
 }, (error, _request, response, _next) => {
   response.status(error.status || 400).json({ error: 'Invalid pointer body.' });
 });
+
+const playerDoorRoute = '/api/projects/:id/player-door';
+const allowDoor = createRateLimit(16);
+app.post(playerDoorRoute, express.json({ limit: '1kb' }), (request, response, next) => {
+  if (!allowDoor(request.ip)) return response.set('Retry-After', '1').sendStatus(429);
+  next();
+}, (error, _request, response, _next) => response.sendStatus(error.status || 400));
 
 app.use(express.json({ limit: '50mb' }));
 app.use((_request, response, next) => {
@@ -457,6 +465,7 @@ async function pruneBoardAssets(project, removedBoard) {
     remainingRefs.add(token.vehicle?.backgroundImage);
   }
   for (const asset of project.assets || []) {
+    if (asset.id === project.state?.tvStage?.splash?.assetId) remainingRefs.add(asset.path);
     if (asset.thumbnail && remainingRefs.has(asset.path)) remainingRefs.add(asset.thumbnail);
   }
   // A removed background takes its picker thumbnail with it.
@@ -850,9 +859,9 @@ app.post('/api/projects', async (request, response) => {
 
 // A player has only a projection of the project. Apply door clicks to the
 // latest stored board so a player never writes that projection back.
-app.post('/api/projects/:id/player-door', async (request, response) => {
+app.post(playerDoorRoute, async (request, response) => {
   const { id } = request.params;
-  const { boardId, doorId } = request.body || {};
+  const { boardId, doorId, player } = request.body || {};
   if (!isProjectId(id) || !boardId || !doorId) return response.sendStatus(400);
   const status = await withProjectWrite(id, async () => {
     const project = await readProject(id);
@@ -863,7 +872,8 @@ app.post('/api/projects/:id/player-door', async (request, response) => {
     if (board?.id !== boardId) return 404;
     const doors = board.doors || board.dungeonMetadata?.doors;
     const door = Array.isArray(doors) && doors.find((item) => item?.id === doorId);
-    if (!door) return 404;
+    if (!door || normalizeTvStage(state.tvStage, project.assets ?? []).mode !== 'board') return 404;
+    if (!doorVisibleToPlayer(board, doorId, player)) return 404;
     if (door.isLocked || door.state === 'locked') return 409;
     door.state = door.state === 'open' ? 'closed' : 'open';
     await writeProjectUnqueued(project);
@@ -885,6 +895,12 @@ app.put('/api/projects/:id', async (request, response) => {
   if (await projectNameExists(project.name, { excludeId: project.id })) {
     response.status(409).json({ error: 'A project with that name already exists.' });
     return;
+  }
+  const stage = project.state.tvStage;
+  if (stage && typeof stage === 'object' && !Array.isArray(stage)) {
+    const { splash } = stage;
+    if (typeof splash?.title === 'string') splash.title = splash.title.trim().slice(0, 80);
+    if (typeof splash?.subtitle === 'string') splash.subtitle = splash.subtitle.trim().slice(0, 160);
   }
   // Asset uploads maintain this list independently of board autosaves, so the
   // PUT drops the client's copy and the write re-reads the stored list.
@@ -1039,7 +1055,10 @@ app.get('/api/projects/:projectId/assets', async (request, response) => {
     response.status(404).json({ error: 'Project not found.' });
     return;
   }
-  response.json({ assets: project.assets || [] });
+  const player = request.get('X-Tableforge-Player-Id') !== undefined;
+  response.vary('X-Tableforge-Player-Id');
+  response.set('Cache-Control', 'no-cache');
+  response.json({ assets: player ? stageForPlayer(project).assets : project.assets || [] });
 });
 
 // Small previews for asset pickers, keyed by the category of the full image.

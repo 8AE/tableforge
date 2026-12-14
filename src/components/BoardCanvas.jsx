@@ -16,7 +16,7 @@ import { shouldKeepStrokePoint, simplifyStroke, STROKE_SIMPLIFICATION_EPSILON } 
 import { tokenInitials, tokenInitialsTone } from '../lib/playerTokens';
 import { getTokenDragPlacement } from '../lib/tokenDrag';
 import { useDevicePixelRatio } from '../hooks/useDevicePixelRatio';
-import { doorHiddenByDarkness, doorPerception, doorWall, getLightingScene, isPartyViewer, lightingMaskRecipe } from '../lib/lighting5e';
+import { doorHiddenByDarkness, playerCanSeeDoor, doorWall, getLightingScene, isPartyViewer, lightingMaskRecipe } from '../lib/lighting5e';
 import {
   boardPixelSize,
   cellCenterPixels,
@@ -249,8 +249,7 @@ export function BoardCanvas({
     : null, [lighting.enabled, lightingScene, lightingKey, width, height, lighting.darkness, view, tvEffects, darknessKey]);
   const visibleDoors = useMemo(() => {
     if (view === 'dm' || !lighting.enabled) return doors;
-    return doors.filter((door) => !doorHiddenByDarkness(door, lightingScene, tile)
-      && doorPerception(door, lightingScene, tile).level !== 'dark');
+    return doors.filter((door) => playerCanSeeDoor(door, lightingScene, tile));
   }, [doors, lighting.enabled, lightingScene, tile, view]);
   const visibleTokens = useMemo(() => tvVisibility
     ? dmTokens.filter(({ id }) => tvVisibility.seenTokenIds.has(id)) : dmTokens, [dmTokens, tvVisibility]);

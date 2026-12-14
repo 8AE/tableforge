@@ -17,7 +17,7 @@ function integer(value) {
 function readRow(row, inverted) {
   const baseName = text(row.n) || text(row.n?.n);
   const name = text(row.n_m) || text(row.n?.m) || text(row.n_d) || text(row.n?.d) || baseName;
-  if (!name) throw new Error('A combatant has no name. Check the tracker and try again.');
+  if (!name) return null;
   if (name.length > 512) throw new Error('Use combatant names of 512 characters or fewer.');
   const conditions = new Set();
   const skipped = new Set();
@@ -38,7 +38,8 @@ function readRow(row, inverted) {
 
 function readTracker(state) {
   if (state.r.length > 500) throw new Error('Choose a tracker with 500 combatants or fewer.');
-  const rows = state.r.map((row) => readRow(row || {}, state.wId === true));
+  const rows = state.r.map((row) => readRow(row || {}, state.wId === true)).filter(Boolean);
+  const nameless = state.r.length - rows.length;
   const alpha = state.s === 'ALPHA';
   const direction = (state.d || (alpha ? 'ASC' : 'DESC')) === 'ASC' ? 1 : -1;
   rows.sort((a, b) => {
@@ -50,7 +51,7 @@ function readTracker(state) {
     const byName = key(a.name).localeCompare(key(b.name));
     return (alpha ? direction : 1) * byName || a.ordinal - b.ordinal;
   });
-  return { round: positive(state.n), rows, skipped: [...new Set(rows.flatMap((row) => row.skipped))] };
+  return { round: positive(state.n), rows, nameless, skipped: [...new Set(rows.flatMap((row) => row.skipped))] };
 }
 
 export function parseInitiative(input) {
@@ -223,6 +224,7 @@ export function applyInitiative(board, tracker, plan, mode = 'replace', viewport
   const count = imported.length;
   const summary = [
     `Imported ${count} combatant${count === 1 ? '' : 's'} (${matched} matched, ${spawned} spawned, ${count - matched - spawned} tracker-only).`,
+    tracker.nameless && `Skipped ${tracker.nameless} row${tracker.nameless === 1 ? '' : 's'} with no name.`,
     tracker.skipped.length && `Skipped conditions: ${tracker.skipped.join(', ')}.`,
     exhausted && 'Exhausted imported as level 1.',
     hidden.length && `Hidden from players: ${hidden.join(', ')}.`,

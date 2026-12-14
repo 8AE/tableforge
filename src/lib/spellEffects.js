@@ -4,7 +4,7 @@ import { castFromWallOrigin, clipPolygonHalfPlane, isWallInterior, polygonArea }
 import { lightBlockingWalls } from './lighting5e.js';
 import { areaSpec, cellsCovered, formatAreaSize, outline, toWorld } from './spellGeometry.js';
 import { placementCaster, spellTokenCenter } from './spellPlacement.js';
-import { spellById } from './spellLibrary.js';
+import { spellById } from '#spell-library';
 import { MAX_DRIFT_PX, spellLoop } from './spellMotion.js';
 import { wallHash, wallSignature } from './wallSignature.js';
 

@@ -1,4 +1,4 @@
-import { migrateState } from './board.js';
+import { migrateState, normalizeTvStage } from './board.js';
 
 export function isProjectPayload(payload) {
   return Array.isArray(payload?.projects);
@@ -23,16 +23,49 @@ function playerBoard(board) {
   return { ...board, combat: { ...combat, order: tokenOrder, turn: tokenOrder.indexOf(current) } };
 }
 
-export function projectForPlayer(project) {
-  const state = { ...project.state };
-  if (Array.isArray(state.boards)) state.boards = state.boards.map(playerBoard);
-  if (state.board) state.board = playerBoard(state.board);
-  return { ...project, state };
+export function setTvStage(setState, mode, splash) {
+  setState((current) => ({
+    ...current, tvStage: { ...current.tvStage, mode, splash: splash ?? current.tvStage.splash },
+  }), { skipHistory: true });
 }
 
-function migratePlayerState(project) {
-  const { state } = projectForPlayer(project);
-  const migrated = migrateState(state);
+export function shouldFadeStage(current, next) {
+  if (!current || !next || current.mode === 'blackout' || next.mode === 'blackout') return false;
+  if (current.mode !== next.mode) return current.mode === 'splash' || next.mode === 'splash';
+  return next.mode === 'splash' && ['title', 'subtitle', 'assetId'].some((key) => current.splash[key] !== next.splash[key]);
+}
+
+export function historySnapshot({ tvStage, ...snapshot }) {
+  return snapshot;
+}
+
+export function restoreSnapshot(snapshot, current) {
+  return { ...snapshot, tvStage: current.tvStage };
+}
+
+export function stageForPlayer(project) {
+  const stage = project.state?.tvStage;
+  const assets = Array.isArray(project.assets) ? project.assets : [];
+  const { mode, splash } = normalizeTvStage(stage, assets);
+  const shown = mode === 'splash' && splash.assetId && assets.find((asset) => asset?.id === splash.assetId);
+  // A projected handout has already lost the private reference used to validate its mode.
+  const projectedHandout = assets.length === 0 && stage?.mode === 'handout' && Object.keys(stage).length === 1;
+  const tvStage = mode === 'splash' ? { mode, splash } : { mode: projectedHandout ? 'handout' : mode };
+  return { tvStage, assets: shown ? [shown] : [] };
+}
+
+export function projectForPlayer(project) {
+  const { tvStage, assets } = stageForPlayer(project);
+  const state = { ...project.state, tvStage };
+  if (Array.isArray(state.boards)) state.boards = state.boards.map(playerBoard);
+  if (state.board) state.board = playerBoard(state.board);
+  return { ...project, state, assets };
+}
+
+function migratePlayerProject(project) {
+  const copy = projectForPlayer(project);
+  const { state } = copy;
+  const migrated = migrateState(state, copy.assets);
   // GM migration repairs missing turns by selecting another combatant.
   const boards = state.boards?.length ? state.boards : [state.board];
   migrated.boards.forEach((board, index) => {
@@ -41,7 +74,7 @@ function migratePlayerState(project) {
     const activeId = source.order[source.turn]?.tokenId;
     if (!activeId || board.combat.order[board.combat.turn]?.tokenId !== activeId) board.combat.turn = -1;
   });
-  return migrated;
+  return { ...copy, state: migrated };
 }
 
 export function mergeProjects(current, incoming, pendingProjectId, mode = 'dm') {
@@ -59,7 +92,8 @@ export function mergeProjects(current, incoming, pendingProjectId, mode = 'dm') 
         assets: Array.isArray(project.assets) ? project.assets : local.assets,
       };
     }
-    return { ...project, state: mode === 'player' ? migratePlayerState(project) : migrateState(project.state) };
+    if (mode === 'player') return migratePlayerProject(project);
+    return { ...project, state: migrateState(project.state, project.assets ?? []) };
   });
   return next.length === current.length && next.every((project, index) => project === current[index])
     ? current

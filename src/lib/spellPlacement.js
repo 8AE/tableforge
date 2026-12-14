@@ -1,6 +1,6 @@
 import { hexCellMetrics, isHexBoard, tokenCenter, tokenFootprint } from './board.js';
 import { areaSpec } from './spellGeometry.js';
-import { spellById } from './spellLibrary.js';
+import { spellById } from '#spell-library';
 
 export function isDirectionalSpell(spec) {
   return ['cone', 'line'].includes(spec.shape) || spec.selfOrigin || (spec.shape === 'wall' && !spec.ring);

@@ -12,6 +12,7 @@ export function App() {
   const {
     state,
     playerState,
+    playerAssets,
     reportPlayerBoard,
     locations,
     updateLocations,
@@ -91,7 +92,8 @@ export function App() {
           desktopUpdates={desktopUpdates}
         />
       ) : (
-        <PlayerViewer reportPlayerBoard={reportPlayerBoard} state={playerState} projectId={playerProjectId} togglePlayerDoor={togglePlayerDoor} />
+        <PlayerViewer state={playerState} assets={playerAssets} projectId={playerProjectId} loading={isLoading}
+          reportPlayerBoard={reportPlayerBoard} togglePlayerDoor={togglePlayerDoor} />
       )}
       {mode === 'dm' && <UpdateNotice updates={desktopUpdates} />}
     </main>

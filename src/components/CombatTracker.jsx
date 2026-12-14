@@ -1,3 +1,4 @@
+import { ActionMenu } from './ActionMenu.jsx';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ArrowLeft, ChevronDown, Dices, Ellipsis, EllipsisVertical, EyeOff, GripVertical, Plus, Sparkles, Swords,
@@ -8,54 +9,6 @@ import {
 } from '../lib/combat.js';
 import { TokenAvatar } from './TokenAvatar.jsx';
 import { conditionIcons } from './conditionIcons.js';
-
-function CombatMenu({ label, children, items, className, tabIndex, triggerRef }) {
-  const [open, setOpen] = useState(false);
-  const local = useRef(null);
-  const trigger = triggerRef || local;
-  const menu = useRef(null);
-  useLayoutEffect(() => {
-    if (!open) return;
-    const panel = menu.current;
-    const rect = trigger.current.getBoundingClientRect();
-    panel.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - panel.offsetWidth - 8)) + 'px';
-    panel.style.top = (rect.bottom + panel.offsetHeight + 8 > window.innerHeight
-      ? Math.max(8, rect.top - panel.offsetHeight - 4) : rect.bottom + 4) + 'px';
-    panel.querySelector('button').focus({ preventScroll: true });
-    const close = (event) => {
-      if (!panel.contains(event.target) && !trigger.current?.contains(event.target)) setOpen(false);
-    };
-    document.addEventListener('pointerdown', close);
-    document.addEventListener('scroll', close, true);
-    return () => {
-      document.removeEventListener('pointerdown', close);
-      document.removeEventListener('scroll', close, true);
-    };
-  }, [open, trigger]);
-  const dismiss = () => {
-    setOpen(false);
-    trigger.current.focus();
-  };
-  return <>
-    <button type="button" ref={trigger} className={className} aria-label={label} aria-haspopup="menu"
-      aria-expanded={open} tabIndex={tabIndex} onClick={() => setOpen(!open)}>{children}</button>
-    {open && <div ref={menu} className="combat-menu" role="menu" aria-label={label}
-      onBlur={(event) => {
-        if (event.relatedTarget !== trigger.current && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
-      }}
-      onKeyDown={(event) => {
-        if (event.key === 'Escape') { event.preventDefault(); dismiss(); }
-        if (['ArrowUp', 'ArrowDown'].includes(event.key)) {
-          event.preventDefault();
-          const buttons = [...menu.current.children];
-          buttons[(buttons.indexOf(event.target) + (event.key === 'ArrowDown' ? 1 : -1) + buttons.length) % buttons.length].focus();
-        }
-      }}>
-      {items.map(([text, run]) => <button type="button" role="menuitem" key={text} tabIndex={-1}
-        onClick={() => { dismiss(); run(); }}>{text}</button>)}
-    </div>}
-  </>;
-}
 
 function TokenStatus({ token, health, concentrating }) {
   const conditions = [...(token.conditions || [])];
@@ -151,14 +104,14 @@ function InitiativeRow({ token, entry, active, selected, concentrating, updateBo
       {empty && <button type="button" tabIndex={-1} aria-label={`Roll initiative for ${token.label}`} onClick={roll}><Dices size={15} /></button>}
     </div>
     <span className="combat-hp">{token.hp ? <><i /><span>{token.hp.cur}<small>/{token.hp.max}</small></span></> : '-'}</span>
-    <CombatMenu className="btn btn-icon combat-kebab" triggerRef={menu} tabIndex={-1} label={`Actions for ${token.label}`}
+    <ActionMenu className="btn btn-icon combat-kebab" triggerRef={menu} tabIndex={-1} label={`Actions for ${token.label}`}
       items={[
         ['Roll initiative', roll], ['Set initiative', edit], entry.combatantId ? ['Place on board', onPlace] : ['Select token', select],
         [entry.skip ? 'Stop skipping' : 'Skip turn', () => updateBoard(({ combat }) => ({
           combat: { ...combat, order: combat.order.map((item) => entryId(item) === token.id ? { ...item, skip: !item.skip } : item) },
         }))],
         ['Remove from combat', onRemove],
-      ]}><EllipsisVertical size={16} /></CombatMenu>
+      ]}><EllipsisVertical size={16} /></ActionMenu>
   </li>;
 }
 
@@ -231,11 +184,11 @@ export function CombatTracker({ board, currentToken, canAdvance, canGoBack, onRo
     },
     end: () => setDrag(null),
   });
-  const add = (primary) => <CombatMenu triggerRef={primary ? undefined : addButton} className={`btn ${primary ? 'btn-primary' : 'btn-secondary btn-sm'}`} label="Add tokens"
+  const add = (primary) => <ActionMenu triggerRef={primary ? undefined : addButton} className={`btn ${primary ? 'btn-primary' : 'btn-secondary btn-sm'}`} label="Add tokens"
     items={[
       ['All tokens on board', () => updateBoard((current) => addCombatants(current, board.tokens.map(({ id }) => id)))],
       ['Pick on board', onPick],
-    ]}><Plus size={15} />Add tokens<ChevronDown size={14} /></CombatMenu>;
+    ]}><Plus size={15} />Add tokens<ChevronDown size={14} /></ActionMenu>;
   const foes = order.filter((entry) => canRollFoe(entry, tokens.get(entryId(entry))));
   const rollFoes = () => {
     const scores = new Map(foes.map((entry) => [entryId(entry), rollInitiative()]));
@@ -256,7 +209,7 @@ export function CombatTracker({ board, currentToken, canAdvance, canGoBack, onRo
           <button className="btn btn-primary" disabled={!canAdvance} onClick={() => onRoundChange('nextTurn')}>Next turn <kbd>N</kbd></button>
           <button className="btn btn-icon btn-secondary" aria-label="Previous turn" title="Previous turn (Shift+N)" disabled={!canGoBack}
             onClick={() => onRoundChange('previousTurn')}><ArrowLeft size={16} /></button>
-          <CombatMenu label="Combat options" className="btn btn-icon" items={[['End combat', () => onRoundChange('end')]]}><Ellipsis size={18} /></CombatMenu>
+          <ActionMenu label="Combat options" className="btn btn-icon" items={[['End combat', () => onRoundChange('end')]]}><Ellipsis size={18} /></ActionMenu>
         </> : <button className="btn btn-primary" disabled={!order.length} onClick={() => onRoundChange('start')}>Start combat</button>}
       </div>
       <div className="combat-tools">
